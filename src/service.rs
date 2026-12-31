@@ -9,7 +9,7 @@ pub use crate::bigquery::post_resolver::check_dry_run_names;
 pub use crate::bigquery::statement_type::{StatementCategory, StatementType};
 pub use crate::bigquery::tables_before_analysis::tables_named_by;
 pub use crate::script::analysis::analyze_script;
-pub use crate::script::request_statement_type;
+pub use crate::script::script_statement_type;
 
 /// Whether BigQuery rejects an `ALTER` before it checks any name in it, for its action or for an
 /// `ALTER TABLE IF EXISTS` of the schema or a constraint. The analysis reports the error.

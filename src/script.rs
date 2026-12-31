@@ -33,11 +33,11 @@ pub fn validate<'a>(
         .map_err(|e| e.with_source(sql))
 }
 
-/// The type BigQuery reports for a query request: that of its only statement besides temporary
-/// functions if that is no script step; `None` if the request is not valid.
-pub fn request_statement_type(sql: &str) -> Option<StatementType> {
-    let script = crate::parse_script(sql).ok()?;
-    validate(&script, sql, &[]).ok()?;
+/// The type BigQuery reports for a query request with the text `sql`, which parses to `script`: that
+/// of its only statement besides temporary functions if that is no script step; `None` if the
+/// request is not valid.
+pub fn script_statement_type(script: &ast::Script, sql: &str) -> Option<StatementType> {
+    validate(script, sql, &[]).ok()?;
     match lone_statement(&script.statements) {
         Some((_, statement)) => statement.kind.statement_type(),
         None => Some(StatementType::Script),
