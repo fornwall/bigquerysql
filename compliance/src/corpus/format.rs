@@ -139,30 +139,21 @@ fn looks_like_position(s: &str) -> bool {
     })
 }
 
+/// Splits off the position, ` [at L:C]` in GoogleSQL's messages.
 pub fn split_position(message: &str) -> (&str, Option<&str>) {
-    if let Some(open) = message.rfind(" [at ") {
-        let inside = &message[open + " [at ".len()..];
-        if let Some(inside) = inside.strip_suffix(']')
-            && looks_like_position(inside)
-        {
-            return (&message[..open], Some(inside));
-        }
-    }
-    (message, None)
+    split_position_after(" [at ", message)
 }
 
 /// Splits off the position, ` at [L:C]` in BigQuery's messages and ours.
 pub fn split_bigquery_position(message: &str) -> (&str, Option<&str>) {
-    let Some((head, span)) = message
-        .strip_suffix(']')
-        .and_then(|rest| rest.rsplit_once(" at ["))
-    else {
-        return (message, None);
-    };
-    if looks_like_position(span) {
-        (head, Some(span))
-    } else {
-        (message, None)
+    split_position_after(" at [", message)
+}
+
+fn split_position_after<'a>(marker: &str, message: &'a str) -> (&'a str, Option<&'a str>) {
+    let parts = (message.strip_suffix(']')).and_then(|rest| rest.rsplit_once(marker));
+    match parts {
+        Some((head, position)) if looks_like_position(position) => (head, Some(position)),
+        _ => (message, None),
     }
 }
 
