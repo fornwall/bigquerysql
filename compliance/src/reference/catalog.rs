@@ -4,18 +4,17 @@ use crate::corpus::format::Expected;
 use crate::harness::outcome::Reason;
 use bigquerysql::ast::{self, TypeKind};
 use bigquerysql::catalog::{
-    GraphEdgeTable, GraphElementLabel, GraphElementTable, GraphNodeTableReference,
-    GraphPropertyDeclaration, GraphPropertyDefinition, GraphPropertyValue, Model, PropertyGraph,
-    SimpleFunction, SimpleTableValuedFunction, TableKind, TableValuedFunctionArgument,
-    TableValuedFunctionArgumentKind, TableValuedFunctionSignature, WindowOrdering, WindowSupport,
+    Model, PropertyGraph, SimpleFunction, SimpleTableValuedFunction, TableKind,
+    TableValuedFunctionArgument, TableValuedFunctionArgumentKind, TableValuedFunctionSignature,
+    WindowOrdering, WindowSupport,
 };
 use bigquerysql::resolved::{FunctionKind, FunctionSignature, FunctionSignatureArgument};
 use bigquerysql::types::{AnalyzedType, Collation, MeasureType, StructField, TypeParameterTree};
-use bigquerysql::{Catalog, Column, Error, SimpleCatalog, SimpleTable, Type};
+use bigquerysql::{Column, Error, SimpleCatalog, SimpleTable, Type};
 use std::collections::HashMap;
 use std::sync::{Arc, LazyLock};
 
-/// The object of one line, `<kind> <name>(<rest>`.
+/// The object of one line, `<kind> <name>(<rest>`, or the statement that creates it.
 struct Entry {
     line: &'static str,
     kind: &'static str,
@@ -100,26 +99,25 @@ pub fn read_catalog(text: &str) -> SimpleCatalog {
 
 fn catalog(entries: &[Entry]) -> SimpleCatalog {
     let mut catalog = SimpleCatalog::new();
-    let belongs_together = |_: &Entry, next: &Entry| ["label", "node", "edge"].contains(&next.kind);
-    for entries in entries.chunk_by(belongs_together) {
-        let Entry { kind, name, .. } = entries[0];
+    for entry in entries {
+        let Entry { kind, name, .. } = *entry;
         catalog = match kind {
             "model" => catalog.with_model(Model {
                 full_name: name.to_owned(),
                 ..Model::default()
             }),
             "connection" => catalog.with_connection(name),
-            "table" | "value table" | "view" => catalog.with_table(table(&entries[0])),
+            "table" | "value table" | "view" => catalog.with_table(table(entry)),
             "table-valued function" => {
-                catalog.with_table_valued_function(table_valued_function(&entries[0]))
+                catalog.with_table_valued_function(table_valued_function(entry))
             }
-            "graph" => {
-                let graph = property_graph(&catalog, entries);
-                catalog.with_property_graph(graph)
+            _ if kind.starts_with("CREATE PROPERTY GRAPH ") => {
+                let graph = PropertyGraph::parse(entry.line, &catalog);
+                catalog.with_property_graph(graph.unwrap_or_else(|e| panic!("{}: {e}", entry.line)))
             }
             "parameter" => catalog,
             kind if kind.starts_with("missing ") => catalog,
-            _ => catalog.with_function(function(&entries[0])),
+            _ => catalog.with_function(function(entry)),
         };
     }
     catalog
@@ -131,15 +129,10 @@ impl Entry {
         self.rest.split_once(')').expect(self.line).0
     }
 
-    /// The name and the list of ` <word> <name>(<list>)`, or of ` <word>(<list>)`.
-    fn clause(&self, word: &str) -> Option<(&'static str, &'static str)> {
-        let mut words = self.rest.match_indices(word);
-        let rest = words.find_map(|(at, _)| {
-            let rest = &self.rest[at + word.len()..];
-            (self.rest[..at].ends_with(' ') && rest.starts_with([' ', '('])).then_some(rest)
-        })?;
-        let (name, list) = rest.split_once('(')?;
-        Some((name.trim(), list.split_once(')')?.0))
+    /// The list of ` <word>(<list>)`.
+    fn clause(&self, word: &str) -> Option<&'static str> {
+        let (_, list) = self.rest.split_once(&format!(" {word}("))?;
+        Some(list.split_once(')')?.0)
     }
 }
 
@@ -340,7 +333,7 @@ fn table(entry: &Entry) -> SimpleTable {
     }
     table.is_value_table = entry.kind == "value table";
     table.has_privacy_unit_column = entry.clause("uid").is_some();
-    if let Some((_, key)) = entry.clause("key") {
+    if let Some(key) = entry.clause("key") {
         table.primary_key = column_indexes(&table, split_list(key));
     }
     table
@@ -438,85 +431,10 @@ fn function(entry: &Entry) -> SimpleFunction {
     }
 }
 
-/// The property graph of a `graph` line and the `label`, `node` and `edge` lines after it.
-fn property_graph(catalog: &SimpleCatalog, entries: &[Entry]) -> PropertyGraph {
-    fn named<T>(objects: &[Arc<T>], name: &str, name_of: fn(&T) -> &str) -> Arc<T> {
-        let mut objects = objects.iter();
-        let object = objects.find(|object| name_of(object) == name);
-        Arc::clone(object.unwrap_or_else(|| panic!("no {name}")))
-    }
-    let mut graph = PropertyGraph::new(entries[0].name.split('.'));
-    let properties: Vec<_> = columns(entries[0].list())
-        .iter()
-        .map(|column| {
-            Arc::new(GraphPropertyDeclaration {
-                name: column.name.to_string(),
-                ty: column.ty.clone(),
-                is_measure: false,
-            })
-        })
-        .collect();
-    let property = |name: &str| named(&properties, name, |property| &property.name);
-    for entry in &entries[1..] {
-        if entry.kind == "label" {
-            graph.labels.push(Arc::new(GraphElementLabel {
-                name: entry.name.to_owned(),
-                property_declarations: split_list(entry.list()).map(property).collect(),
-            }));
-            continue;
-        }
-        let list = |word| split_list(entry.clause(word).map_or("", |(_, list)| list));
-        let table = entry.clause("of").map_or(entry.name, |(table, _)| table);
-        let table = catalog.find_table(&[table]).unwrap().expect(entry.line);
-        let definition = |text: &str| {
-            let (name, column) = text.split_once(" = ").unwrap_or((text, text));
-            let column = column_indexes(&table, std::iter::once(column))[0];
-            GraphPropertyDefinition {
-                declaration: property(name),
-                value: GraphPropertyValue::InputColumn(column),
-            }
-        };
-        let element = GraphElementTable {
-            name: entry.name.to_owned(),
-            property_graph_name_path: graph.name_path.clone(),
-            input_table: Arc::clone(&table),
-            key_columns: column_indexes(&table, split_list(entry.list())),
-            labels: list("labels")
-                .map(|name| named(&graph.labels, name, |label| &label.name))
-                .collect(),
-            property_definitions: list("has").map(definition).collect(),
-        };
-        if entry.kind == "node" {
-            graph.node_tables.push(Arc::new(element));
-            continue;
-        }
-        let endpoint = |word| {
-            let (name, list) = entry.clause(word).expect(entry.line);
-            let mut nodes = graph.node_tables.iter();
-            let node = nodes.find(|node| [&*node.name, &*node.input_table.name].contains(&name));
-            let node = node.expect(entry.line);
-            let columns = |side: fn((&'static str, &'static str)) -> &'static str, table| {
-                let columns = split_list(list).filter_map(|pair| pair.split_once(" = "));
-                column_indexes(table, columns.map(side))
-            };
-            GraphNodeTableReference {
-                node_table: Arc::clone(node),
-                edge_columns: columns(|(edge, _)| edge, &*table),
-                node_columns: columns(|(_, node)| node, &*node.input_table),
-            }
-        };
-        graph.edge_tables.push(Arc::new(GraphEdgeTable {
-            source: endpoint("from"),
-            destination: endpoint("to"),
-            element,
-        }));
-    }
-    graph.property_declarations = properties;
-    graph
-}
-
 #[test]
 fn no_missing_object_is_in_the_catalog_or_built_in() {
+    use bigquerysql::Catalog as _;
+
     let catalog = sample_catalog();
     for MissingObject { kind, name, .. } in &*MISSING {
         let path: Vec<&str> = name.split('.').collect();

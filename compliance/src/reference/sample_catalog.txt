@@ -370,9 +370,7 @@ sql aggregate function UdaWithMultilevelAggMultiArg(arg1 INT64, arg2 INT64, arg3
     -> DOUBLE
 sql aggregate function UdaWithWhereFilterModifier(arg1 INT64, arg2 INT64) -> INT64
 
-# Property graphs. A node or edge table lists its key columns. `label` lines list the labels of the
-# graph with their properties, and `has` the properties of an element table with their columns. `of`
-# names the table of an element with a name of its own.
+# Property graphs.
 table Entity(id INT64, namespace INT64, version INT64, value STRING) key(id, namespace, version)
 table Relation(source_entity_id INT64, dest_entity_id INT64, namespace INT64, type INT64,
     value STRING) key(source_entity_id, dest_entity_id, namespace, type)
@@ -381,46 +379,44 @@ table CompositeKeyRelation(source_entity_key_int INT64, dest_entity_key_int INT6
     entity_key_string STRING, value STRING) key(source_entity_key_int, dest_entity_key_int,
     entity_key_string)
 
-graph aml(id INT64, personId INT64, accountId INT64, targetAccountId INT64, amount UINT64, name STRING,
-    birthday DATE, balance UINT64, age UINT32, data BYTES, syndicateId INT64, syndicateName STRING,
-    syndicateData ARRAY<INT64>)
-label Person(name, birthday, age, data)
-label Account(id)
-label PersonOwnAccount(personId, accountId)
-label Transfer(accountId, targetAccountId, amount)
-label HasId(id)
-label Syndicate(syndicateId, syndicateName, syndicateData)
-node Person(id) labels(Person, HasId) has(name, birthday, id, age, data)
-node Account(id) labels(Account, HasId) has(id, balance)
-node Syndicate(syndicateId) labels(Syndicate) has(syndicateId, syndicateName, syndicateData)
-edge PersonOwnAccount(personId, accountId) labels(PersonOwnAccount) has(personId, accountId)
-    from Person(personId = id) to Account(accountId = id)
-edge Transfer(txnId, fromAccountId, toAccountId) labels(Transfer)
-    has(accountId = fromAccountId, targetAccountId = toAccountId, amount)
-    from Account(fromAccountId = id) to Account(toAccountId = id)
+CREATE PROPERTY GRAPH aml NODE TABLES (
+    Person KEY(id) LABEL Person PROPERTIES(name, birthday, age, data) LABEL HasId PROPERTIES(id),
+    Account KEY(id) LABEL Account PROPERTIES(id, balance) LABEL HasId PROPERTIES(id),
+    Syndicate KEY(syndicateId) LABEL Syndicate)
+    EDGE TABLES (
+    PersonOwnAccount KEY(personId, accountId)
+    SOURCE KEY(personId) REFERENCES Person(id) DESTINATION KEY(accountId) REFERENCES Account(id)
+    LABEL PersonOwnAccount PROPERTIES(personId, accountId),
+    Transfer KEY(txnId, fromAccountId, toAccountId)
+    SOURCE KEY(fromAccountId) REFERENCES Account(id)
+    DESTINATION KEY(toAccountId) REFERENCES Account(id)
+    LABEL Transfer
+    PROPERTIES(fromAccountId AS accountId, toAccountId AS targetAccountId, amount))
 
-graph aml_multi(value STRING)
-label Entity(value)
-label RelatesTo(value)
-node Entity(id, version) labels(Entity) has(value)
-edge Relation(source_entity_id, dest_entity_id, type) labels(RelatesTo) has(value)
-    from Entity(source_entity_id = id, namespace = namespace)
-    to Entity(dest_entity_id = id, namespace = namespace)
+CREATE PROPERTY GRAPH aml_multi NODE TABLES (
+    Entity KEY(id, version) PROPERTIES(value))
+    EDGE TABLES (
+    Relation KEY(source_entity_id, dest_entity_id, type)
+    SOURCE KEY(source_entity_id, namespace) REFERENCES Entity(id, namespace)
+    DESTINATION KEY(dest_entity_id, namespace) REFERENCES Entity(id, namespace)
+    LABEL RelatesTo PROPERTIES(value))
 
-graph aml_composite_key(value STRING)
-label Entity(value)
-label RelatesTo(value)
-label RelatesByValue()
-node CompositeKeyEntity(key_int, key_string) labels(Entity) has(value)
-edge CompositeKeyRelation(source_entity_key_int, dest_entity_key_int, entity_key_string)
-    labels(RelatesTo) has(value)
-    from CompositeKeyEntity(entity_key_string = key_string, source_entity_key_int = key_int)
-    to CompositeKeyEntity(dest_entity_key_int = key_int, entity_key_string = key_string)
-edge RelatesByValue(source_entity_key_int, dest_entity_key_int, entity_key_string)
-    of CompositeKeyRelation() labels(RelatesByValue)
-    from CompositeKeyEntity(entity_key_string = key_string, source_entity_key_int = key_int)
-    to CompositeKeyEntity(dest_entity_key_int = key_int, entity_key_string = key_string,
-    value = value)
+CREATE PROPERTY GRAPH aml_composite_key NODE TABLES (
+    CompositeKeyEntity KEY(key_int, key_string) LABEL Entity PROPERTIES(value))
+    EDGE TABLES (
+    CompositeKeyRelation KEY(source_entity_key_int, dest_entity_key_int, entity_key_string)
+    SOURCE KEY(entity_key_string, source_entity_key_int)
+    REFERENCES CompositeKeyEntity(key_string, key_int)
+    DESTINATION KEY(dest_entity_key_int, entity_key_string)
+    REFERENCES CompositeKeyEntity(key_int, key_string)
+    LABEL RelatesTo PROPERTIES(value),
+    CompositeKeyRelation AS RelatesByValue
+    KEY(source_entity_key_int, dest_entity_key_int, entity_key_string)
+    SOURCE KEY(entity_key_string, source_entity_key_int)
+    REFERENCES CompositeKeyEntity(key_string, key_int)
+    DESTINATION KEY(dest_entity_key_int, entity_key_string, value)
+    REFERENCES CompositeKeyEntity(key_int, key_string, value)
+    LABEL RelatesByValue NO PROPERTIES)
 
 # The objects that tests name and `sample_catalog` lacks. A test that needs one is not scored where
 # BigQuery lacks a type or a feature of the object. `to do` marks the objects that BigQuery could

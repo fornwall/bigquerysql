@@ -1,14 +1,12 @@
 use crate::schema::{columns, table};
 use bigquerysql::catalog::{
-    GraphElementLabel, GraphElementTable, GraphPropertyDeclaration, GraphPropertyDefinition,
-    GraphPropertyValue, Model, PropertyGraph, SimpleTableValuedFunction, TableKind,
-    TableValuedFunctionArgument, TableValuedFunctionArgumentKind, TableValuedFunctionSignature,
+    Model, PropertyGraph, SimpleTableValuedFunction, TableKind, TableValuedFunctionArgument,
+    TableValuedFunctionArgumentKind, TableValuedFunctionSignature,
 };
 use bigquerysql::column_schema::{PartitionKind, TimeGranularity};
 use bigquerysql::resolved::Value;
 use bigquerysql::types::StructField;
 use bigquerysql::{AnalyzeOptions, Column, SimpleCatalog, SimpleTable, Type, Variable};
-use std::sync::Arc;
 
 pub(crate) fn catalog() -> SimpleCatalog {
     let int32_and_string = || {
@@ -168,54 +166,12 @@ pub(crate) fn options() -> AnalyzeOptions {
     options
 }
 
+/// Two node tables that share the property `id`.
 fn graph_properties() -> PropertyGraph {
-    let properties: Vec<_> = [
-        ("id", Type::Int64),
-        ("name", Type::String),
-        ("age", Type::Int64),
-        ("accountId", Type::Int64),
-        ("balance", Type::Int64),
-    ]
-    .into_iter()
-    .map(|(name, ty)| {
-        Arc::new(GraphPropertyDeclaration {
-            name: name.to_owned(),
-            ty,
-            is_measure: false,
-        })
-    })
-    .collect();
-    let mut graph = PropertyGraph::new(["graph_properties"]);
-    for (name, indices) in [("Person", [0, 1, 2]), ("Account", [0, 3, 4])] {
-        let exposed: Vec<_> = indices
-            .into_iter()
-            .map(|index| Arc::clone(&properties[index]))
-            .collect();
-        let columns = exposed
-            .iter()
-            .map(|property| Column::new(property.name.as_str(), property.ty.clone()))
-            .collect();
-        let label = Arc::new(GraphElementLabel {
-            name: name.to_owned(),
-            property_declarations: exposed.clone(),
-        });
-        graph.node_tables.push(Arc::new(GraphElementTable {
-            name: name.to_owned(),
-            property_graph_name_path: graph.name_path.clone(),
-            input_table: Arc::new(SimpleTable::new(name, columns)),
-            key_columns: vec![0],
-            labels: vec![Arc::clone(&label)],
-            property_definitions: exposed
-                .into_iter()
-                .enumerate()
-                .map(|(index, declaration)| GraphPropertyDefinition {
-                    declaration,
-                    value: GraphPropertyValue::InputColumn(index),
-                })
-                .collect(),
-        }));
-        graph.labels.push(label);
-    }
-    graph.property_declarations = properties;
-    graph
+    let tables = SimpleCatalog::new()
+        .with_table(table("Person", "id INT64, name STRING, age INT64"))
+        .with_table(table("Account", "id INT64, accountId INT64, balance INT64"));
+    let sql =
+        "CREATE PROPERTY GRAPH graph_properties NODE TABLES (Person KEY(id), Account KEY(id))";
+    PropertyGraph::parse(sql, &tables).expect("a valid graph")
 }

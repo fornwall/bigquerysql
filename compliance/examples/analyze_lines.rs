@@ -11,18 +11,13 @@ table sweep(c_bool BOOL, c_int64 INT64, c_float64 FLOAT64, c_numeric NUMERIC,
     c_time TIME, c_timestamp TIMESTAMP, c_interval INTERVAL, c_json JSON, c_arr_int64 ARRAY<INT64>,
     c_arr_string ARRAY<STRING>, c_arr_float64 ARRAY<FLOAT64>, c_struct STRUCT<x INT64>)
 table g_person(id INT64, name STRING)
-graph sq_scratch.g2(id INT64, name STRING)
-label Person(id, name)
-node g_person(id) labels(Person) has(id, name)
 table pk1_t(id INT64, other INT64)
 table g_knows(src INT64, dst INT64, since STRING)
-graph sq_scratch.g4(id INT64, name STRING, other INT64, since STRING)
-label Person(id, name)
-label Other(id, other)
-label Knows(since)
-node g_person(id) labels(Person) has(id, name)
-node pk1_t(id) labels(Other) has(id, other)
-edge g_knows(src, dst) labels(Knows) has(since) from g_person(src = id) to pk1_t(dst = id)
+CREATE PROPERTY GRAPH sq_scratch.g2 NODE TABLES (g_person KEY(id) LABEL Person)
+CREATE PROPERTY GRAPH sq_scratch.g4
+    NODE TABLES (g_person KEY(id) LABEL Person, pk1_t KEY(id) LABEL Other)
+    EDGE TABLES (g_knows KEY(src, dst) SOURCE KEY(src) REFERENCES g_person(id)
+    DESTINATION KEY(dst) REFERENCES pk1_t(id) LABEL Knows PROPERTIES(since))
 ";
 
 /// Prints `<sql>\t<verdict>\t<error>` for each line of the file in the first argument.

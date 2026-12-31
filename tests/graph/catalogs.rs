@@ -1,159 +1,74 @@
 //! The property graphs, tables and functions the statements of each topic read.
 
+use crate::schema::{columns, table};
+use bigquerysql::Type::{self, Float64, Int64};
+use bigquerysql::catalog::{
+    PropertyGraph, SimpleTableValuedFunction, TableValuedFunctionArgument,
+    TableValuedFunctionArgumentKind, TableValuedFunctionSignature,
+};
+use bigquerysql::types::{MeasureType, StructField};
+use bigquerysql::{Column, SimpleCatalog, SimpleTable};
 use std::sync::Arc;
 
-use bigquerysql::Type::{self, Date, Float64, Int64, String as Text};
-use bigquerysql::catalog::{
-    GraphEdgeTable, GraphElementLabel, GraphElementTable, GraphNodeTableReference,
-    GraphPropertyDeclaration, GraphPropertyDefinition, GraphPropertyValue, PropertyGraph,
-    SimpleTableValuedFunction, TableValuedFunctionArgument, TableValuedFunctionArgumentKind,
-    TableValuedFunctionSignature,
-};
-use bigquerysql::resolved::Statement;
-use bigquerysql::types::{MeasureType, StructField};
-use bigquerysql::{Column, SimpleCatalog, SimpleTable, analyze};
-
-type Property = Arc<GraphPropertyDeclaration>;
-type Label = Arc<GraphElementLabel>;
-type Node = Arc<GraphElementTable>;
-
-fn columns(columns: &[(&str, Type)]) -> Vec<Column> {
-    let column = |(name, ty): &(&str, Type)| Column::new(*name, ty.clone());
-    columns.iter().map(column).collect()
-}
-
-fn table(name: &str, of: &[(&str, Type)]) -> SimpleTable {
-    SimpleTable::new(name, columns(of))
-}
-
-fn property(name: &str, ty: Type) -> Property {
-    Arc::new(GraphPropertyDeclaration {
-        name: name.to_owned(),
-        ty,
-        is_measure: false,
-    })
-}
-
-fn label(name: &str, properties: &[&Property]) -> Label {
-    let properties = properties.iter().map(|&property| Arc::clone(property));
-    Arc::new(GraphElementLabel {
-        name: name.to_owned(),
-        property_declarations: properties.collect(),
-    })
-}
-
-/// An element table over `columns`, whose properties each read the column at their index.
-fn element(
-    graph: &[&str],
-    name: &str,
-    columns: &[(&str, Type)],
-    key: &[usize],
-    label: Option<&Label>,
-    properties: &[(&Property, usize)],
-) -> GraphElementTable {
-    let definition = |&(property, column): &(&Property, usize)| GraphPropertyDefinition {
-        declaration: Arc::clone(property),
-        value: GraphPropertyValue::InputColumn(column),
-    };
-    GraphElementTable {
-        name: name.to_owned(),
-        property_graph_name_path: graph.iter().map(ToString::to_string).collect(),
-        input_table: Arc::new(table(name, columns)),
-        key_columns: key.to_vec(),
-        labels: label.cloned().into_iter().collect(),
-        property_definitions: properties.iter().map(definition).collect(),
-    }
-}
-
-/// An edge between the nodes whose first column its columns at the given indices hold.
-fn edge(
-    element: GraphElementTable,
-    (source, source_column): (&Node, usize),
-    (destination, destination_column): (&Node, usize),
-) -> Arc<GraphEdgeTable> {
-    let end = |node, column| GraphNodeTableReference {
-        node_table: Arc::clone(node),
-        edge_columns: vec![column],
-        node_columns: vec![0],
-    };
-    Arc::new(GraphEdgeTable {
-        element,
-        source: end(source, source_column),
-        destination: end(destination, destination_column),
-    })
+fn graph(tables: &SimpleCatalog, sql: &str) -> PropertyGraph {
+    PropertyGraph::parse(sql, tables).unwrap_or_else(|error| panic!("{sql}: {error}"))
 }
 
 /// One property graph, `g`, with no labels and no element tables.
 pub(crate) fn empty() -> SimpleCatalog {
     SimpleCatalog::new()
         .with_property_graph(PropertyGraph::new(["g"]))
-        .with_table(table("t", &[("x", Int64)]))
+        .with_table(table("t", "x INT64"))
 }
 
 /// The graph `g` of people who know each other, and `h`, whose names are declared out of order.
 pub(crate) fn elements() -> SimpleCatalog {
-    let (id, since) = (property("id", Int64), property("since", Date));
-    let (person, knows) = (label("Person", &[&id]), label("Knows", &[&since]));
-    let node = |name, key, label, properties: &[_]| {
-        Arc::new(element(
-            &["g"],
-            name,
-            &[(key, Int64)],
-            &[0],
-            label,
-            properties,
-        ))
-    };
-    let people = node("PersonTable", "person_id", Some(&person), &[(&id, 0)]);
-    let unlabeled = node("UnlabeledTable", "node_id", None, &[]);
-    let friends = element(
-        &["g"],
-        "KnowsTable",
-        &[
-            ("source_id", Int64),
-            ("destination_id", Int64),
-            ("since", Date),
-        ],
-        &[0, 1],
-        Some(&knows),
-        &[(&since, 2)],
+    let tables = SimpleCatalog::new()
+        .with_table(table("nodes", "id INT64, apple_col INT64, zeta_col INT64"))
+        .with_table(table(
+            "edges",
+            "source_id INT64, destination_id INT64, since DATE",
+        ));
+    let mut people = graph(
+        &tables,
+        "CREATE PROPERTY GRAPH g
+        NODE TABLES (
+            nodes AS PersonTable KEY(id) LABEL Person PROPERTIES(id),
+            nodes AS UnlabeledTable KEY(id) NO PROPERTIES
+        )
+        EDGE TABLES (
+            edges AS KnowsTable KEY(source_id, destination_id)
+                SOURCE KEY(source_id) REFERENCES PersonTable(id)
+                DESTINATION KEY(destination_id) REFERENCES PersonTable(id)
+                LABEL Knows PROPERTIES(since)
+        )",
     );
-    let friends = edge(friends, (&people, 0), (&people, 1));
+    Arc::make_mut(&mut people.node_tables[1]).labels.clear();
+    (people.labels).retain(|label| label.name != "UnlabeledTable");
+    let unsorted = graph(
+        &tables,
+        "CREATE PROPERTY GRAPH h
+        NODE TABLES (
+            nodes AS Zulu KEY(id) PROPERTIES(apple_col AS apple, zeta_col AS Zeta),
+            nodes AS alpha KEY(id) PROPERTIES(apple_col AS apple, zeta_col AS Zeta),
+            nodes AS Mike KEY(id) PROPERTIES(apple_col AS apple, zeta_col AS Zeta)
+        )
+        EDGE TABLES (
+            edges AS Yankee KEY(source_id) SOURCE KEY(source_id) REFERENCES Zulu(id)
+                DESTINATION KEY(destination_id) REFERENCES Zulu(id) NO PROPERTIES,
+            edges AS Bravo KEY(source_id) SOURCE KEY(source_id) REFERENCES Zulu(id)
+                DESTINATION KEY(destination_id) REFERENCES Zulu(id) NO PROPERTIES
+        )",
+    );
     SimpleCatalog::new()
-        .with_property_graph(PropertyGraph {
-            property_declarations: vec![id, since],
-            labels: vec![person, knows],
-            node_tables: vec![people, unlabeled],
-            edge_tables: vec![friends],
-            ..PropertyGraph::new(["g"])
-        })
-        .with_property_graph(unsorted())
-}
-
-fn unsorted() -> PropertyGraph {
-    let (zeta, apple) = (property("Zeta", Int64), property("apple", Int64));
-    let nodes = ["Zulu", "alpha", "Mike"].map(|name| {
-        let columns = [("id", Int64), ("apple_col", Int64), ("zeta_col", Int64)];
-        let properties = [(&apple, 1), (&zeta, 2)];
-        Arc::new(element(&["h"], name, &columns, &[0], None, &properties))
-    });
-    let edges = ["Yankee", "Bravo"].map(|name| {
-        let columns = [("source_id", Int64), ("destination_id", Int64)];
-        let element = element(&["h"], name, &columns, &[0, 1], None, &[]);
-        edge(element, (&nodes[0], 0), (&nodes[0], 1))
-    });
-    PropertyGraph {
-        property_declarations: vec![apple, zeta],
-        node_tables: nodes.into(),
-        edge_tables: edges.into(),
-        ..PropertyGraph::new(["h"])
-    }
+        .with_property_graph(people)
+        .with_property_graph(unsorted)
 }
 
 fn function(
     name: &str,
     arguments: Vec<TableValuedFunctionArgument>,
-    output: &[(&str, Type)],
+    output: &str,
 ) -> SimpleTableValuedFunction {
     let signature = TableValuedFunctionSignature {
         arguments,
@@ -162,7 +77,32 @@ fn function(
     SimpleTableValuedFunction::new([name], signature)
 }
 
-/// The graph `ds.g`, table functions, and a graph for each shape `GRAPH_EXPAND` tells apart.
+/// Graphs for the shapes that `GRAPH_EXPAND` tells apart: a name in `ds`, the node tables, and after
+/// `|` the edge tables.
+const EXPANDED: &str = "\
+g people AS PersonTable KEY(person_id) LABEL Person PROPERTIES(person_id AS id)
+unjoined ids AS PersonTable KEY(id) LABEL Person, ids AS OtherTable KEY(id) LABEL Person
+looped ids AS PersonTable KEY(id) LABEL Person | links AS LinkTable KEY(edge_id) SOURCE KEY(source_id) REFERENCES PersonTable(id) DESTINATION KEY(destination_id) REFERENCES PersonTable(id) LABEL Knows PROPERTIES(edge_id AS since)
+ambiguous ids AS PersonTable KEY(id) LABEL Person, ids AS OtherTable KEY(id) LABEL Person | links AS LinkTable KEY(edge_id) SOURCE KEY(source_id) REFERENCES PersonTable(id) DESTINATION KEY(destination_id) REFERENCES OtherTable(id) LABEL Knows PROPERTIES(edge_id AS since)
+joined ids AS PersonTable KEY(id) LABEL Person, ids AS OtherTable KEY(id) LABEL Person | links AS LinkTable KEY(source_id) SOURCE KEY(source_id) REFERENCES PersonTable(id) DESTINATION KEY(destination_id) REFERENCES OtherTable(id) LABEL Knows PROPERTIES(edge_id AS since)
+retyped ids AS PersonTable KEY(id) LABEL Person, ids AS OtherTable KEY(id) LABEL Person | named_links AS LinkTable KEY(source_id) SOURCE KEY(source_id) REFERENCES PersonTable(id) DESTINATION KEY(destination_id) REFERENCES OtherTable(id) LABEL Knows PROPERTIES(edge_id AS source_id)
+unsorted three AS PersonTable KEY(Zeta) LABEL Person
+measured scores AS PersonTable KEY(id) LABEL Person PROPERTIES(id, score, MEASURE(SUM(score)) AS total, MEASURE(AGG(total) / COUNT(DISTINCT id)) AS mean)
+own_rows a_rows AS a KEY(id) LABEL Node PROPERTIES(id), ids AS b KEY(id) LABEL Node | a_rows AS e0 KEY(id) SOURCE KEY(id) REFERENCES a(id) DESTINATION KEY(b_id) REFERENCES b(id) LABEL Link NO PROPERTIES";
+
+/// Graphs whose node tables have names of one letter, with an edge table for each two letters.
+const LINKED: &str = "\
+chain ab bc
+fork ab ac
+parallel ab ab
+diamond ab ac bd cd
+two_roots ab cb
+behind_parallel ab ab bc
+uneven ab ac bc
+crowded ab bc cd de ef fg gh hi ij jk
+entangled ab ab ab ab ab ab ab ab ab ab ab";
+
+/// Table functions, and the graphs of [`EXPANDED`] and [`LINKED`].
 pub(crate) fn functions() -> SimpleCatalog {
     let scalar = || vec![TableValuedFunctionArgument::scalar("input", Int64)];
     let whole_table = || {
@@ -171,232 +111,110 @@ pub(crate) fn functions() -> SimpleCatalog {
             TableValuedFunctionArgument::scalar("delta", Int64),
         ]
     };
-    let value_and_label = [("value", Int64), ("label", Text)];
-    let unnamed = [("$col1", Int64), ("value", Int64)];
-    let repeated = [("label", Int64), ("Label", Int64), ("value", Int64)];
-    [
-        function("emit", scalar(), &value_and_label),
+    let positional = vec![TableValuedFunctionArgument::positional(Float64)];
+    let functions = [
+        function("emit", scalar(), "value INT64, label STRING"),
+        function("takes_float64", positional, "result INT64"),
+        function("twice", scalar(), "`a b` INT64, `A B` INT64"),
+        function("whole_table", whole_table(), "value INT64, label STRING"),
         function(
-            "takes_float64",
-            vec![TableValuedFunctionArgument::positional(Float64)],
-            &[("result", Int64)],
+            "unnamed_output",
+            whole_table(),
+            "`$col1` INT64, value INT64",
         ),
-        function("twice", scalar(), &[("a b", Int64), ("A B", Int64)]),
-        function("whole_table", whole_table(), &value_and_label),
-        function("unnamed_output", whole_table(), &unnamed),
-        function("repeated_output", whole_table(), &repeated),
-    ]
-    .into_iter()
-    .fold(
+        function(
+            "repeated_output",
+            whole_table(),
+            "label INT64, Label INT64, value INT64",
+        ),
+    ];
+    let catalog = functions.into_iter().fold(
         SimpleCatalog::new(),
         SimpleCatalog::with_table_valued_function,
-    )
-    .with_property_graph(expandable("g", 1, None, Int64))
-    .with_property_graph(expandable("looped", 1, Some(0), Int64))
-    .with_property_graph(expandable("unjoined", 2, None, Int64))
-    .with_property_graph(expandable("ambiguous", 2, Some(0), Int64))
-    .with_property_graph(expandable("joined", 2, Some(1), Int64))
-    .with_property_graph(expandable("retyped", 2, Some(1), Text))
-    .with_property_graph(one_table("unsorted", &["Zeta", "apple", "Bravo"]))
-    .with_property_graph(measured())
-    .with_property_graph(linked("chain", &["ab", "bc"]))
-    .with_property_graph(linked("fork", &["ab", "ac"]))
-    .with_property_graph(linked("parallel", &["ab", "ab"]))
-    .with_property_graph(linked("diamond", &["ab", "ac", "bd", "cd"]))
-    .with_property_graph(linked("two_roots", &["ab", "cb"]))
-    .with_property_graph(linked("behind_parallel", &["ab", "ab", "bc"]))
-    .with_property_graph(linked("uneven", &["ab", "ac", "bc"]))
-    .with_property_graph(own_rows())
-    .with_property_graph(linked(
-        "crowded",
-        &["ab", "bc", "cd", "de", "ef", "fg", "gh", "hi", "ij", "jk"],
-    ))
-    .with_property_graph(linked("entangled", &["ab"; 11]))
-}
-
-/// The graph `ds.<name>` of node tables with names of one letter, and an edge for each two of them.
-fn linked(name: &str, edges: &[&str]) -> PropertyGraph {
-    let graph = ["ds", name];
-    let (id, s) = (property("id", Int64), property("s", Int64));
-    let (node, link) = (label("Node", &[&id]), label("Link", &[&s]));
-    let mut names: Vec<char> = edges.iter().flat_map(|edge| edge.chars()).collect();
-    names.sort_unstable();
-    names.dedup();
-    let nodes = names.iter().map(|name| {
-        let (name, columns, properties) = (name.to_string(), [("id", Int64)], [(&id, 0)]);
-        let element = element(&graph, &name, &columns, &[0], Some(&node), &properties);
-        Arc::new(element)
-    });
-    let nodes: Vec<Node> = nodes.collect();
-    let edges = edges.iter().zip(0..).map(|(ends, position)| {
-        let end = |at| {
-            let end = ends.chars().nth(at);
-            let of_that_name = |name: &char| Some(*name) == end;
-            &nodes[names.iter().position(of_that_name).expect("a node table")]
-        };
-        let (name, columns) = (format!("e{position}"), [("s", Int64), ("d", Int64)]);
-        let element = element(&graph, &name, &columns, &[0], Some(&link), &[(&s, 0)]);
-        edge(element, (end(0), 0), (end(1), 1))
-    });
-    PropertyGraph {
-        edge_tables: edges.collect(),
-        property_declarations: vec![id.clone(), s.clone()],
-        labels: vec![node.clone(), link.clone()],
-        node_tables: nodes.clone(),
-        ..PropertyGraph::new(graph)
-    }
-}
-
-/// The graph `ds.<name>` of one or two node tables and an edge that is keyed by the column at
-/// `edge_key`: 0 is its own and 1 the source node. Its property has the type `renamed`, and the
-/// name of the column holding the source node if that is not `INT64`.
-fn expandable(
-    name: &str,
-    node_tables: usize,
-    edge_key: Option<usize>,
-    renamed: Type,
-) -> PropertyGraph {
-    let graph = ["ds", name];
-    let id = property("id", Int64);
-    let person = label("Person", &[&id]);
-    let key = if name == "g" { "person_id" } else { "id" };
-    let nodes: Vec<Node> = ["PersonTable", "OtherTable"][..node_tables]
-        .iter()
-        .map(|name| {
-            let columns = [(key, Int64)];
-            Arc::new(element(
-                &graph,
-                name,
-                &columns,
-                &[0],
-                Some(&person),
-                &[(&id, 0)],
-            ))
-        })
-        .collect();
-    let since = if renamed == Int64 {
-        "since"
-    } else {
-        "source_id"
-    };
-    let since = property(since, renamed.clone());
-    let knows = label("Knows", &[&since]);
-    let edges = edge_key.map(|key| {
-        let columns = [
-            ("edge_id", renamed),
-            ("source_id", Int64),
-            ("destination_id", Int64),
-        ];
-        let properties = [(&since, 0)];
-        let element = element(
-            &graph,
-            "LinkTable",
-            &columns,
-            &[key],
-            Some(&knows),
-            &properties,
-        );
-        edge(element, (&nodes[0], 1), (&nodes[node_tables - 1], 2))
-    });
-    PropertyGraph {
-        property_declarations: vec![id, since],
-        labels: vec![person, knows],
-        node_tables: nodes,
-        edge_tables: edges.into_iter().collect(),
-        ..PropertyGraph::new(graph)
-    }
-}
-
-/// The graph `ds.<name>` of one node table with these properties.
-fn one_table(name: &str, properties: &[&str]) -> PropertyGraph {
-    let graph = ["ds", name];
-    let declared: Vec<_> = (properties.iter())
-        .map(|name| property(name, Int64))
-        .collect();
-    let columns: Vec<_> = properties.iter().map(|name| (*name, Int64)).collect();
-    let definitions: Vec<_> = declared.iter().zip(0..).collect();
-    let person = label("Person", &declared.iter().collect::<Vec<_>>());
-    let element = element(
-        &graph,
-        "PersonTable",
-        &columns,
-        &[0],
-        Some(&person),
-        &definitions,
     );
-    PropertyGraph {
-        labels: vec![person],
-        node_tables: vec![Arc::new(element)],
-        property_declarations: declared,
-        ..PropertyGraph::new(graph)
-    }
+    let tables = [
+        ("people", "person_id INT64"),
+        ("ids", "id INT64"),
+        (
+            "links",
+            "edge_id INT64, source_id INT64, destination_id INT64",
+        ),
+        (
+            "named_links",
+            "edge_id STRING, source_id INT64, destination_id INT64",
+        ),
+        ("three", "Zeta INT64, apple INT64, Bravo INT64"),
+        ("scores", "id INT64, score INT64"),
+        ("a_rows", "id INT64, b_id INT64"),
+        ("edges", "s INT64, d INT64"),
+    ];
+    let tables = tables
+        .into_iter()
+        .fold(SimpleCatalog::new(), |catalog, (name, columns)| {
+            catalog.with_table(table(name, columns))
+        });
+    let expanded = EXPANDED.lines().map(|line| {
+        let (name, elements) = line.split_once(' ').expect("a name and tables");
+        let elements = elements.replace(" | ", ") EDGE TABLES (");
+        format!("CREATE PROPERTY GRAPH ds.{name} NODE TABLES ({elements})")
+    });
+    let graphs = expanded.chain(LINKED.lines().map(linked));
+    graphs.fold(catalog, |catalog, sql| {
+        catalog.with_property_graph(graph(&tables, &sql))
+    })
 }
 
-/// The graph `ds.measured` with the properties `id` and `score` and measures of them.
-fn measured() -> PropertyGraph {
-    let mut graph = one_table("measured", &["id", "score"]);
-    let sql = "CREATE PROPERTY GRAPH g NODE TABLES (nodes KEY(id) PROPERTIES(id, score, \
-               MEASURE(SUM(score)) AS total, MEASURE(AGG(total) / COUNT(DISTINCT id)) AS mean))";
-    let nodes = table("nodes", &[("id", Int64), ("score", Int64)]);
-    let analysis = analyze(sql, &SimpleCatalog::new().with_table(nodes)).expect("a valid graph");
-    let Statement::CreatePropertyGraph(create) = analysis.statement() else {
-        panic!("{sql} creates a graph")
-    };
-    let mut element = GraphElementTable::clone(&graph.node_tables[0]);
-    for definition in &create.node_table_list[0].property_definition_list {
-        if definition.is_measure {
-            let declaration = Arc::new(GraphPropertyDeclaration {
-                name: definition.property_declaration_name.clone(),
-                ty: definition.expr.ty().clone(),
-                is_measure: true,
-            });
-            graph.property_declarations.push(Arc::clone(&declaration));
-            element.property_definitions.push(GraphPropertyDefinition {
-                declaration,
-                value: GraphPropertyValue::Measure(definition.expr.clone()),
-            });
-        }
-    }
-    graph.node_tables = vec![Arc::new(element)];
-    graph
-}
-
-/// A graph whose edges are the rows of the node table that they start from.
-fn own_rows() -> PropertyGraph {
-    let mut graph = linked("own_rows", &["ab"]);
-    let mut node = GraphElementTable::clone(&graph.node_tables[0]);
-    node.input_table = Arc::new(table("a", &[("id", Int64), ("b_id", Int64)]));
-    let node = Arc::new(node);
-    let mut edge = GraphEdgeTable::clone(&graph.edge_tables[0]);
-    edge.element.input_table = Arc::clone(&node.input_table);
-    edge.element.property_definitions.clear();
-    edge.source.node_table = Arc::clone(&node);
-    graph.node_tables[0] = node;
-    graph.edge_tables = vec![Arc::new(edge)];
-    graph
+/// The statement for a line of [`LINKED`].
+fn linked(line: &str) -> String {
+    let (name, links) = line.split_once(' ').expect("a name and links");
+    let mut nodes: Vec<char> = links.chars().filter(|c| *c != ' ').collect();
+    nodes.sort_unstable();
+    nodes.dedup();
+    let nodes = nodes
+        .iter()
+        .map(|node| format!("ids AS {node} KEY(id) LABEL Node"));
+    let edges = links.split(' ').enumerate().map(|(at, ends)| {
+        let (source, destination) = ends.split_at(1);
+        format!(
+            "edges AS e{at} KEY(s) SOURCE KEY(s) REFERENCES {source}(id) \
+             DESTINATION KEY(d) REFERENCES {destination}(id) LABEL Link PROPERTIES(s)"
+        )
+    });
+    let (nodes, edges): (Vec<_>, Vec<_>) = (nodes.collect(), edges.collect());
+    format!(
+        "CREATE PROPERTY GRAPH ds.{name} NODE TABLES ({}) EDGE TABLES ({})",
+        nodes.join(", "),
+        edges.join(", ")
+    )
 }
 
 /// Tables with columns of a `MEASURE` type, each a type of its own.
 pub(crate) fn measures() -> SimpleCatalog {
-    let measure = |ty| Type::Measure(Arc::new(MeasureType::new(ty)));
+    let measure = |name, ty| Column::new(name, Type::Measure(Arc::new(MeasureType::new(ty))));
+    let key = |name| Column::new(name, Int64);
     let total = Type::Struct(Arc::new(vec![StructField::named("total", Int64)]));
-    let nested = Type::Struct(Arc::new(vec![StructField::named("m", measure(Int64))]));
-    SimpleCatalog::new()
-        .with_table(table("measures", &[("m", measure(Int64))]))
-        .with_table(table("keyed", &[("k", Int64), ("m", measure(Int64))]))
-        .with_table(table(
-            "pair",
-            &[("m", measure(Int64)), ("n", measure(Int64))],
-        ))
-        .with_table(table("totals", &[("m", measure(total))]))
-        .with_table(table("nested", &[("a", Type::Array(Arc::new(nested)))]))
-        .with_table(table(
-            "metrics",
-            &[("n_metric", measure(Int64)), ("n_key", Int64)],
-        ))
+    let nested = Type::Struct(Arc::new(vec![StructField::named(
+        "m",
+        measure("m", Int64).ty,
+    )]));
+    let tables = [
+        ("measures", vec![measure("m", Int64)]),
+        ("keyed", vec![key("k"), measure("m", Int64)]),
+        ("pair", vec![measure("m", Int64), measure("n", Int64)]),
+        ("totals", vec![measure("m", total)]),
+        (
+            "nested",
+            vec![Column::new("a", Type::Array(Arc::new(nested)))],
+        ),
+        ("metrics", vec![measure("n_metric", Int64), key("n_key")]),
+    ];
+    tables
+        .into_iter()
+        .fold(SimpleCatalog::new(), |catalog, (name, columns)| {
+            catalog.with_table(SimpleTable::new(name, columns))
+        })
 }
 
 pub(crate) fn nodes() -> SimpleCatalog {
-    let columns = [("key", Int64), ("quantity", Int64), ("price", Int64)];
-    SimpleCatalog::new().with_table(table("nodes", &columns))
+    SimpleCatalog::new().with_table(table("nodes", "key INT64, quantity INT64, price INT64"))
 }

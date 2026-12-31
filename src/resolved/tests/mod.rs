@@ -1,7 +1,7 @@
 use super::visit::{Node, NodeMut, Visitable, VisitableMut};
 use super::*;
 use crate::catalog::{
-    self, Column, Model, PropertyGraph, SimpleTable, SimpleTableValuedFunction,
+    Column, Model, PropertyGraph, SimpleTable, SimpleTableValuedFunction,
     TableValuedFunctionArgument, TableValuedFunctionArgumentKind, TableValuedFunctionSignature,
 };
 use crate::types::StructField;
@@ -22,49 +22,18 @@ fn struct_of(name: &str, ty: Type) -> Type {
 
 /// A graph of `Person` nodes and, if it `is_connected`, `Knows` edges between them.
 fn property_graph(graph: &str, is_connected: bool) -> PropertyGraph {
-    let id = Arc::new(catalog::GraphPropertyDeclaration {
-        name: "id".to_owned(),
-        ty: Type::Int64,
-        is_measure: false,
-    });
-    let label = |name: &str| {
-        Arc::new(catalog::GraphElementLabel {
-            name: name.to_owned(),
-            property_declarations: vec![Arc::clone(&id)],
-        })
-    };
-    let (person, knows) = (label("Person"), label("Knows"));
-    let element = |name: &str, label| catalog::GraphElementTable {
-        name: name.to_owned(),
-        property_graph_name_path: vec![graph.to_owned()],
-        input_table: Arc::new(SimpleTable::new(name, vec![Column::new("id", Type::Int64)])),
-        key_columns: vec![0],
-        labels: vec![Arc::clone(label)],
-        property_definitions: vec![catalog::GraphPropertyDefinition {
-            declaration: Arc::clone(&id),
-            value: catalog::GraphPropertyValue::InputColumn(0),
-        }],
-    };
-    let node_table = Arc::new(element("person", &person));
-    let end = || catalog::GraphNodeTableReference {
-        node_table: Arc::clone(&node_table),
-        edge_columns: vec![0],
-        node_columns: vec![0],
-    };
-    let edge = || {
-        Arc::new(catalog::GraphEdgeTable {
-            element: element("knows", &knows),
-            source: end(),
-            destination: end(),
-        })
-    };
-    PropertyGraph {
-        edge_tables: is_connected.then(edge).into_iter().collect(),
-        node_tables: vec![Arc::clone(&node_table)],
-        labels: vec![person, Arc::clone(&knows)],
-        property_declarations: vec![Arc::clone(&id)],
-        ..PropertyGraph::new([graph])
+    let table = |name| SimpleTable::new(name, vec![Column::new("id", Type::Int64)]);
+    let tables = crate::SimpleCatalog::new()
+        .with_table(table("person"))
+        .with_table(table("knows"));
+    let mut sql = format!(
+        "CREATE PROPERTY GRAPH {graph} NODE TABLES (person KEY(id) LABEL Person PROPERTIES(id))"
+    );
+    if is_connected {
+        sql += " EDGE TABLES (knows KEY(id) SOURCE KEY(id) REFERENCES person(id) \
+                DESTINATION KEY(id) REFERENCES person(id) LABEL Knows PROPERTIES(id))";
     }
+    PropertyGraph::parse(&sql, &tables).expect("a valid graph")
 }
 
 fn catalog() -> crate::SimpleCatalog {

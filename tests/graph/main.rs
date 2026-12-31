@@ -12,6 +12,9 @@ mod analysis;
 #[path = "../support/cases.rs"]
 mod cases;
 
+#[path = "../support/schema.rs"]
+mod schema;
+
 mod catalogs;
 use catalogs::empty as catalog;
 
