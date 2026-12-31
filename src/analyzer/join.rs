@@ -379,12 +379,10 @@ impl Analyzer<'_> {
                 "Column {} in USING clause is ambiguous on {side} side of join",
                 name.name
             )),
-            Lookup::NotFound => Err(Error::name_not_found(
+            Lookup::NotFound => Err(not_found!(
                 name.span,
-                format!(
-                    "Column {} in USING clause not found on {side} side of join",
-                    name.name
-                ),
+                "Column {} in USING clause not found on {side} side of join",
+                name.name
             )),
             Lookup::Variable(_) | Lookup::Alias(_) | Lookup::Range(_) | Lookup::AccessError(_) => {
                 unreachable!("only columns were searched")
@@ -408,23 +406,19 @@ impl Analyzer<'_> {
         ) {
             Ok(equal) => Ok(equal),
             Err(error) if error.is_unsupported() => Err(error),
-            Err(_) if lhs_ty.equivalent(&rhs_ty) => Err(Error::type_mismatch(
+            Err(_) if lhs_ty.equivalent(&rhs_ty) => Err(mismatch!(
                 name.span,
-                format!(
-                    "Column '{}' in USING has types that do not support equality comparison: {}",
-                    to_identifier_literal(&name.name),
-                    lhs_ty.short_type_name()
-                ),
+                "Column '{}' in USING has types that do not support equality comparison: {}",
+                to_identifier_literal(&name.name),
+                lhs_ty.short_type_name()
             )),
-            Err(_) => Err(Error::type_mismatch(
+            Err(_) => Err(mismatch!(
                 name.span,
-                format!(
-                    "Column '{}' in USING has incompatible types that cannot be directly compared \
+                "Column '{}' in USING has incompatible types that cannot be directly compared \
                      using equality on either side of the join: {} and {}",
-                    to_identifier_literal(&name.name),
-                    lhs_ty.short_type_name(),
-                    rhs_ty.short_type_name()
-                ),
+                to_identifier_literal(&name.name),
+                lhs_ty.short_type_name(),
+                rhs_ty.short_type_name()
             )),
         }
     }

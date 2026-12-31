@@ -41,9 +41,9 @@ impl Analyzer<'_> {
                 if *resolved.ty() != Type::String
                     && !self.analyze_options.query_parameters.are_undeclared
                 {
-                    return Err(Error::type_mismatch(
+                    return Err(mismatch!(
                         grantee.span(),
-                        "Query parameters in the GRANTEE list must be STRING type",
+                        "Query parameters in the GRANTEE list must be STRING type"
                     ));
                 }
                 Ok(resolved)

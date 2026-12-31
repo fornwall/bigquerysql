@@ -46,12 +46,10 @@ impl Analyzer<'_> {
             if inner.ty().is_numeric() {
                 return Ok(inner);
             }
-            return Err(Error::type_mismatch(
+            return Err(mismatch!(
                 operand.span(),
-                format!(
-                    "Operands of + must be numeric type but was {}",
-                    inner.ty().short_type_name()
-                ),
+                "Operands of + must be numeric type but was {}",
+                inner.ty().short_type_name()
             ));
         };
         let inner = if is_unknown {
@@ -203,9 +201,9 @@ fn check_no_null_operand(
 ) -> Result<()> {
     let null = args.iter().position(is_untyped_null);
     match null.and_then(|index| operands.get(index)) {
-        Some(operand) => Err(Error::type_mismatch(
+        Some(operand) => Err(mismatch!(
             operand.span(),
-            format!("Operands of {op_sql} cannot be literal NULL"),
+            "Operands of {op_sql} cannot be literal NULL"
         )),
         None => Ok(()),
     }

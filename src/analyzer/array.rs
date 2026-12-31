@@ -161,7 +161,7 @@ impl Analyzer<'_> {
                     ),
                 ),
             };
-            return Err(Error::type_mismatch(at, message));
+            return Err(mismatch!(at, "{message}"));
         };
         if matches!(*element_type, Type::Array(_)) {
             return Err(Error::unsupported(

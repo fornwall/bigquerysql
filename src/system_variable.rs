@@ -161,9 +161,10 @@ pub fn lookup(path: &[&str]) -> Option<&'static SystemVariable> {
 pub(crate) fn resolve(path: &[&str], span: Span) -> Result<&'static SystemVariable> {
     lookup(path).ok_or_else(|| {
         let first = path.first().copied().unwrap_or_default();
-        Error::name_not_found(
+        not_found!(
             span,
-            format!("Unrecognized name: @@{}", to_identifier_literal(first)),
+            "Unrecognized name: @@{}",
+            to_identifier_literal(first)
         )
     })
 }
@@ -182,9 +183,10 @@ pub fn assignment_target(variable: &ast::Expr, sql: &str) -> Result<&'static Sys
     let names = name_path(variable);
     match lookup(&names) {
         Some(found) if found.access != Access::ReadOnlyAndNotFound => Ok(found),
-        _ => Err(Error::name_not_found(
+        _ => Err(not_found!(
             variable.span(),
-            format!("System variable not found: @@{}", names.join(".")),
+            "System variable not found: @@{}",
+            names.join(".")
         )
         .with_source(sql)),
     }

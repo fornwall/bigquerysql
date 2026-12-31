@@ -61,14 +61,12 @@ impl UndeclaredParameterLog {
             match parameters.last_mut() {
                 Some((last, known)) if *last == binding => match &binding {
                     r::ParameterBinding::Name(name) if !known.equals(&ty) => {
-                        return Err(Error::type_mismatch(
+                        return Err(mismatch!(
                             span,
-                            format!(
-                                "Undeclared parameter '{name}' is used assuming different types \
+                            "Undeclared parameter '{name}' is used assuming different types \
                                  ({} vs {})",
-                                known.short_type_name(),
-                                ty.short_type_name(),
-                            ),
+                            known.short_type_name(),
+                            ty.short_type_name()
                         ));
                     }
                     r::ParameterBinding::Name(_) => {}

@@ -81,13 +81,11 @@ impl ArgConstraint {
             return Ok(());
         }
         Err(match self.form {
-            ArgForm::Supporting(..) => Error::type_mismatch(
+            ArgForm::Supporting(..) => mismatch!(
                 at,
-                format!(
-                    "{} must support {requirement}; Type {} does not",
-                    name(),
-                    arg.ty().short_type_name()
-                ),
+                "{} must support {requirement}; Type {} does not",
+                name(),
+                arg.ty().short_type_name()
             ),
             _ => invalid!(at, "{} must be {requirement}", name()),
         })

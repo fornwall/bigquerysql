@@ -66,12 +66,10 @@ impl Analyzer<'_> {
             _ if is_untyped_parameter(&args[1]) => None,
             Type::Array(element) => Some(element),
             _ => {
-                return Err(Error::type_mismatch(
+                return Err(mismatch!(
                     in_loc,
-                    format!(
-                        "Second argument of IN UNNEST must be an array but was {}",
-                        functions::argument_user_facing_name(&args[1])
-                    ),
+                    "Second argument of IN UNNEST must be an array but was {}",
+                    functions::argument_user_facing_name(&args[1])
                 ));
             }
         };

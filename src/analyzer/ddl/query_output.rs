@@ -110,11 +110,11 @@ impl Analyzer<'_> {
             };
             let name = to_identifier_literal(&to.name);
             let (from, to) = (from.short_type_name(), to.ty.short_type_name());
-            let message = format!(
+            mismatch!(
+                span,
                 "{column} '{name}' has type {to} which cannot be coerced from query output type \
                  {from}"
-            );
-            Error::type_mismatch(span, message)
+            )
         })
     }
 

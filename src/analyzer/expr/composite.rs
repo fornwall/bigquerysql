@@ -50,13 +50,11 @@ impl Analyzer<'_> {
         }
         let is_array = |element: &r::Expr| matches!(element.ty(), Type::Array(_));
         if let Some(at) = resolved.iter().position(is_array) {
-            return Err(Error::type_mismatch(
+            return Err(mismatch!(
                 elements[at].span(),
-                format!(
-                    "Cannot construct array with element type {} because nested arrays are not \
+                "Cannot construct array with element type {} because nested arrays are not \
                      supported",
-                    resolved[at].ty().short_type_name()
-                ),
+                resolved[at].ty().short_type_name()
             ));
         }
 
@@ -97,15 +95,13 @@ impl Analyzer<'_> {
                 .map(|arg| arg.ty().short_type_name())
                 .collect::<Vec<_>>()
                 .join(", ");
-            return Err(Error::type_mismatch(
+            return Err(mismatch!(
                 span,
-                format!(
-                    "No matching signature for operator ARRAY[...]\n  Argument types: {types}\n  \
+                "No matching signature for operator ARRAY[...]\n  Argument types: {types}\n  \
                      Signature: [T1, ...][]\n    Argument {}: expected T1, found {}: which is not \
                      allowed for ANY arguments",
-                    index + 1,
-                    arg.ty().short_type_name()
-                ),
+                index + 1,
+                arg.ty().short_type_name()
             ));
         }
 
@@ -162,13 +158,11 @@ impl Analyzer<'_> {
         if let (Some(fields), Some(t)) = (&declared_fields, declared_type)
             && fields.len() != args.len()
         {
-            return Err(Error::type_mismatch(
+            return Err(mismatch!(
                 t.span,
-                format!(
-                    "STRUCT type has {} fields but constructor call has {} fields",
-                    fields.len(),
-                    args.len()
-                ),
+                "STRUCT type has {} fields but constructor call has {} fields",
+                fields.len(),
+                args.len()
             ));
         }
 
@@ -180,14 +174,12 @@ impl Analyzer<'_> {
                 Some(target) => {
                     if !e.ty().equals(target) {
                         if !implicitly_coerces_to(&e, target) {
-                            return Err(Error::type_mismatch(
+                            return Err(mismatch!(
                                 arg.span(),
-                                format!(
-                                    "Struct field {} has type {} which does not coerce to {}",
-                                    i + 1,
-                                    functions::argument_user_facing_name(&e),
-                                    target.short_type_name()
-                                ),
+                                "Struct field {} has type {} which does not coerce to {}",
+                                i + 1,
+                                functions::argument_user_facing_name(&e),
+                                target.short_type_name()
                             ));
                         }
                         e = add_cast_or_convert_literal(
@@ -271,13 +263,11 @@ impl Analyzer<'_> {
             && is_map_accessor(name)
         {
             self.resolve_expr(key, scope)?;
-            return Err(Error::type_mismatch(
+            return Err(mismatch!(
                 position.span(),
-                format!(
-                    "Only proto maps can be accessed using KEY or SAFE_KEY; tried to use map \
+                "Only proto maps can be accessed using KEY or SAFE_KEY; tried to use map \
                      accessor on {}",
-                    base.ty().short_type_name()
-                ),
+                base.ty().short_type_name()
             ));
         }
         let named_position = subscript_call(position).and_then(|(name, args)| match args {
@@ -293,12 +283,12 @@ impl Analyzer<'_> {
         if !matches!(base.ty(), Type::Array(_)) {
             let name = name.to_upper();
             let found = base.ty().short_type_name();
-            let message = format!(
+            return Err(mismatch!(
+                span,
                 "No matching signature for operator ARRAY[{name}()]\n  Argument types: {found}, \
                  INT64\n  Signature: ARRAY<T1>[{name}(INT64)]\n    Argument 1: expected array \
                  type but found {found}"
-            );
-            return Err(Error::type_mismatch(span, message));
+            ));
         }
         let args = vec![base, pos];
         self.resolve_operator(function, args, ArgumentSpans::UNKNOWN, position.span())

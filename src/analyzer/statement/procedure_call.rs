@@ -16,9 +16,10 @@ impl Analyzer<'_> {
             if is_empty_path(&ast.name) {
                 reject!(ast.name.span, "routine name cannot be empty");
             }
-            return Err(Error::name_not_found(
+            return Err(not_found!(
                 ast.name.span,
-                format!("Procedure is not found: {}", ast.name.to_sql()),
+                "Procedure is not found: {}",
+                ast.name.to_sql()
             ));
         };
         let expected = parameter_list.len();

@@ -441,12 +441,10 @@ fn check_pipe_column(
         Lookup::Ambiguous => "ambiguous",
         Lookup::AccessError(_) => "present but is not a column",
         Lookup::NotFound => {
-            return Err(Error::name_not_found(
+            return Err(not_found!(
                 name.span,
-                format!(
-                    "Column name in pipe {operator} not found in input table: {}",
-                    to_identifier_literal(&name.name)
-                ),
+                "Column name in pipe {operator} not found in input table: {}",
+                to_identifier_literal(&name.name)
             ));
         }
     };

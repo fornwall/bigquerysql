@@ -278,6 +278,6 @@ fn names_from_list(
     };
     match missing {
         None => Ok(names.iter().map(|name| Arc::clone(&name.name)).collect()),
-        Some((span, message)) => Err(Error::name_not_found(span, message)),
+        Some((span, message)) => Err(not_found!(span, "{message}")),
     }
 }

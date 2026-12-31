@@ -2,7 +2,6 @@ use super::*;
 use crate::analyzer::aggregate::Rows;
 use crate::analyzer::expr::flatten::FlattenedArrays;
 use crate::analyzer::expr::suggestion::closest_name;
-use std::fmt::Write as _;
 
 impl Analyzer<'_> {
     pub(crate) fn column_ref(&self, column: &r::ResolvedColumn) -> r::Expr {
@@ -85,9 +84,10 @@ impl Analyzer<'_> {
                         );
                     }
                     Lookup::NotFound => {
-                        return Err(Error::name_not_found(
+                        return Err(not_found!(
                             field.span,
-                            format!("Name {} not found inside {first}", field.name),
+                            "Name {} not found inside {first}",
+                            field.name
                         ));
                     }
                 }
@@ -245,26 +245,22 @@ pub(crate) fn get_struct_field(base: r::Expr, field: &ast::Identifier) -> Result
         ..
     } = &base
     {
-        return Err(Error::type_mismatch(
+        return Err(mismatch!(
             field.span,
-            format!(
-                "Cannot access field {} on parameter {} whose type is unknown",
-                field.name,
-                match binding {
-                    r::ParameterBinding::Name(name) => name.clone(),
-                    r::ParameterBinding::Position(position) => format!("#{position}"),
-                },
-            ),
+            "Cannot access field {} on parameter {} whose type is unknown",
+            field.name,
+            match binding {
+                r::ParameterBinding::Name(name) => name.clone(),
+                r::ParameterBinding::Position(position) => format!("#{position}"),
+            }
         ));
     }
     let Type::Struct(struct_fields) = base.ty().clone() else {
-        return Err(Error::type_mismatch(
+        return Err(mismatch!(
             field.span,
-            format!(
-                "Cannot access field {} on a value with type {}",
-                field.name,
-                base.ty().short_type_name()
-            ),
+            "Cannot access field {} on a value with type {}",
+            field.name,
+            base.ty().short_type_name()
         ));
     };
     let mut hits = struct_fields.iter().enumerate().filter(|(_, f)| {
@@ -284,28 +280,23 @@ pub(crate) fn get_struct_field(base: r::Expr, field: &ast::Identifier) -> Result
             field_idx: idx,
         }),
         (None, _) => {
-            let mut message = format!(
+            let names = struct_fields
+                .iter()
+                .map(|f| f.name.as_deref().unwrap_or_default());
+            let error = not_found!(
+                field.span,
                 "Field name {} does not exist in {}",
                 to_identifier_literal(&field.name),
                 base.ty().short_type_name()
             );
-            let names = struct_fields
-                .iter()
-                .map(|f| f.name.as_deref().unwrap_or_default());
-            if let Some(suggestion) = closest_name(&field.name, names) {
-                let _ = write!(message, "; Did you mean {suggestion}?");
-            }
-            Err(Error::name_not_found(field.span, message))
+            Err(error.suggesting(closest_name(&field.name, names)))
         }
     }
 }
 
 fn unrecognized_name(scope: &Scope, name: &str, span: Span) -> Error {
-    let mut message = format!("Unrecognized name: {}", to_identifier_literal(name));
-    if let Some(suggestion) = suggest_name(scope, name) {
-        let _ = write!(message, "; Did you mean {suggestion}?");
-    }
-    Error::name_not_found(span, message)
+    let error = not_found!(span, "Unrecognized name: {}", to_identifier_literal(name));
+    error.suggesting(suggest_name(scope, name))
 }
 
 fn suggest_name<'a>(scope: &'a Scope, mistyped_name: &str) -> Option<&'a str> {

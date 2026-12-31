@@ -47,12 +47,10 @@ impl Analyzer<'_> {
             analyzer.resolve_expr(&having.expr, aggregate.scope)
         })?;
         if !types::supports_ordering(expr.ty()) {
-            return Err(Error::type_mismatch(
+            return Err(mismatch!(
                 having.span,
-                format!(
-                    "HAVING modifier does not support expressions of type {}",
-                    expr.ty().short_type_name()
-                ),
+                "HAVING modifier does not support expressions of type {}",
+                expr.ty().short_type_name()
             ));
         }
         Ok(Box::new(r::AggregateHavingModifier {

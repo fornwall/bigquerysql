@@ -367,7 +367,7 @@ pub(super) fn names_itself(expr: &ast::Expr) -> bool {
 }
 
 pub(super) fn unnamed_column(span: Span) -> Error {
-    Error::name_not_found(span, "A name must be explicitly defined for this column")
+    not_found!(span, "A name must be explicitly defined for this column")
 }
 
 pub(super) fn hinted_scan(scan: r::Scan, hints: Vec<r::ResolvedOption>) -> r::Scan {
@@ -950,9 +950,9 @@ impl Analyzer<'_> {
                 } else {
                     &*named.name
                 };
-                return Err(Error::type_mismatch(
+                return Err(mismatch!(
                     at(index),
-                    format!("Column {name} of type {description} {problem}"),
+                    "Column {name} of type {description} {problem}"
                 ));
             }
             let output = by_input.get_or_insert_with(named.column.id, || {

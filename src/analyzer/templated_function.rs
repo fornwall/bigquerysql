@@ -178,8 +178,7 @@ impl<'a> Analyzer<'a> {
                 .coerce_to_declared_return_type(body, ty, None)
                 .map_err(|error| {
                     let (invalid, failed) = (named.invalid(), named.failed());
-                    let message = format!("{invalid}\n{failed}:\n{}", error.message());
-                    Error::type_mismatch(span, message)
+                    mismatch!(span, "{invalid}\n{failed}:\n{}", error.message())
                 })?,
         };
         self.next_column_id = analyzer.next_column_id;

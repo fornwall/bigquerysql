@@ -581,11 +581,9 @@ pub(super) fn reject_ungroupable_distinct_argument(
 ) -> Result<()> {
     for arg in args {
         if let Some(description) = types::ungroupable_description(arg.ty()) {
-            return Err(Error::type_mismatch(
+            return Err(mismatch!(
                 span,
-                format!(
-                    "{functions} with DISTINCT cannot be used with arguments of type {description}"
-                ),
+                "{functions} with DISTINCT cannot be used with arguments of type {description}"
             ));
         }
     }

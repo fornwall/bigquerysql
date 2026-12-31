@@ -52,13 +52,11 @@ impl Analyzer<'_> {
                 let args = self.resolve_operand_and_array(left, array, scope)?;
                 if !matches!(args[1].ty(), Type::Array(_)) && !types::is_untyped_parameter(&args[1])
                 {
-                    return Err(Error::type_mismatch(
+                    return Err(mismatch!(
                         like_loc,
-                        format!(
-                            "Second argument of LIKE ANY|SOME|ALL UNNEST must be an array but was \
+                        "Second argument of LIKE ANY|SOME|ALL UNNEST must be an array but was \
                              {}",
-                            functions::argument_debug_string(&args[1])
-                        ),
+                        functions::argument_debug_string(&args[1])
                     ));
                 }
                 let function = quantified_like_function(quantifier, negated, true);

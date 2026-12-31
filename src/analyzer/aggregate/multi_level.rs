@@ -165,9 +165,9 @@ impl Analyzer<'_> {
             };
             let key = self.resolve_expr_in(context, expr, &scope)?;
             if let Some(description) = types::ungroupable_description(key.ty()) {
-                return Err(Error::type_mismatch(
+                return Err(mismatch!(
                     item.span,
-                    format!("GROUP BY modifier has type {description}, which is not groupable."),
+                    "GROUP BY modifier has type {description}, which is not groupable."
                 ));
             }
             if let r::Expr::Literal {

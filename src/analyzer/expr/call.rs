@@ -446,9 +446,10 @@ impl Analyzer<'_> {
         call: &UnresolvedCall<'_>,
         scope: &Scope,
     ) -> Error {
-        let not_found = Error::name_not_found(
+        let not_found = not_found!(
             call.span,
-            format!("Function not found: {}", function.name().to_upper()),
+            "Function not found: {}",
+            function.name().to_upper()
         );
         let last = &call.path.names[call.path.names.len() - 1].name;
         self.chained_name_error(call.args.chained_base(), last, scope, not_found)

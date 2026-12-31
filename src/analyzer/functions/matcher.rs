@@ -485,10 +485,9 @@ pub(super) fn apply(
         }
         let at = matched.input_index(i).and_then(arg_span);
         if matches!(param.ty, BuiltinArgumentType::RangeAny1) && !untyped {
-            return Err(Error::type_mismatch(
-                at,
-                types::expected_type_found(&target.short_type_name(), &arg.ty().short_type_name()),
-            ));
+            let (target, found) = (target.short_type_name(), arg.ty().short_type_name());
+            let message = types::expected_type_found(&target, &found);
+            return Err(mismatch!(at, "{message}"));
         }
         let given = std::mem::replace(arg, r::Expr::literal(r::Value::Null, Type::Int64));
         *arg = add_cast_or_convert_literal(given, target, env, at)?;

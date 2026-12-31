@@ -405,8 +405,10 @@ fn check_jump(jump: &ast::JumpStatement, enclosing: &Enclosing<'_>) -> Result<()
     match is_loop_label(label, enclosing) {
         None => {
             let name = &label.name.name;
-            let message = format!("Label {name} does not exist or is out of scope");
-            Err(Error::name_not_found(jump.span, message))
+            Err(not_found!(
+                jump.span,
+                "Label {name} does not exist or is out of scope"
+            ))
         }
         Some(false) if is_continue => {
             reject!(jump.span, "{keyword} with label must refer to a loop")

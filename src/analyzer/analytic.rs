@@ -234,9 +234,10 @@ impl<'a> Analyzer<'a> {
             );
         }
         let Some(referenced) = self.named_window(&base.name) else {
-            return Err(Error::name_not_found(
+            return Err(not_found!(
                 base.span,
-                format!("Unrecognized window alias {}", base.name),
+                "Unrecognized window alias {}",
+                base.name
             ));
         };
         if spec.partition_by.is_some() {
@@ -482,9 +483,9 @@ impl<'a> Analyzer<'a> {
             let key = analyzer.resolve_window_key(expr, clause, allow_ordinals, scope)?;
             match types::unpartitionable_description(key.expr.ty()) {
                 None => Ok(key),
-                Some(what) => Err(Error::type_mismatch(
+                Some(what) => Err(mismatch!(
                     expr.span(),
-                    format!("Partitioning by expressions of type {what} is not allowed"),
+                    "Partitioning by expressions of type {what} is not allowed"
                 )),
             }
         })
@@ -503,12 +504,10 @@ impl<'a> Analyzer<'a> {
                 let item = &items[at];
                 let key = analyzer.resolve_window_key(&item.expr, clause, allow_ordinals, scope)?;
                 if !types::supports_ordering(key.expr.ty()) {
-                    return Err(Error::type_mismatch(
+                    return Err(mismatch!(
                         item.span,
-                        format!(
-                            "Ordering by expressions of type {} is not allowed",
-                            key.expr.ty().external_name()
-                        ),
+                        "Ordering by expressions of type {} is not allowed",
+                        key.expr.ty().external_name()
                     ));
                 }
                 Ok(WindowKey {
@@ -657,13 +656,11 @@ impl<'a> Analyzer<'a> {
             );
         };
         if !key.expr.ty().is_numeric() {
-            return Err(Error::type_mismatch(
+            return Err(mismatch!(
                 order_by.span,
-                format!(
-                    "ORDER BY key must be numeric in a RANGE-based window with OFFSET PRECEDING \
+                "ORDER BY key must be numeric in a RANGE-based window with OFFSET PRECEDING \
                      or OFFSET FOLLOWING boundaries, but has type {}",
-                    key.expr.ty().short_type_name()
-                ),
+                key.expr.ty().short_type_name()
             ));
         }
         Ok(())
@@ -722,7 +719,7 @@ impl<'a> Analyzer<'a> {
         if let r::Expr::Cast { .. } = &coerced {
             // BigQuery fails with an internal error where it has to convert a parameter.
             let message = mismatch(&target.short_type_name(), &ty.short_type_name());
-            return Err(Error::type_mismatch(offset.span(), message));
+            return Err(mismatch!(offset.span(), "{message}"));
         }
         if let r::Expr::Literal { value, .. } = &coerced {
             if matches!(value, r::Value::Null) {

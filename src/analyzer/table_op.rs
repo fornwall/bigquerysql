@@ -32,12 +32,10 @@ impl Analyzer<'_> {
 
         let for_expr = self.resolve_expr_in("PIVOT", &pivot.for_expr, input_scope)?;
         if let Some(no_grouping_type) = types::ungroupable_description(for_expr.ty()) {
-            return Err(Error::type_mismatch(
+            return Err(mismatch!(
                 pivot.for_expr.span(),
-                format!(
-                    "Type {no_grouping_type} cannot be used as a FOR expression because it is not \
+                "Type {no_grouping_type} cannot be used as a FOR expression because it is not \
                      groupable"
-                ),
             ));
         }
         let for_expr = r::PivotExpr {
@@ -85,12 +83,10 @@ impl Analyzer<'_> {
                 } else {
                     named.name.to_string()
                 };
-                return Err(Error::type_mismatch(
+                return Err(mismatch!(
                     pivot.span,
-                    format!(
-                        "Column {column} of type {no_grouping_type} cannot be used as an implicit \
+                    "Column {column} of type {no_grouping_type} cannot be used as an implicit \
                          grouping column of a PIVOT clause"
-                    ),
                 ));
             }
         }
@@ -184,14 +180,12 @@ impl Analyzer<'_> {
                 if let Some(wanted) = first.and_then(|arg| arg.column_list.get(column_list.len()))
                     && column.ty != *wanted.ty()
                 {
-                    return Err(Error::type_mismatch(
+                    return Err(mismatch!(
                         expr.span(),
-                        format!(
-                            "The datatype of column does not match other datatypes in the IN \
+                        "The datatype of column does not match other datatypes in the IN \
                              clause. Expected {}, Found {}",
-                            wanted.ty().short_type_name(),
-                            column.ty.short_type_name(),
-                        ),
+                        wanted.ty().short_type_name(),
+                        column.ty.short_type_name()
                     ));
                 }
                 if !referenced.insert(column.id) {
@@ -224,10 +218,10 @@ impl Analyzer<'_> {
                 .first()
                 .is_some_and(|first| first.label.ty() != label.ty())
             {
-                return Err(Error::type_mismatch(
+                return Err(mismatch!(
                     item.span,
                     "All UNPIVOT labels must be the same type; when non-string labels are present \
-                     then all labels must be explicitly provided",
+                     then all labels must be explicitly provided"
                 ));
             }
             unpivot_arg_list.push(r::UnpivotArg { label, column_list });

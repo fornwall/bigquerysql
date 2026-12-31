@@ -770,14 +770,12 @@ impl Analyzer<'_> {
                 } else {
                     (format!("Column {}", column.name), "this column")
                 };
-                return Err(Error::type_mismatch(
+                return Err(mismatch!(
                     at,
-                    format!(
-                        "{column_name} for the output table of a CREATE TABLE FUNCTION statement \
+                    "{column_name} for the output table of a CREATE TABLE FUNCTION statement \
                          has type {}, but the SQL body provides incompatible type {} for {role}",
-                        column.ty.short_type_name(),
-                        output.column.ty.short_type_name(),
-                    ),
+                    column.ty.short_type_name(),
+                    output.column.ty.short_type_name()
                 ));
             }
             chosen.push((index, column));

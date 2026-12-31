@@ -95,10 +95,7 @@ impl Analyzer<'_> {
                 Lookup::Ambiguous => return Err(ambiguous_name(name.span, &name.name)),
                 Lookup::AccessError(message) => reject!(name.span, "{message}"),
                 Lookup::NotFound => {
-                    return Err(Error::name_not_found(
-                        name.span,
-                        format!("Unrecognized name {}", identifier()),
-                    ));
+                    return Err(not_found!(name.span, "Unrecognized name {}", identifier()));
                 }
                 found => match found.column() {
                     Some(captured) => captured,

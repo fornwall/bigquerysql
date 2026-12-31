@@ -161,7 +161,7 @@ impl Analyzer<'_> {
                 path.names[0]
             );
         }
-        Err(Error::name_not_found(path.span, message))
+        Err(not_found!(path.span, "{message}"))
     }
 
     /// The path by which the catalog knows the table at `path`, which a templated function body

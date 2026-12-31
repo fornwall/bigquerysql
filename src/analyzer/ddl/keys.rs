@@ -69,13 +69,11 @@ impl Analyzer<'_> {
                 continue;
             }
             let Some(offset) = index.find(&element.name.name) else {
-                return Err(Error::name_not_found(
+                return Err(not_found!(
                     element.span,
-                    format!(
-                        "Unsupported primary key column {} either does not exist or is a \
+                    "Unsupported primary key column {} either does not exist or is a \
                          pseudocolumn",
-                        element.name.name
-                    ),
+                    element.name.name
                 ));
             };
             column_offset_list.push(offset);
@@ -238,13 +236,11 @@ impl Analyzer<'_> {
                 reject!(to.span, "Duplicate referenced column name");
             }
             let Some(offset) = index.find(&from.name) else {
-                return Err(Error::name_not_found(
+                return Err(not_found!(
                     from.span,
-                    format!(
-                        "Unsupported foreign key column {} either does not exist or is a \
+                    "Unsupported foreign key column {} either does not exist or is a \
                          pseudocolumn",
-                        from.name
-                    ),
+                    from.name
                 ));
             };
             let referencing = &index.entries[offset];
@@ -266,9 +262,10 @@ impl Analyzer<'_> {
                     );
                 }
                 _ => {
-                    return Err(Error::name_not_found(
+                    return Err(not_found!(
                         to.span,
-                        format!("Column name {} not found in {table_name}", to.name),
+                        "Column name {} not found in {table_name}",
+                        to.name
                     ));
                 }
             };
@@ -278,13 +275,11 @@ impl Analyzer<'_> {
             let referenced_type = &table.columns[referenced_offset].ty;
             if !supports_equality(referencing_type, referenced_type) {
                 if !types::supports_equality(referencing_type) {
-                    return Err(Error::type_mismatch(
+                    return Err(mismatch!(
                         from.span,
-                        format!(
-                            "The type of the referencing column {} does not support equality \
+                        "The type of the referencing column {} does not support equality \
                              ('=') and therefore is not compatible with foreign keys",
-                            from.name
-                        ),
+                        from.name
                     ));
                 }
                 reject!(

@@ -254,12 +254,10 @@ pub(crate) fn resolve_default_collation(collate: &ast::Collate) -> Result<Collat
 
 pub(crate) fn resolve_column_collation(collate: &ast::Collate, ty: &Type) -> Result<CollationName> {
     if ty != &Type::String {
-        return Err(Error::type_mismatch(
+        return Err(mismatch!(
             collate.span,
-            format!(
-                "COLLATE can only be applied to columns or expressions of type STRING, but was \
+            "COLLATE can only be applied to columns or expressions of type STRING, but was \
                  applied to {ty}"
-            ),
         ));
     }
     resolve_default_collation(collate)

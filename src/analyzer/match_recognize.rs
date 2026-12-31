@@ -487,12 +487,10 @@ impl Analyzer<'_> {
             ast::RowPatternKind::Anchor { anchor } => r::MatchRecognizePatternExpr::Anchor(*anchor),
             ast::RowPatternKind::Variable(variable) => {
                 let Some(definition) = find_variable(defined, &variable.name) else {
-                    return Err(Error::name_not_found(
+                    return Err(not_found!(
                         pattern.span,
-                        format!(
-                            "Pattern variable `{}` is not defined in the DEFINE clause",
-                            variable.name
-                        ),
+                        "Pattern variable `{}` is not defined in the DEFINE clause",
+                        variable.name
                     ));
                 };
                 if find_variable(used, &variable.name).is_none() {

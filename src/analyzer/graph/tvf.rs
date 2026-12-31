@@ -125,12 +125,10 @@ fn yield_names(call: &ast::GqlNamedCall, names: SharedNames) -> Result<SharedNam
         let source = match &matches[..] {
             [source] => *source,
             [] => {
-                return Err(Error::name_not_found(
+                return Err(not_found!(
                     item.name.span,
-                    format!(
-                        "Name {} not found in the TVF output",
-                        to_identifier_literal(&item.name.name)
-                    ),
+                    "Name {} not found in the TVF output",
+                    to_identifier_literal(&item.name.name)
                 ));
             }
             [_, ..] => return Err(ambiguous_name(item.name.span, &item.name.name)),

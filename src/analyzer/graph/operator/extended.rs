@@ -10,9 +10,9 @@ impl Analyzer<'_> {
         let scope = self.graph_scope(&input.names);
         let array = self.resolve_expr_in("FOR", &for_op.expr, &scope)?;
         let Type::Array(element_type) = array.ty() else {
-            return Err(Error::type_mismatch(
+            return Err(mismatch!(
                 for_op.expr.span(),
-                "Expression in graph FOR operator must be of type ARRAY ",
+                "Expression in graph FOR operator must be of type ARRAY "
             ));
         };
         let element_type = (**element_type).clone();

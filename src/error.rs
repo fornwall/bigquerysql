@@ -1,4 +1,4 @@
-use std::fmt;
+use std::fmt::{self, Write as _};
 
 /// A range of bytes in the SQL text that was parsed, from `start` up to but not including
 /// `end`.
@@ -159,6 +159,20 @@ macro_rules! invalid {
     };
     ($span:expr, $($message:tt)+) => {
         $crate::error::Error::invalid(Option::from($span), format_args!($($message)+))
+    };
+}
+
+/// The error for a value of a type that its place does not accept, formatted as by [`invalid!`].
+macro_rules! mismatch {
+    ($($error:tt)+) => {
+        invalid!($($error)+).reclassified_as($crate::error::AnalysisKind::TypeMismatch)
+    };
+}
+
+/// The error for a name that is not in scope, formatted as by [`invalid!`].
+macro_rules! not_found {
+    ($($error:tt)+) => {
+        invalid!($($error)+).reclassified_as($crate::error::AnalysisKind::NameNotFound)
     };
 }
 
@@ -331,6 +345,14 @@ impl Error {
         &mut self.0.message
     }
 
+    /// The error, which also asks whether `name` was meant if there is one.
+    pub(crate) fn suggesting(mut self, name: Option<impl fmt::Display>) -> Error {
+        if let Some(name) = name {
+            let _ = write!(self.message_mut(), "; Did you mean {name}?");
+        }
+        self
+    }
+
     /// The error with its analysis kind replaced by `kind`; other kinds of error are unchanged.
     #[must_use]
     pub(crate) fn reclassified_as(mut self, kind: AnalysisKind) -> Error {
@@ -498,22 +520,6 @@ impl Error {
         self.0.message.push_str("; ");
         self.0.message.push_str(clause);
         true
-    }
-
-    #[cold]
-    pub(crate) fn type_mismatch(
-        span: impl Into<Option<Span>>,
-        message: impl Into<String>,
-    ) -> Error {
-        Error::analysis_of(AnalysisKind::TypeMismatch, span, message)
-    }
-
-    #[cold]
-    pub(crate) fn name_not_found(
-        span: impl Into<Option<Span>>,
-        message: impl Into<String>,
-    ) -> Error {
-        Error::analysis_of(AnalysisKind::NameNotFound, span, message)
     }
 
     #[cold]
@@ -769,7 +775,7 @@ mod tests {
         let err = Error::in_source(ErrorKind::Parse, "SELECT 1", Span::new(7, 8), "boom".into());
         assert_eq!(err.clone().with_source("\n\n\nSELECT 1"), err);
 
-        let filled = Error::type_mismatch(Span::new(7, 8), "boom").with_source("SELECT 1");
+        let filled = mismatch!(Span::new(7, 8), "boom").with_source("SELECT 1");
         assert_eq!(filled.position().map(|p| (p.line, p.column)), Some((1, 8)));
         assert_eq!(filled.clone().with_source("\n\n\nSELECT 1"), filled);
 

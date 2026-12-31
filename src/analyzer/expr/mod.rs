@@ -81,12 +81,10 @@ impl Analyzer<'_> {
     /// `NEW` and `expr.(path)` are for the PROTO type, which BigQuery parses but does not have.
     fn reject_new_constructor(&self, ty: &ast::Type) -> Result<r::Expr> {
         let resolved = resolve_constructor_type(ty, self.src)?;
-        Err(Error::type_mismatch(
+        Err(mismatch!(
             ty.span,
-            format!(
-                "NEW constructors are not allowed for type {}",
-                resolved.short_type_name()
-            ),
+            "NEW constructors are not allowed for type {}",
+            resolved.short_type_name()
         ))
     }
 
@@ -97,12 +95,10 @@ impl Analyzer<'_> {
         scope: &Scope,
     ) -> Result<r::Expr> {
         let base = self.resolve_expr(expr, scope)?;
-        Err(Error::type_mismatch(
+        Err(mismatch!(
             path.span,
-            format!(
-                "Generalized field access is not supported on expressions of type {}",
-                base.ty().short_type_name()
-            ),
+            "Generalized field access is not supported on expressions of type {}",
+            base.ty().short_type_name()
         ))
     }
 

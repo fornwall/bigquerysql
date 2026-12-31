@@ -180,14 +180,12 @@ fn reject_uncoercible_recursive_columns(
         let value = value_of(&computed, &column.column);
         let target_ty = &target.column.ty;
         if target_ty.contains_measure() || !implicitly_coerces_to(&value, target_ty) {
-            return Err(Error::type_mismatch(
+            return Err(mismatch!(
                 at,
-                format!(
-                    "Cannot coerce type ({}) of column {source_label} in the recursive term to \
+                "Cannot coerce type ({}) of column {source_label} in the recursive term to \
                      type ({}) of column {target_label} in non-recursive term",
-                    value.ty(),
-                    target_ty,
-                ),
+                value.ty(),
+                target_ty
             ));
         }
     }
@@ -212,14 +210,12 @@ fn check_recursive_scan_collations(
     }
     for (index, (seed, term)) in pairs() {
         if seed.collation != term.collation {
-            return Err(Error::type_mismatch(
+            return Err(mismatch!(
                 recursive_at,
-                format!(
-                    "Collation conflict: \"{}\" vs. \"{}\"; in column {} of recursive scan",
-                    functions::annotation_map_debug(&seed.collation),
-                    functions::annotation_map_debug(&term.collation),
-                    index + 1,
-                ),
+                "Collation conflict: \"{}\" vs. \"{}\"; in column {} of recursive scan",
+                functions::annotation_map_debug(&seed.collation),
+                functions::annotation_map_debug(&term.collation),
+                index + 1
             ));
         }
     }

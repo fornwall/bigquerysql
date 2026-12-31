@@ -53,18 +53,16 @@ impl Analyzer<'_> {
             reject!(expr.span(), "{message}");
         }
         let Type::Struct(fields) = resolved.ty() else {
-            return Err(Error::type_mismatch(
+            return Err(mismatch!(
                 span,
-                format!(
-                    "Dot-star is not supported for type {}",
-                    resolved.ty().short_type_name(),
-                ),
+                "Dot-star is not supported for type {}",
+                resolved.ty().short_type_name()
             ));
         };
         if fields.is_empty() {
-            return Err(Error::type_mismatch(
+            return Err(mismatch!(
                 span,
-                "Star expansion is not allowed on a struct with zero fields",
+                "Star expansion is not allowed on a struct with zero fields"
             ));
         }
         let fields = Arc::clone(fields);

@@ -98,9 +98,9 @@ impl Analyzer<'_> {
         is_if_exists: bool,
     ) -> Result<(r::IdentityColumn, Option<&'static str>)> {
         if ty.is_some_and(|ty| *ty != Type::Int64) {
-            return Err(Error::type_mismatch(
+            return Err(mismatch!(
                 identity.span,
-                "Identity columns must have an integer type",
+                "Identity columns must have an integer type"
             ));
         }
         let mut value = |name: &str, clause: &Option<ast::ExprClause>, default: i64| {
@@ -122,9 +122,9 @@ impl Analyzer<'_> {
                     value: r::Value::Int64(value),
                     ..
                 } => Ok(value),
-                _ => Err(Error::type_mismatch(
+                _ => Err(mismatch!(
                     expr.span(),
-                    "Identity column attributes must be an integer value",
+                    "Identity column attributes must be an integer value"
                 )),
             }
         };

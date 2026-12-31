@@ -42,12 +42,10 @@ pub(crate) fn reject_unorderable_order_by(ty: &Type, at: Span) -> Result<()> {
     if supports_ordering(ty) {
         return Ok(());
     }
-    Err(Error::type_mismatch(
+    Err(mismatch!(
         at,
-        format!(
-            "ORDER BY does not support expressions of type {}",
-            ty.short_type_name()
-        ),
+        "ORDER BY does not support expressions of type {}",
+        ty.short_type_name()
     ))
 }
 

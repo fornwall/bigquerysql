@@ -515,9 +515,9 @@ fn resolve_all_columns_properties(
     let mut excluded = NameSet::default();
     for ast::Identifier { name, span, .. } in except.into_iter().flat_map(|except| except.iter()) {
         if find_column(input_scan, name).is_none() {
-            return Err(Error::name_not_found(
+            return Err(not_found!(
                 *span,
-                format!("Column '{name}' in the EXCEPT list is not found in the input table"),
+                "Column '{name}' in the EXCEPT list is not found in the input table"
             ));
         }
         if !excluded.insert(name) {
@@ -551,12 +551,10 @@ fn resolve_node_table_reference(
         .iter()
         .find(|table| table.alias.eq_ignore_case(&reference.table.name))
         .ok_or_else(|| {
-            Error::name_not_found(
+            not_found!(
                 reference.table.span,
-                format!(
-                    "The referenced node table '{}' is not defined in the property graph",
-                    reference.table.name
-                ),
+                "The referenced node table '{}' is not defined in the property graph",
+                reference.table.name
             )
         })?;
     let node_columns = match &reference.node_columns {
@@ -588,10 +586,10 @@ fn resolve_node_table_reference(
             .zip(&node_columns)
             .any(|(edge, node)| edge.ty != node.ty)
     {
-        return Err(Error::type_mismatch(
+        return Err(mismatch!(
             reference.span,
             "Data types and/or annotations of the referencing columns in the edge table do not \
-             match those of the referenced columns in the node table",
+             match those of the referenced columns in the node table"
         ));
     }
     Ok(r::GraphNodeTableReference {
@@ -713,9 +711,11 @@ fn named_columns(columns: &ast::ColumnList, scan: &r::TableScan) -> Result<Vec<r
         .iter()
         .map(|name| {
             find_column(scan, &name.name).cloned().ok_or_else(|| {
-                Error::name_not_found(
+                not_found!(
                     name.span,
-                    format!("Column '{}' not found in table '{}'", name.name, scan.path),
+                    "Column '{}' not found in table '{}'",
+                    name.name,
+                    scan.path
                 )
             })
         })

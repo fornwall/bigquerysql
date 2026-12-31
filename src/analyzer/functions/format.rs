@@ -108,14 +108,12 @@ pub(super) fn check(call: &Arguments<'_>) -> Result<()> {
         if let [named, ..] = types
             && let Some(got) = rejected_type(value.ty(), types)
         {
-            return Err(Error::type_mismatch(
+            return Err(mismatch!(
                 span,
-                format!(
-                    "Invalid type for argument {} to FORMAT; Expected {}; Got {}",
-                    index + 2,
-                    named.short_type_name(),
-                    got.short_type_name()
-                ),
+                "Invalid type for argument {} to FORMAT; Expected {}; Got {}",
+                index + 2,
+                named.short_type_name(),
+                got.short_type_name()
             ));
         }
     }

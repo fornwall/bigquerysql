@@ -60,8 +60,11 @@ pub(crate) fn declared_arguments(
 }
 
 fn table_function_not_found(name: &ast::PathExpression) -> Error {
-    let message = format!("Table-valued function not found: {}", name.to_sql());
-    Error::name_not_found(name.span, message)
+    not_found!(
+        name.span,
+        "Table-valued function not found: {}",
+        name.to_sql()
+    )
 }
 
 impl Analyzer<'_> {

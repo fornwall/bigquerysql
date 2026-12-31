@@ -246,12 +246,10 @@ impl Analyzer<'_> {
                 );
             }
             if let Some(description) = types::ungroupable_description(item.resolved.ty()) {
-                return Err(Error::type_mismatch(
+                return Err(mismatch!(
                     item.span(),
-                    format!(
-                        "{subject}, which is included in the grouping list by GROUP BY ALL, has \
+                    "{subject}, which is included in the grouping list by GROUP BY ALL, has \
                          type {description} which cannot be used in a grouping key"
-                    ),
                 ));
             }
             let column = self.group_by_all_key(Arc::clone(&item.name), item.resolved.clone());
@@ -341,9 +339,9 @@ impl Analyzer<'_> {
         };
 
         if let Some(description) = types::ungroupable_description(key.ty()) {
-            return Err(Error::type_mismatch(
+            return Err(mismatch!(
                 at,
-                format!("Grouping by expressions of type {description} is not allowed"),
+                "Grouping by expressions of type {description} is not allowed"
             ));
         }
 

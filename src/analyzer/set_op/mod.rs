@@ -478,13 +478,13 @@ fn merge_collation(
     place: &dyn Fn() -> String,
 ) -> Result<()> {
     functions::merge_collation(accumulated, collation).map_err(|(incoming, accumulated)| {
-        let message = format!(
+        mismatch!(
+            scan,
             "Collation conflict: \"{}\" vs. \"{}\"; in {}",
             functions::scalar_collation_name(&incoming),
             functions::scalar_collation_name(&accumulated),
             place()
-        );
-        Error::type_mismatch(scan, message)
+        )
     })
 }
 

@@ -68,9 +68,9 @@ impl Analyzer<'_> {
                 |a| a.resolve_expr_in(clause, expr, scope),
             )?;
             if *resolved.ty() == Type::Float64 {
-                return Err(Error::type_mismatch(
+                return Err(mismatch!(
                     expr.span(),
-                    format!("{clause} expression may not be a floating point type"),
+                    "{clause} expression may not be a floating point type"
                 ));
             }
             let geography_clustering =
@@ -78,9 +78,9 @@ impl Analyzer<'_> {
             if !geography_clustering
                 && let Some(what) = types::ungroupable_description(resolved.ty())
             {
-                return Err(Error::type_mismatch(
+                return Err(mismatch!(
                     expr.span(),
-                    format!("{clause} expression must be groupable, but type is {what}"),
+                    "{clause} expression must be groupable, but type is {what}"
                 ));
             }
             if is_constant_expression(&resolved) {

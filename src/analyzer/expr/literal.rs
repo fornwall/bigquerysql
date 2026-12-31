@@ -273,8 +273,11 @@ impl Analyzer<'_> {
     ) -> Result<r::Expr> {
         let names = path.name_strs();
         if self.enclosing.evaluated_before_analysis {
-            let message = format!("Unrecognized name: @@{}", to_identifier_literal(names[0]));
-            return Err(Error::name_not_found(span, message));
+            return Err(not_found!(
+                span,
+                "Unrecognized name: @@{}",
+                to_identifier_literal(names[0])
+            ));
         }
         let variable = crate::system_variable::resolve(&names, span)?;
         Ok(r::Expr::SystemVariable {

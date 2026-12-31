@@ -3,7 +3,6 @@ use super::*;
 use crate::analyzer::value::{
     CastFailure, FoldEnv, cast_needs_zone_offsets, decimal_value, fold_cast, literal_debug_string,
 };
-use std::fmt::Write as _;
 
 pub(crate) fn add_cast_or_convert_literal(
     e: r::Expr,
@@ -180,22 +179,18 @@ fn unsupported_coercion(from: &Type, to: &Type) -> Error {
 fn cast_failure(at: Option<Span>, value: &r::Value, ty: &Type, target: &Type) -> Error {
     let literal = literal_debug_string(value, ty);
     let target = target.short_type_name();
-    let message = format!("Could not cast literal {literal} to type {target}");
-    Error::type_mismatch(at, message)
+    mismatch!(at, "Could not cast literal {literal} to type {target}")
 }
 
 /// `error` with the value of `enum_type` that `name` was perhaps meant to be.
-fn enum_literal_coercion_failure(name: &str, enum_type: &EnumType, mut error: Error) -> Error {
+fn enum_literal_coercion_failure(name: &str, enum_type: &EnumType, error: Error) -> Error {
     // Every value is in upper case.
-    if let Some(suggestion) = expr::suggestion::closest_name(
-        &name.to_upper(),
-        enum_type.values.iter().map(|(value, _)| *value),
-    ) {
-        let _ = write!(error.message_mut(), "; Did you mean '{suggestion}'?");
-        if suggestion.eq_ignore_case(name) {
-            let note = " (Note: ENUM values are case sensitive)";
-            error.message_mut().push_str(note);
-        }
+    let values = enum_type.values.iter().map(|(value, _)| *value);
+    let suggestion = expr::suggestion::closest_name(&name.to_upper(), values);
+    let mut error = error.suggesting(suggestion.map(|value| format!("'{value}'")));
+    if suggestion.is_some_and(|value| value.eq_ignore_case(name)) {
+        let note = " (Note: ENUM values are case sensitive)";
+        error.message_mut().push_str(note);
     }
     error
 }

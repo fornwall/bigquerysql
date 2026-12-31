@@ -62,13 +62,9 @@ impl Analyzer<'_> {
         make_error: &dyn Fn(&str, &str) -> String,
     ) -> Result<r::Expr> {
         if !implicitly_coerces_to(&expr, target) {
-            return Err(Error::type_mismatch(
-                at,
-                make_error(
-                    &target.short_type_name(),
-                    &functions::argument_user_facing_name(&expr),
-                ),
-            ));
+            let found = functions::argument_user_facing_name(&expr);
+            let message = make_error(&target.short_type_name(), &found);
+            return Err(mismatch!(at, "{message}"));
         }
         add_cast_or_convert_literal(expr, target, self.fold_env(), at)
     }

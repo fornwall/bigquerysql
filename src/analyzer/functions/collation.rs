@@ -186,17 +186,15 @@ pub(super) fn resolve_call_collations(
         }
         // A collated path may read a JSON value, though not a text.
         if collation_use == Rejects && *args[0].ty() != Type::Json {
-            return Err(Error::type_mismatch(
+            return Err(mismatch!(
                 span,
-                format!(
-                    "Collation is not allowed on argument {} ({}){}",
-                    index + 1,
-                    collation_debug(&collation),
-                    match arg.ty() {
-                        Type::String => ". Use COLLATE(arg, '') to remove collation",
-                        _ => "",
-                    }
-                ),
+                "Collation is not allowed on argument {} ({}){}",
+                index + 1,
+                collation_debug(&collation),
+                match arg.ty() {
+                    Type::String => ". Use COLLATE(arg, '') to remove collation",
+                    _ => "",
+                }
             ));
         }
         let param = matched.param(index);
@@ -213,17 +211,15 @@ pub(super) fn resolve_call_collations(
         let merge = |accumulated: &mut Collation, incoming: &Collation| {
             merge_collation(accumulated, incoming).map_err(|(incoming, accumulated)| {
                 let name = param.and_then(|param| param.name);
-                Error::type_mismatch(
+                mismatch!(
                     span,
-                    format!(
-                        "Collation conflict: \"{}\" vs. \"{}\". Collation on argument {} ({}) in \
+                    "Collation conflict: \"{}\" vs. \"{}\". Collation on argument {} ({}) in \
                          function {} is not compatible with other arguments",
-                        scalar_collation_name(&incoming),
-                        scalar_collation_name(&accumulated),
-                        name.map_or_else(|| (index + 1).to_string(), str::to_owned),
-                        collation_debug(&collation),
-                        sql_name(),
-                    ),
+                    scalar_collation_name(&incoming),
+                    scalar_collation_name(&accumulated),
+                    name.map_or_else(|| (index + 1).to_string(), str::to_owned),
+                    collation_debug(&collation),
+                    sql_name()
                 )
             })
         };

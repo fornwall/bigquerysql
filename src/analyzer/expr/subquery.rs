@@ -103,16 +103,14 @@ impl Analyzer<'_> {
         if let Err((incoming, accumulated)) =
             functions::merge_collation(&mut in_collation, &column_collation)
         {
-            return Err(Error::type_mismatch(
+            return Err(mismatch!(
                 query.span,
-                format!(
-                    "Collation conflict: \"{}\" vs. \"{}\". Collation for IN operator is \
+                "Collation conflict: \"{}\" vs. \"{}\". Collation for IN operator is \
                      different on input expr ({}) and subquery column ({})",
-                    functions::scalar_collation_name(&accumulated),
-                    functions::scalar_collation_name(&incoming),
-                    collation_debug(&lhs_collation),
-                    collation_debug(&column_collation),
-                ),
+                functions::scalar_collation_name(&accumulated),
+                functions::scalar_collation_name(&incoming),
+                collation_debug(&lhs_collation),
+                collation_debug(&column_collation)
             ));
         }
 

@@ -246,14 +246,12 @@ impl Analyzer<'_> {
         }
         if let Some(column) = existing {
             if !types::type_is_assignable(&column.ty, &updated_type) {
-                return Err(Error::type_mismatch(
+                return Err(mismatch!(
                     action.span,
-                    format!(
-                        "ALTER TABLE ALTER COLUMN SET DATA TYPE requires that the existing column \
+                    "ALTER TABLE ALTER COLUMN SET DATA TYPE requires that the existing column \
                          type ({}) is assignable to the new type ({})",
-                        column.ty.short_type_name(),
-                        updated_type.short_type_name(),
-                    ),
+                    column.ty.short_type_name(),
+                    updated_type.short_type_name()
                 ));
             }
             keep_struct_field_case(&column.ty, &mut updated_type);
@@ -408,10 +406,7 @@ impl<'a> Alter<'a> {
             return Ok(());
         };
         match column_named(table, &name.name) {
-            None if !is_if_exists => Err(Error::name_not_found(
-                missing_span,
-                format!("{missing}: {}", name.name),
-            )),
+            None if !is_if_exists => Err(not_found!(missing_span, "{missing}: {}", name.name)),
             Some(column) if column.is_pseudo => Err(invalid!(
                 name.span,
                 "{restriction} pseudo-column {}",

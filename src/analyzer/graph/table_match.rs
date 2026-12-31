@@ -62,12 +62,10 @@ impl Analyzer<'_> {
                 }) => {
                     let element = self.resolve_expr_in("graph table shape", expr, &scope)?;
                     let Type::GraphElement(element_type) = element.ty() else {
-                        return Err(Error::type_mismatch(
+                        return Err(mismatch!(
                             *span,
-                            format!(
-                                "Expects GraphElement type. Found {}",
-                                element.ty().debug_string()
-                            ),
+                            "Expects GraphElement type. Found {}",
+                            element.ty().debug_string()
                         ));
                     };
                     for property_type in &Arc::clone(element_type).property_types {

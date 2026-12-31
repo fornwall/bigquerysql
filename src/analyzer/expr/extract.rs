@@ -17,12 +17,10 @@ impl Analyzer<'_> {
             Ok(p) => p,
             Err(date_part_error) => {
                 if !is_extractable_source(&source_ty) {
-                    return Err(Error::type_mismatch(
+                    return Err(mismatch!(
                         source.span(),
-                        format!(
-                            "EXTRACT does not support arguments of type: {}",
-                            source_ty.short_type_name()
-                        ),
+                        "EXTRACT does not support arguments of type: {}",
+                        source_ty.short_type_name()
                     ));
                 }
                 return Err(date_part_error);
@@ -58,9 +56,9 @@ impl Analyzer<'_> {
         }
 
         if types::is_string_literal(&args[0]) {
-            return Err(Error::type_mismatch(
+            return Err(mismatch!(
                 span,
-                "EXTRACT does not support literal STRING arguments",
+                "EXTRACT does not support literal STRING arguments"
             ));
         }
 

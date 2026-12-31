@@ -448,14 +448,12 @@ pub(crate) fn set_operation_column_supertype(
     if op_type != r::SetOperationType::UnionAll
         && let Some(description) = ungroupable_description(&unified)
     {
-        return Err(Error::type_mismatch(
+        return Err(mismatch!(
             at,
-            format!(
-                "Column {} in {} has type that does not support set operation comparisons: \
+            "Column {} in {} has type that does not support set operation comparisons: \
                  {description}",
-                column(),
-                op_type.sql(),
-            ),
+            column(),
+            op_type.sql()
         ));
     }
     Ok(unified)

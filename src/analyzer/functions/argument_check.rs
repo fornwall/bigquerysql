@@ -21,8 +21,8 @@ impl Arguments<'_> {
         self.matched?.named(self.args, name)
     }
 
-    fn type_mismatch(&self, message: impl Into<String>) -> Result<()> {
-        Err(Error::type_mismatch(self.span, message))
+    fn type_mismatch(&self, message: impl std::fmt::Display) -> Result<()> {
+        Err(mismatch!(self.span, "{message}"))
     }
 }
 

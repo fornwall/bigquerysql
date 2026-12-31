@@ -75,18 +75,15 @@ impl Analyzer<'_> {
             span,
         } = arg.unparenthesized()
         else {
-            return Err(Error::type_mismatch(
-                arg.span(),
-                "Expected INTERVAL expression",
-            ));
+            return Err(mismatch!(arg.span(), "Expected INTERVAL expression"));
         };
         let resolved_value = self.resolve_expr(value, scope)?;
         let date_part = extract::resolve_date_part_identifier(part)?;
         if let Some(to) = part_to {
             extract::resolve_date_part_identifier(to)?;
-            return Err(Error::type_mismatch(
+            return Err(mismatch!(
                 *span,
-                "INTERVAL argument only support single date part field.",
+                "INTERVAL argument only support single date part field."
             ));
         }
         out.push(self.coerce_interval_value(resolved_value, value.span())?);
@@ -98,9 +95,9 @@ impl Analyzer<'_> {
         let is_text = *value.ty() == Type::String
             && matches!(value, r::Expr::Literal { .. } | r::Expr::Parameter { .. });
         if !is_text && !implicitly_coerces_to(&value, &Type::Int64) {
-            return Err(Error::type_mismatch(
+            return Err(mismatch!(
                 at,
-                "Interval value must be coercible to INT64 type",
+                "Interval value must be coercible to INT64 type"
             ));
         }
         add_cast_or_convert_literal(value, &Type::Int64, self.fold_env(), Some(at))

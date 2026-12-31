@@ -136,13 +136,13 @@ impl Analyzer<'_> {
             .map(|column| (column, column.collation.clone()));
         self.assign_query(scan, &output, INSERT_CAST_PRODUCER, targets, |i, from, to| {
             let (from, ty) = (from.short_type_name(), to.ty.short_type_name());
-            let message = format!(
+            mismatch!(
+                query.span,
                 "Query column {} has type {from} which cannot be inserted into column {}, which \
                  has type {ty}",
                 i + 1,
-                to.name,
-            );
-            Error::type_mismatch(query.span, message)
+                to.name
+            )
         })
     }
 
@@ -617,9 +617,10 @@ fn listed_columns<'a>(
                 Some(path) => format!("table {path}"),
                 None => "target table ".to_string(),
             };
-            return Err(Error::name_not_found(
+            return Err(not_found!(
                 name.span,
-                format!("Column {} is not present in {table}", name.name),
+                "Column {} is not present in {table}",
+                name.name
             ));
         };
         if path.is_some() && matches.next().is_some() {

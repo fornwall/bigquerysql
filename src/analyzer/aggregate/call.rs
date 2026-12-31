@@ -516,7 +516,7 @@ pub(crate) fn differential_privacy_function(
     at: Span,
 ) -> Result<Option<BuiltinFunction>> {
     let form = differential_privacy_form(function).transpose();
-    form.map_err(|name| Error::name_not_found(at, format!("Function not found: `{name}`")))
+    form.map_err(|name| not_found!(at, "Function not found: `{name}`"))
 }
 
 /// The aggregate a call to `function` counts by: COUNT whose first argument is `*` is COUNT(*),

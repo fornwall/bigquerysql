@@ -191,12 +191,10 @@ impl Analyzer<'_> {
                     );
                 }
                 if names.count(&name.name) == 0 {
-                    return Err(Error::name_not_found(
+                    return Err(not_found!(
                         name.span,
-                        format!(
-                            "Column {} in SELECT * EXCEPT list does not exist",
-                            literal()
-                        ),
+                        "Column {} in SELECT * EXCEPT list does not exist",
+                        literal()
                     ));
                 }
                 let listed = CaseInsensitiveName(&name.name);
@@ -258,12 +256,10 @@ impl Analyzer<'_> {
             }
             match names.count(&item.name.name) {
                 0 => {
-                    return Err(Error::name_not_found(
+                    return Err(not_found!(
                         item.name.span,
-                        format!(
-                            "Column {} in SELECT * REPLACE list does not exist",
-                            literal()
-                        ),
+                        "Column {} in SELECT * REPLACE list does not exist",
+                        literal()
                     ));
                 }
                 1 => {}

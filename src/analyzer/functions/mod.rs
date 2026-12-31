@@ -85,14 +85,11 @@ pub(super) fn function_not_found(
             names_of_builtins(|function| function.definition().suggestible),
         )
     };
-    let mut message = format!("Function not found: {}", to_path_literal(names));
-    if let Some(suggestion) = suggestion {
-        let _ = match safe_qualifier {
-            Some(safe) => write!(message, "; Did you mean {safe}.{suggestion}?"),
-            None => write!(message, "; Did you mean {suggestion}?"),
-        };
-    }
-    Error::name_not_found(span, message)
+    let suggestion = suggestion.map(|name| match safe_qualifier {
+        Some(safe) => format!("{safe}.{name}"),
+        None => name.to_string(),
+    });
+    not_found!(span, "Function not found: {}", to_path_literal(names)).suggesting(suggestion)
 }
 
 /// A call of a builtin whose arguments are resolved.
