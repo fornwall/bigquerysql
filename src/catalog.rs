@@ -509,6 +509,12 @@ pub struct Column {
     pub is_writable: bool,
 }
 
+/// The first of `columns` that is named `name`, in any case.
+pub(crate) fn column_named<'a>(columns: &'a [Column], name: &str) -> Option<&'a Column> {
+    let mut columns = columns.iter();
+    columns.find(|column| column.name.eq_ignore_case(name))
+}
+
 impl Column {
     /// Creates an ordinary writable column with no type parameters or collation.
     pub fn new(name: impl Into<Arc<str>>, ty: Type) -> Self {

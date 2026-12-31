@@ -1,4 +1,5 @@
 use super::*;
+use crate::analyzer::generated_column::recursive_columns;
 use crate::ascii::{repeated_name, same_names};
 use crate::function::Function;
 use crate::resolved::visit::Visitable;
@@ -420,16 +421,7 @@ impl Analyzer<'_> {
                 let span = measures[next].span;
                 if chain.iter().any(|(open, _)| *open == next) {
                     let chain: Vec<&str> = chain.iter().map(|(open, _)| &*names[*open]).collect();
-                    match chain[..] {
-                        [name] => reject!(span, "The column {name} is recursive"),
-                        _ => reject!(
-                            span,
-                            "Recursive dependencies detected when resolving column {}, which \
-                             include objects ({})",
-                            chain[0],
-                            chain.join(", ")
-                        ),
-                    }
+                    return Err(recursive_columns(&chain, span));
                 }
                 chain.push((next, 0));
                 if chain.len() > MAX_MEASURE_CHAIN {

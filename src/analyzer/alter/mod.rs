@@ -7,14 +7,6 @@ use crate::bigquery::option_setting::{option_of_another_entity, option_of_unpart
 
 type CatalogTable = Arc<dyn crate::catalog::Table>;
 
-/// The column of `table` named `name`, compared without case.
-fn column_named<'t>(table: &'t CatalogTable, name: &str) -> Option<&'t crate::catalog::Column> {
-    table
-        .columns
-        .iter()
-        .find(|column| column.name.eq_ignore_case(name))
-}
-
 /// The error BigQuery reports before it checks any name in `stmt`.
 pub(crate) fn statement_error(stmt: &ast::AlterStatement) -> Option<Error> {
     let mut actions = stmt.actions.iter();

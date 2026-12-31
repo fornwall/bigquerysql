@@ -54,9 +54,9 @@ impl Analyzer<'_> {
                         match read {
                             None => return Err(error),
                             Some(read) if pending.contains(&read) => {
-                                let pending: Vec<_> =
-                                    pending.iter().map(|&at| columns[at]).collect();
-                                return Err(recursive_columns(&pending));
+                                let names = pending.iter().map(|&at| columns[at].name.as_str());
+                                let span = columns[pending[0]].span;
+                                return Err(recursive_columns(&names.collect::<Vec<_>>(), span));
                             }
                             Some(read) => pending.push(read),
                         }
@@ -227,10 +227,9 @@ fn name_at<'a>(column: &'a ast::ColumnDefinition, error: &Error) -> Option<&'a s
     })
 }
 
-/// The error for `columns`, each of which reads the next, where the last reads one of them.
-fn recursive_columns(columns: &[&ast::ColumnDefinition]) -> Error {
-    let names: Vec<_> = columns.iter().map(|column| column.name.as_str()).collect();
-    let message = match &names[..] {
+/// The error at `span` for columns, each of which reads the next, where the last reads one of them.
+pub(super) fn recursive_columns(names: &[&str], span: Span) -> Error {
+    let message = match names {
         [only] => format!("The column {only} is recursive"),
         _ => format!(
             "Recursive dependencies detected when resolving column {}, which include objects ({})",
@@ -238,5 +237,5 @@ fn recursive_columns(columns: &[&ast::ColumnDefinition]) -> Error {
             names.join(", "),
         ),
     };
-    invalid!(columns[0].span, "{message}")
+    invalid!(span, "{message}")
 }

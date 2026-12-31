@@ -33,10 +33,7 @@ pub(super) fn literal(expr: &r::Expr) -> Option<&r::Value> {
 
 /// The text of `expr` if it is a string literal, perhaps in casts.
 pub(super) fn string(expr: &r::Expr) -> Option<&str> {
-    match literal(expr) {
-        Some(r::Value::String(value)) => Some(value),
-        _ => None,
-    }
+    literal(expr)?.as_string()
 }
 
 /// What a function does with its date part, which decides the parts it takes.

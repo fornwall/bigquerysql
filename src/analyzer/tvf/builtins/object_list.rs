@@ -7,10 +7,7 @@ pub(super) fn check(call: Call<'_>) -> Result<()> {
     if (0..call.arguments.len()).any(|index| call.literal(index) == Some(&Value::Null)) {
         reject!("Invalid TVF input argument, expecting a literal string but got STRING.");
     }
-    let string = |index| match call.literal(index) {
-        Some(Value::String(value)) => Some(&**value),
-        _ => None,
-    };
+    let string = |index| call.literal(index)?.as_string();
     if let Some(connection) = string(1) {
         check_connection(connection)?;
     }

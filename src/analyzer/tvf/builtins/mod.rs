@@ -4,7 +4,7 @@
 use super::*;
 use crate::ascii::repeated_name;
 use crate::bigquery::table_function::columns;
-use crate::catalog::PropertyGraph;
+use crate::catalog::{PropertyGraph, column_named};
 use crate::resolved::TableValuedFunctionIdentity as Identity;
 
 mod external_object_transform;
@@ -120,10 +120,7 @@ impl<'a> Call<'a> {
     }
 
     fn string(self, name: &str) -> Option<&'a str> {
-        match self.argument(name)?.as_literal()? {
-            r::Value::String(value) => Some(value),
-            _ => None,
-        }
+        self.argument(name)?.as_literal()?.as_string()
     }
 
     fn integer(self, name: &str) -> Option<i64> {
@@ -218,10 +215,4 @@ impl<'a> Call<'a> {
             )
         })
     }
-}
-
-fn column_named<'a>(columns: &'a [Column], name: &str) -> Option<&'a Column> {
-    columns
-        .iter()
-        .find(|column| column.name.eq_ignore_case(name))
 }

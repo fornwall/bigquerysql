@@ -7,17 +7,10 @@ use crate::catalog::TableKind;
 const VECTOR_INDEX_TYPES: [(&str, &str); 2] =
     [("IVF", "ivf_options"), ("TREE_AH", "tree_ah_options")];
 
-fn written_string(option: &r::ResolvedOption) -> Option<&str> {
-    match option.value.as_literal()? {
-        r::Value::String(written) => Some(written),
-        _ => None,
-    }
-}
-
 /// The error of an option that the type of the vector index does not have.
 fn option_of_another_vector_index(options: &[r::ResolvedOption]) -> Option<String> {
     let set = |name: &str| (options.iter()).find(|option| option.name.eq_ignore_case(name));
-    let index_type = written_string(set("index_type")?)?;
+    let index_type = set("index_type")?.value.as_literal()?.as_string()?;
     let (_, option) = VECTOR_INDEX_TYPES.iter().find(|(ty, option)| {
         !ty.eq_ignore_case(index_type)
             && set(option).is_some_and(|option| !option.value.is_null_literal())

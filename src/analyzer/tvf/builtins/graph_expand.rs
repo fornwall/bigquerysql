@@ -45,10 +45,8 @@ pub(super) fn resolve(
     };
     literal_argument(reference, "property_graph", "STRING")?;
     let graph = graph.expect("a literal names a graph");
-    let start_node = match literal_argument(start_node, "start_node", "STRING")? {
-        Some(r::Value::String(name)) => Some(name.as_str()),
-        _ => None,
-    };
+    let start_node = literal_argument(start_node, "start_node", "STRING")?;
+    let start_node = start_node.and_then(r::Value::as_string);
     let flatten_results = literal_argument(flatten_results, "flatten_results", "BOOL")?;
     let is_flat = flatten_results != Some(&r::Value::Bool(false));
     let (columns, expansion) = expand_graph(graph, start_node, is_flat)?;

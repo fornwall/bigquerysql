@@ -1,6 +1,7 @@
 use super::*;
 use crate::analyzer::ddl::column_attributes;
 use crate::bigquery::field_name::reserved_column_name_error;
+use crate::catalog::column_named;
 
 impl Analyzer<'_> {
     pub(super) fn resolve_add_column(
@@ -60,7 +61,7 @@ impl Analyzer<'_> {
                 name.name
             );
         }
-        let exists = table.is_some_and(|table| column_named(table, &name.name).is_some());
+        let exists = table.is_some_and(|table| column_named(&table.columns, &name.name).is_some());
         if exists && !add.is_if_not_exists && !alter.drops(&name.name) {
             reject!(name.span, "Column already exists: {}", name.name);
         }
@@ -161,7 +162,7 @@ impl Analyzer<'_> {
 
         let is_if_exists = action.is_if_exists;
         let table = alter.table_or_none()?;
-        let column = table.and_then(|table| column_named(table, &action.name.name));
+        let column = table.and_then(|table| column_named(&table.columns, &action.name.name));
         let change = match &action.kind {
             ast::AlterColumnKind::SetOptions(options) => {
                 let target = match alter.stmt.object {
@@ -362,7 +363,7 @@ impl<'a> Alter<'a> {
         }
         if let Some(table) = self.table_or_none()? {
             if !self.renamed_columns.contains(&new_name.name)
-                && column_named(table, &new_name.name).is_some()
+                && column_named(&table.columns, &new_name.name).is_some()
             {
                 reject!(new_name.span, "Column already exists: {}", new_name.name);
             }
@@ -406,7 +407,7 @@ impl<'a> Alter<'a> {
         let Some(table) = self.table_or_none()? else {
             return Ok(());
         };
-        match column_named(table, &name.name) {
+        match column_named(&table.columns, &name.name) {
             None if !is_if_exists => Err(not_found!(missing_span, "{missing}: {}", name.name)),
             Some(column) if column.is_pseudo => Err(invalid!(
                 name.span,

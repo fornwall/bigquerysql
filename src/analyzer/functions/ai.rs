@@ -17,10 +17,7 @@ fn literal(expr: &r::Expr) -> Option<&r::Value> {
 }
 
 fn string(expr: &r::Expr) -> Option<&str> {
-    match literal(expr)? {
-        r::Value::String(value) => Some(value),
-        _ => None,
-    }
+    literal(expr)?.as_string()
 }
 
 /// The argument of the parameter called `name` unless it is `NULL`.
