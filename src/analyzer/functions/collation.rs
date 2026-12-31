@@ -88,9 +88,8 @@ fn collation_text(collation: &Collation, annotation_map: bool) -> String {
     match collation {
         Collation::Unspecified => "_".to_string(),
         Collation::Children(children) => {
-            let children = children
-                .iter()
-                .map(|child| collation_text(child, annotation_map));
+            let children = children.iter();
+            let children = children.map(|child| collation_text(child, annotation_map));
             format!("<{}>", Vec::from_iter(children).join(","))
         }
         _ if annotation_map => {
@@ -157,15 +156,14 @@ pub(super) fn resolve_call_collations(
         }
         // A collated path may read a JSON value, though not a text.
         if collation_use == Rejects && *args[0].ty() != Type::Json {
+            let (number, collation) = (index + 1, collation_debug(&collation));
+            let advice = match arg.ty() {
+                Type::String => ". Use COLLATE(arg, '') to remove collation",
+                _ => "",
+            };
             return Err(mismatch!(
                 span,
-                "Collation is not allowed on argument {} ({}){}",
-                index + 1,
-                collation_debug(&collation),
-                match arg.ty() {
-                    Type::String => ". Use COLLATE(arg, '') to remove collation",
-                    _ => "",
-                }
+                "Collation is not allowed on argument {number} ({collation}){advice}"
             ));
         }
         let param = matched.param(index);
@@ -181,16 +179,15 @@ pub(super) fn resolve_call_collations(
         };
         let merge = |accumulated: &mut Collation, incoming: &Collation| {
             merge_collation(accumulated, incoming).map_err(|(incoming, accumulated)| {
-                let name = param.and_then(|param| param.name);
+                let [incoming, accumulated] = [&incoming, &accumulated].map(scalar_collation_name);
+                let argument = param.and_then(|param| param.name);
+                let argument = argument.map_or_else(|| (index + 1).to_string(), str::to_owned);
+                let (collation, function) = (collation_debug(&collation), sql_name());
                 mismatch!(
                     span,
-                    "Collation conflict: \"{}\" vs. \"{}\". Collation on argument {} ({}) in \
-                         function {} is not compatible with other arguments",
-                    scalar_collation_name(&incoming),
-                    scalar_collation_name(&accumulated),
-                    name.map_or_else(|| (index + 1).to_string(), str::to_owned),
-                    collation_debug(&collation),
-                    sql_name()
+                    "Collation conflict: \"{incoming}\" vs. \"{accumulated}\". Collation on \
+                     argument {argument} ({collation}) in function {function} is not compatible \
+                     with other arguments"
                 )
             })
         };

@@ -101,11 +101,10 @@ impl<'a> Analyzer<'a> {
     ) -> Result<()> {
         let resolving = &self.templated_functions.resolving;
         if resolving.iter().any(|outer| ascii::same_names(outer, path)) {
+            let (described, invalid) = (&named.described, named.invalid());
             reject!(
                 span,
-                "The {object_type} {} is recursive\n{}",
-                named.described,
-                named.invalid()
+                "The {object_type} {described} is recursive\n{invalid}"
             );
         }
         Ok(())
@@ -158,22 +157,23 @@ impl<'a> Analyzer<'a> {
             .resolve_function_body_expression(&body_arguments, template.body)
             .map_err(|error| named.body_error(span, error))?;
         reject_variables(r::visit::Node::Expr(&body), named.written)?;
-        if body.value_collation().is_specified() {
+        let (invalid, failed) = (named.invalid(), named.failed());
+        let collation = body.value_collation();
+        if collation.is_specified() {
+            let collation = collation_debug(&collation);
             reject!(
                 span,
-                "{}\nCollation {} in return type of user-defined function body is not allowed",
-                named.invalid(),
-                collation_debug(&body.value_collation())
+                "{invalid}\nCollation {collation} in return type of user-defined function body is \
+                 not allowed"
             );
         }
         let body = match &function.signature.result {
             None => body,
-            Some(ty) => analyzer
-                .coerce_to_declared_return_type(body, ty, None)
-                .map_err(|error| {
-                    let (invalid, failed) = (named.invalid(), named.failed());
-                    mismatch!(span, "{invalid}\n{failed}:\n{}", error.message())
-                })?,
+            Some(ty) => {
+                let coerced = analyzer.coerce_to_declared_return_type(body, ty, None);
+                coerced
+                    .map_err(|error| mismatch!(span, "{invalid}\n{failed}:\n{}", error.message()))?
+            }
         };
         self.next_column_id = analyzer.next_column_id;
         self.templated_functions.specializations = analyzer.templated_functions.specializations;
@@ -231,11 +231,11 @@ impl<'a> Analyzer<'a> {
         reject_variables(r::visit::Node::QueryStmt(&body.query), named.written)?;
         self.next_column_id = analyzer.next_column_id;
         let Some(schema) = body.schema else {
+            let (invalid, failed) = (named.invalid(), named.failed());
             reject!(
                 tvf.span,
-                "{}\n{}:\nFunction body is missing one or more explicit output column names",
-                named.invalid(),
-                named.failed()
+                "{invalid}\n{failed}:\nFunction body is missing one or more explicit output column \
+                 names"
             );
         };
         let stored = r::Statement::CreateTableFunction(r::CreateTableFunctionStmt {

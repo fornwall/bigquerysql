@@ -150,20 +150,19 @@ impl Analyzer<'_> {
                 reject_repeated_column(key)?;
                 columns
             }
-            (None, offsets @ [_, ..]) => {
+            (None, []) => {
+                let (kind, path) = (kind.name(), &input_scan.path);
+                reject!(
+                    ast_table.span,
+                    "The {kind} table '{path}' does not have primary key defined; graph element \
+                     table keys must be explicitly defined"
+                );
+            }
+            (None, offsets) => {
                 let columns = offsets
                     .iter()
                     .map(|&offset| &input_scan.column_list[offset]);
                 columns.cloned().collect()
-            }
-            (None, []) => {
-                reject!(
-                    ast_table.span,
-                    "The {} table '{}' does not have primary key defined; graph element table \
-                     keys must be explicitly defined",
-                    kind.name(),
-                    input_scan.path
-                );
             }
         };
 
@@ -178,12 +177,11 @@ impl Analyzer<'_> {
         )?;
 
         let checks_types = !self.analyze_options.is_stored_definition;
+        let resolve_reference = |reference: &ast::GraphNodeTableReference| {
+            resolve_node_table_reference(reference, &input_scan, node_tables, checks_types)
+        };
         let resolve = |reference: &Option<ast::GraphNodeTableReference>| {
-            let reference = reference.as_ref();
-            let resolved = reference.map(|reference| {
-                resolve_node_table_reference(reference, &input_scan, node_tables, checks_types)
-            });
-            resolved.transpose()
+            reference.as_ref().map(resolve_reference).transpose()
         };
         let source_node_reference = resolve(&ast_table.source)?;
         let dest_node_reference = resolve(&ast_table.destination)?;
@@ -212,11 +210,11 @@ impl Analyzer<'_> {
                 !earlier.option_list.is_empty() && earlier.name.eq_ignore_case(&label.name)
             };
             if earlier.iter().any(has_options) {
+                let name = &label.name;
                 reject!(
                     *span,
-                    "The label '{}' is defined with OPTIONS clause in one of the element tables \
-                     and cannot be bound to another element table",
-                    label.name
+                    "The label '{name}' is defined with OPTIONS clause in one of the element \
+                     tables and cannot be bound to another element table"
                 );
             }
         }
@@ -309,9 +307,7 @@ impl Analyzer<'_> {
             ast::GraphPropertiesKind::AllColumns { except } => {
                 let definitions = resolve_all_columns_properties(except.as_ref(), input_scan)?;
                 let definitions = definitions.into_iter();
-                Ok(definitions
-                    .map(|definition| (definition, properties.span))
-                    .collect())
+                Ok(definitions.map(|it| (it, properties.span)).collect())
             }
             ast::GraphPropertiesKind::Derived(list) => {
                 for property in list {
@@ -320,10 +316,10 @@ impl Analyzer<'_> {
                 let is_measure =
                     |property: &&ast::GraphDerivedProperty| measured_expr(&property.expr).is_some();
                 let (measures, others): (Vec<_>, Vec<_>) = list.iter().partition(is_measure);
-                let resolved = others.into_iter();
-                let resolved =
-                    resolved.map(|property| self.resolve_derived_property(property, scope));
-                let mut resolved = resolved.collect::<Result<Vec<_>>>()?;
+                let mut resolved = Vec::with_capacity(list.len());
+                for property in others {
+                    resolved.push(self.resolve_derived_property(property, scope)?);
+                }
                 if measures.is_empty() {
                     return Ok(resolved);
                 }
@@ -371,11 +367,10 @@ impl Analyzer<'_> {
                 }
                 *attempts += 1;
                 if *attempts > MAX_MEASURE_DEPENDENCIES {
+                    let (name, limit) = (&names[current], MAX_MEASURE_DEPENDENCIES);
                     reject!(
                         property.span,
-                        "Graph measure {} has too many dependencies (limit: \
-                         {MAX_MEASURE_DEPENDENCIES})",
-                        names[current]
+                        "Graph measure {name} has too many dependencies (limit: {limit})"
                     );
                 }
                 self.measure_context().unrecognized = None;
@@ -403,12 +398,11 @@ impl Analyzer<'_> {
                     return Err(recursive_columns(&chain, span));
                 }
                 chain.push((next, 0));
-                if chain.len() > MAX_MEASURE_CHAIN {
+                let (length, limit) = (chain.len(), MAX_MEASURE_CHAIN);
+                if length > limit {
                     reject!(
                         span,
-                        "Graph measure dependency chain is too deep: {} (limit: \
-                         {MAX_MEASURE_CHAIN})",
-                        chain.len()
+                        "Graph measure dependency chain is too deep: {length} (limit: {limit})"
                     );
                 }
             }
@@ -530,14 +524,13 @@ fn resolve_node_table_reference(
     for columns in lists.chain([&reference.edge_columns]) {
         reject_repeated_column(columns)?;
     }
-    if edge_columns.len() != node_columns.len() {
+    let [edge_count, node_count] = [edge_columns.len(), node_columns.len()];
+    if edge_count != node_count {
         reject!(
             reference.span,
             "The number of referencing columns in the edge table does not match that of \
-             referenced columns in the node table; the former has a size of {} but the latter has \
-             a size of {}",
-            edge_columns.len(),
-            node_columns.len()
+             referenced columns in the node table; the former has a size of {edge_count} but the \
+             latter has a size of {node_count}"
         );
     }
     let mut pairs = edge_columns.iter().zip(&node_columns);
@@ -603,10 +596,10 @@ fn validate_measure(name: &str, expr: &r::Expr, sql: &str, span: Span) -> Result
             {
                 continue;
             }
+            let function = call.function.name();
             reject!(
                 span,
-                "Measure expression for column {name} must not reference UDA; found: {}",
-                call.function.name()
+                "Measure expression for column {name} must not reference UDA; found: {function}"
             );
         };
         reject!(
@@ -650,7 +643,7 @@ fn find_column<'s>(scan: &'s r::TableScan, name: &str) -> Option<&'s r::Resolved
 }
 
 fn reject_repeated_column(columns: &ast::ColumnList) -> Result<()> {
-    if let Some(ast::Identifier { name, span, .. }) = repeated_name(columns) {
+    if let Some(ast::Identifier { name, span }) = repeated_name(columns) {
         reject!(
             *span,
             "Duplicate column '{name}' in the referenced column list"

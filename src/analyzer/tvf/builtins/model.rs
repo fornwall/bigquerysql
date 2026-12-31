@@ -42,12 +42,12 @@ pub(super) fn result(call: Call<'_>, model: &Model) -> Result<Vec<Column>> {
         _ => ty,
     };
     let text = table_function::result(name, key);
-    let known_settings = if evaluates_series {
+    let known = if evaluates_series {
         "series_settings"
     } else {
         "settings"
     };
-    let check_settings = || call.check_settings(known_settings, ty, classes);
+    let check_settings = || call.check_settings(known, ty, classes);
     let reads_input_first = evaluates_series || name == "ML.DETECT_ANOMALIES";
 
     check_arguments(call, model, ty)?;
@@ -87,9 +87,8 @@ pub(super) fn result(call: Call<'_>, model: &Model) -> Result<Vec<Column>> {
             .any(|part| text.contains(part)),
     };
     if !is_told {
-        return Err(unsupported(
-            "a model whose labels the catalog does not tell".to_owned(),
-        ));
+        let why = "a model whose labels the catalog does not tell";
+        return Err(unsupported(why.to_owned()));
     }
     let result = call.result(key, |part| part_columns(part, model, input));
     let mut result = result.expect("the key has a text");
@@ -262,10 +261,10 @@ fn part_columns(part: &str, model: &Model, input: Option<&[Column]>) -> Vec<Colu
             vec![Column::new("expected_label", ty)]
         }
         "$features" => model.feature_columns.clone(),
-        "$forecasted" => vec![float(format!(
-            "forecasted_{}",
-            model.time_series_data_column
-        ))],
+        "$forecasted" => {
+            let data = &model.time_series_data_column;
+            vec![float(format!("forecasted_{data}"))]
+        }
         "$ids" => model.time_series_id_columns.clone(),
         "$predicted" => labels.clone(),
         "$probabilities" => labels
@@ -347,15 +346,12 @@ fn check_series(call: Call<'_>, model: &Model, input: &[Column]) -> Result<()> {
         reject!("Column {data} can only be numerical type but found {ty:#}.");
     }
     let mut missing = Vec::new();
-    for id in &model.time_series_id_columns {
-        match column_named(input, &id.name) {
-            None => missing.push(&*id.name),
-            Some(column) if column.ty != id.ty => reject!(
-                "Column {} with type {} in the data input does not match the one with type {} in \
-                 the model input.",
-                id.name,
-                column.ty.short_type_name(),
-                id.ty.short_type_name()
+    for Column { name, ty, .. } in &model.time_series_id_columns {
+        match column_named(input, name).map(|column| &column.ty) {
+            None => missing.push(&**name),
+            Some(found) if found != ty => reject!(
+                "Column {name} with type {found:#} in the data input does not match the one with \
+                 type {ty:#} in the model input."
             ),
             Some(_) => {}
         }
@@ -396,15 +392,13 @@ fn check_user_and_item(call: Call<'_>, model: &Model, input: &[Column]) -> Resul
         }
         _ => {}
     }
-    for (feature, column) in given {
-        if !types::coerces_implicitly(&column.ty, &feature.ty) {
+    for (Column { name, ty, .. }, column) in given {
+        let found = &column.ty;
+        if !types::coerces_implicitly(found, ty) {
             reject!(
-                "Column {} with type {} cannot be implicitly converted to type {} expected by the \
-                 model according to the coercion rule: \
-                 https://cloud.google.com/bigquery/docs/reference/standard-sql/conversion_rules.",
-                feature.name,
-                column.ty.short_type_name(),
-                feature.ty.short_type_name()
+                "Column {name} with type {found:#} cannot be implicitly converted to type {ty:#} \
+                 expected by the model according to the coercion rule: \
+                 https://cloud.google.com/bigquery/docs/reference/standard-sql/conversion_rules."
             );
         }
     }
@@ -416,37 +410,28 @@ fn check_features(call: Call<'_>, model: &Model, input: &[Column]) -> Result<()>
     if !model.feature_columns.is_empty() {
         call.reject_duplicate_columns(call.short_name())?;
     }
-    for feature in &model.feature_columns {
-        let name = &feature.name;
+    for Column { name, ty, .. } in &model.feature_columns {
         let Some(column) = column_named(input, name) else {
             let end = if call.name == "ML.TRANSFORM" { "" } else { "." };
-            reject!(
-                "Column {name} is not found in the input data to the {} function{end}",
-                call.short_name()
-            );
+            let function = call.short_name();
+            reject!("Column {name} is not found in the input data to the {function} function{end}");
         };
-        if types::coerces_implicitly(&column.ty, &feature.ty) {
+        let found = &column.ty;
+        if types::coerces_implicitly(found, ty) {
             continue;
         }
-        let found = column.ty.short_type_name();
-        if column.ty.is_numeric() && feature.ty.is_numeric() {
+        if found.is_numeric() && ty.is_numeric() {
             reject!(
-                "Column {name} with type {found} cannot be converted to type {} from training \
-                 implicitly according to the coercion rule: \
-                 https://cloud.google.com/bigquery/docs/reference/standard-sql/conversion_rules",
-                feature.ty.short_type_name()
+                "Column {name} with type {found:#} cannot be converted to type {ty:#} from \
+                 training implicitly according to the coercion rule: \
+                 https://cloud.google.com/bigquery/docs/reference/standard-sql/conversion_rules"
             );
         }
-        let expected = if feature.ty.is_numeric() {
-            &Type::Float64
-        } else {
-            &feature.ty
-        };
+        let expected = if ty.is_numeric() { &Type::Float64 } else { ty };
+        let (model, name) = (&model.full_name, &column.name);
         reject!(
-            "Model {} cannot accept column {} due to type mismatch. Data type {found} does not \
-             match what model expects: {expected:#}.",
-            model.full_name,
-            column.name
+            "Model {model} cannot accept column {name} due to type mismatch. Data type {found:#} \
+             does not match what model expects: {expected:#}."
         );
     }
     Ok(())
@@ -458,9 +443,6 @@ pub(super) fn probabilities(predicted: &str, label: Type) -> Column {
         StructField::named("label", label),
         StructField::named("prob", Type::Float64),
     ];
-    let probability = Type::Struct(fields.into());
-    Column::new(
-        format!("{predicted}_probs"),
-        Type::Array(probability.into()),
-    )
+    let probabilities = Type::Array(Type::Struct(fields.into()).into());
+    Column::new(format!("{predicted}_probs"), probabilities)
 }

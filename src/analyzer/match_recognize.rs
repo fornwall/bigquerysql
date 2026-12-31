@@ -167,15 +167,14 @@ impl Analyzer<'_> {
         };
         let settled = aggregation.row_range.get_or_insert_with(|| range.clone());
         if *settled != range {
-            let describe = |range: &Option<String>| match range {
+            let [range, settled] = [&range, settled].map(|range| match range {
                 Some(variable) => format!("pattern variable {variable}"),
                 None => "all input rows".to_owned(),
-            };
+            });
             reject!(
                 name.span,
-                "Column access ranges over {} in an expression that already ranges over a {}",
-                describe(&range),
-                describe(settled)
+                "Column access ranges over {range} in an expression that already ranges over a \
+                 {settled}"
             );
         }
         Ok(())
@@ -189,23 +188,14 @@ impl Analyzer<'_> {
         let entries = list.into_iter().flat_map(|list| list.iter());
         // `use_longest_match` is the only option, and a BOOL.
         for (index, (entry, option)) in entries.zip(&options).enumerate() {
-            let problem = if index > 0 {
-                "cannot be specified multiple times"
-            } else if !matches!(
-                option.value,
-                r::Expr::Literal { .. } | r::Expr::Parameter { .. }
-            ) {
-                "requires a boolean literal or parameter"
-            } else if option.value.is_null_literal() {
-                "cannot be NULL"
-            } else {
-                continue;
+            let problem = match &option.value {
+                _ if index > 0 => "cannot be specified multiple times",
+                value if value.is_null_literal() => "cannot be NULL",
+                r::Expr::Literal { .. } | r::Expr::Parameter { .. } => continue,
+                _ => "requires a boolean literal or parameter",
             };
-            reject!(
-                entry.name.span,
-                "MATCH_RECOGNIZE option `{}` {problem}",
-                option.name
-            );
+            let (at, name) = (entry.name.span, &option.name);
+            reject!(at, "MATCH_RECOGNIZE option `{name}` {problem}");
         }
         Ok(options)
     }
@@ -373,10 +363,8 @@ impl Analyzer<'_> {
         };
 
         let alias = clause.alias.as_ref().map(|alias| alias.name.name.clone());
-        Ok((
-            output,
-            self.operand_scope(alias, self.scope_of(output_names)),
-        ))
+        let scope = self.operand_scope(alias, self.scope_of(output_names));
+        Ok((output, scope))
     }
 
     fn resolve_pattern_variable_definitions(
@@ -444,8 +432,7 @@ impl Analyzer<'_> {
                 let Some(definition) = find_variable(defined, &variable.name) else {
                     return Err(not_found!(
                         pattern.span,
-                        "Pattern variable `{}` is not defined in the DEFINE clause",
-                        variable.name
+                        "Pattern variable `{variable}` is not defined in the DEFINE clause"
                     ));
                 };
                 if find_variable(used, &variable.name).is_none() {
