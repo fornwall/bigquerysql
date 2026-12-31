@@ -114,6 +114,10 @@ DECLARE x INT64; SELECT * FROM _SESSION.nosuch; SELECT nosuch
 # but not one on a function of it, which BigQuery refuses (dry runs of 2026-12-31)
 DROP FUNCTION _SESSION.f; SELECT nosuch
   Invalid value: Use of _SESSION is not allowed here at [1:1]
+DROP PROPERTY GRAPH _SESSION.g; SELECT nosuch
+  Invalid value: Use of _SESSION is not allowed here at [1:1]
+DROP PROPERTY GRAPH ds.g; SELECT nosuch
+  tree: -
 DECLARE x INT64; CREATE MODEL _SESSION.m OPTIONS (model_type='linear_reg') AS SELECT 1 AS x, 2 AS label
   Query error: Use of _SESSION is not allowed here at [1:31]
 

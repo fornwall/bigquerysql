@@ -75,7 +75,8 @@ fn drop_check(kind: ast::SchemaObjectKind) -> StatementCheck {
         | K::View
         | K::Model
         | K::Function
-        | K::Procedure => StatementCheck::Stop,
+        | K::Procedure
+        | K::PropertyGraph => StatementCheck::Stop,
         // An error, which the check reports.
         _ if StatementType::of("DROP", kind.name()).is_none() => StatementCheck::Stop,
         _ => StatementCheck::Skip,
