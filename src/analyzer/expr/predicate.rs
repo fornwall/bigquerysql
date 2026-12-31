@@ -13,13 +13,10 @@ impl Analyzer<'_> {
         for operand in operands {
             args.push(self.resolve_expr(operand, scope)?);
         }
-        let inner = self.resolve_operator(
-            BuiltinFunction::InternalBetween,
-            args,
-            ArgumentSpans::Each(operands.map(|operand| Some(operand.span())).into()),
-            between.between_loc.span,
-        )?;
-        self.negate_if(between.negated, inner, between.between_loc.span)
+        let (function, at) = (BuiltinFunction::InternalBetween, between.between_loc.span);
+        let spans = ArgumentSpans::Each(operands.map(|operand| Some(operand.span())).into());
+        let inner = self.resolve_operator(function, args, spans, at)?;
+        self.negate_if(between.negated, inner, at)
     }
 
     pub(super) fn resolve_in_expr(
@@ -58,26 +55,24 @@ impl Analyzer<'_> {
             _ if is_untyped_parameter(&args[1]) => None,
             Type::Array(element) => Some(element),
             _ => {
-                return Err(mismatch!(
-                    in_loc,
-                    "Second argument of IN UNNEST must be an array but was {}",
-                    functions::argument_user_facing_name(&args[1])
-                ));
+                let ty = functions::argument_user_facing_name(&args[1]);
+                let message = format!("Second argument of IN UNNEST must be an array but was {ty}");
+                return Err(mismatch!(in_loc, "{message}"));
             }
         };
         if !supports_equality(args[0].ty()) {
+            let ty = functions::argument_debug_string(&args[0]);
             reject!(
                 in_loc,
-                "First argument to IN UNNEST of type {} does not support equality comparison",
-                functions::argument_debug_string(&args[0])
+                "First argument to IN UNNEST of type {ty} does not support equality comparison"
             );
         }
         if element.is_some_and(|element| !supports_equality(element)) {
+            let ty = functions::argument_debug_string(&args[1]);
             reject!(
                 in_loc,
-                "Second argument to IN UNNEST of type {} is not supported because array element \
-                 type is not equality comparable",
-                functions::argument_debug_string(&args[1])
+                "Second argument to IN UNNEST of type {ty} is not supported because array element \
+                 type is not equality comparable"
             );
         }
         let operands = CallArguments::pair(operand, array).into();

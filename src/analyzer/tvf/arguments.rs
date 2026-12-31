@@ -159,10 +159,11 @@ fn written_name(argument: &ast::TvfArgument) -> Option<ArgumentName<'_>> {
 /// Where the argument, or the value it names, is `INPUT TABLE`.
 fn input_table_argument(argument: &ast::TvfArgument) -> Option<Span> {
     match &argument.value {
-        ast::TvfArgumentValue::Expr(expr) => match argument_value(expr) {
-            ast::Expr::InputTableArgument { span } => Some(*span),
-            _ => None,
-        },
+        ast::TvfArgumentValue::Expr(expr)
+            if let ast::Expr::InputTableArgument { span } = argument_value(expr) =>
+        {
+            Some(*span)
+        }
         _ => None,
     }
 }
@@ -213,13 +214,13 @@ fn check_slots(
         filled[slot] = true;
     }
     wrong_way.map_or(Ok(()), Err)?;
-    if let Some(slot) =
-        (0..arguments.len()).find(|slot| !filled[*slot] && !arguments[*slot].optional)
-    {
-        return Err(required_argument_is_not_provided(
-            arguments[slot].name.as_deref(),
-            slot,
-        ));
+    for (slot, argument) in arguments.iter().enumerate() {
+        if !filled[slot] && !argument.optional {
+            return Err(required_argument_is_not_provided(
+                argument.name.as_deref(),
+                slot,
+            ));
+        }
     }
     Ok(())
 }

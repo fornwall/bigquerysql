@@ -18,24 +18,13 @@ enum Cast {
 }
 
 fn format_is_defined(from: &Type, target: &Type) -> bool {
-    matches!(
-        (from, target),
-        (
-            Type::String,
-            Type::Bytes | Type::Date | Type::Datetime | Type::Time | Type::Timestamp
-        ) | (
-            Type::Bytes
-                | Type::Date
-                | Type::Datetime
-                | Type::Time
-                | Type::Timestamp
-                | Type::Int64
-                | Type::Float64
-                | Type::Numeric
-                | Type::BigNumeric,
-            Type::String
-        )
-    )
+    use Type::*;
+    match (from, target) {
+        (String, Bytes | Date | Datetime | Time | Timestamp)
+        | (Bytes | Date | Datetime | Time | Timestamp, String) => true,
+        (from, String) => from.is_numeric(),
+        _ => false,
+    }
 }
 
 impl Analyzer<'_> {
@@ -86,22 +75,21 @@ impl Analyzer<'_> {
         }
         let format =
             self.resolve_format_or_time_zone_expr(&clause.format, "FORMAT expression", scope)?;
-        let time_zone = match &clause.time_zone {
-            None => None,
-            Some(written) => {
-                if *from != Type::Timestamp && *target != Type::Timestamp {
-                    reject!(
-                        written.span(),
-                        "AT TIME ZONE is not allowed for cast from {from:#} to {target:#}"
-                    );
-                }
-                Some(self.resolve_format_or_time_zone_expr(
-                    written,
-                    "AT TIME ZONE expression",
-                    scope,
-                )?)
-            }
+        let Some(written) = &clause.time_zone else {
+            let time_zone = None;
+            return Ok(r::CastFormat { format, time_zone });
         };
+        if *from != Type::Timestamp && *target != Type::Timestamp {
+            reject!(
+                written.span(),
+                "AT TIME ZONE is not allowed for cast from {from:#} to {target:#}"
+            );
+        }
+        let time_zone = Some(self.resolve_format_or_time_zone_expr(
+            written,
+            "AT TIME ZONE expression",
+            scope,
+        )?);
         Ok(r::CastFormat { format, time_zone })
     }
 
@@ -242,29 +230,21 @@ fn struct_constructor_field_expressions(source: &ast::Expr) -> Option<Vec<&ast::
 }
 
 fn infer_untyped_struct_fields(operand: r::Expr, target: &Type, is_safe: bool) -> r::Expr {
-    let Type::Struct(wanted) = target else {
-        return operand;
-    };
-    let r::Expr::MakeStruct {
-        fields,
-        ty: Type::Struct(named),
-    } = operand
-    else {
-        return operand;
-    };
-    if fields.len() != wanted.len() {
-        let ty = Type::Struct(named);
-        return r::Expr::MakeStruct { fields, ty };
+    match operand {
+        r::Expr::MakeStruct {
+            fields,
+            ty: Type::Struct(named),
+        } if let Type::Struct(wanted) = target
+            && fields.len() == wanted.len() =>
+        {
+            let inferred = fields.into_iter().zip(&**wanted).map(|(field, want)| {
+                cast_untyped(field, &want.ty, is_safe)
+                    .unwrap_or_else(|field| infer_untyped_struct_fields(field, &want.ty, is_safe))
+            });
+            make_struct_named_like(&named, inferred.collect())
+        }
+        operand => operand,
     }
-    let inferred: Vec<r::Expr> = fields
-        .into_iter()
-        .zip(wanted.iter())
-        .map(|(field, want)| {
-            cast_untyped(field, &want.ty, is_safe)
-                .unwrap_or_else(|field| infer_untyped_struct_fields(field, &want.ty, is_safe))
-        })
-        .collect();
-    make_struct_named_like(&named, inferred)
 }
 
 /// An operand without a type of its own in the type `target`, or the operand if it has one.

@@ -11,16 +11,14 @@ impl Analyzer<'_> {
         let source_expr = self.resolve_expr(source, scope)?;
         let source_ty = source_expr.ty().clone();
 
-        let date_part = resolve_date_part_argument(&extract.part).map_err(|error| {
-            use Type::*;
-            if matches!(source_ty, Timestamp | Date | Time | Datetime | Interval) {
-                return error;
+        use Type::*;
+        let date_part = match resolve_date_part_argument(&extract.part) {
+            Err(_) if !matches!(source_ty, Timestamp | Date | Time | Datetime | Interval) => {
+                let message = format!("EXTRACT does not support arguments of type: {source_ty:#}");
+                return Err(mismatch!(source.span(), "{message}"));
             }
-            mismatch!(
-                source.span(),
-                "EXTRACT does not support arguments of type: {source_ty:#}"
-            )
-        })?;
+            date_part => date_part?,
+        };
 
         let function = match date_part {
             DateTimestampPart::Date => BuiltinFunction::InternalExtractDate,
@@ -40,7 +38,7 @@ impl Analyzer<'_> {
         }
 
         if let Some(zone) = &extract.time_zone {
-            if matches!(source_ty, Type::Date | Type::Time | Type::Datetime) {
+            if matches!(source_ty, Date | Time | Datetime) {
                 reject!(
                     span,
                     "EXTRACT from {source_ty:#} does not support AT TIME ZONE"
@@ -66,10 +64,10 @@ impl Analyzer<'_> {
 }
 
 fn unsupported_date_part(source: &Type, part: DateTimestampPart, span: Span) -> Error {
+    let part = part.to_sql();
     invalid!(
         span,
-        "EXTRACT from {source:#} does not support the {} date part",
-        part.to_sql()
+        "EXTRACT from {source:#} does not support the {part} date part"
     )
 }
 
@@ -79,17 +77,15 @@ pub(super) fn date_part_literal(part: DateTimestampPart) -> r::Expr {
 
 fn source_has_part(source: &Type, part: DateTimestampPart) -> bool {
     use DateTimestampPart::*;
+    let of_a_day = matches!(
+        part,
+        Nanosecond | Microsecond | Millisecond | Second | Minute | Hour
+    );
     match (source, part) {
         (Type::Date | Type::Time, Date | Time) => false,
         (_, Datetime) => *source == Type::Timestamp,
-        (Type::Date, _) => !matches!(
-            part,
-            Picosecond | Nanosecond | Microsecond | Millisecond | Second | Minute | Hour
-        ),
-        (Type::Time, _) => matches!(
-            part,
-            Nanosecond | Microsecond | Millisecond | Second | Minute | Hour
-        ),
+        (Type::Date, _) => !of_a_day && part != Picosecond,
+        (Type::Time, _) => of_a_day,
         _ => true,
     }
 }
@@ -109,12 +105,11 @@ pub(super) fn resolve_date_part_argument(part: &ast::Expr) -> Result<DateTimesta
             };
             let is_plain =
                 !call.distinct && call.modifiers.is_none() && call.chained_base.is_none();
-            let arg = match &call.args[..] {
-                [arg] if is_plain => arg,
-                _ => reject!(
+            let Some([arg]) = is_plain.then_some(&call.args[..]) else {
+                reject!(
                     call_error_span(call, call.span),
                     "Found invalid date part argument function call syntax for {written}()"
-                ),
+                );
             };
             let ast::Expr::Path(path) = arg.unparenthesized() else {
                 reject!(
@@ -123,9 +118,9 @@ pub(super) fn resolve_date_part_argument(part: &ast::Expr) -> Result<DateTimesta
                 );
             };
             let [weekday] = &path.names[..] else {
-                let found = path.to_sql();
+                let (at, found) = (path.span, path.to_sql());
                 reject!(
-                    path.span,
+                    at,
                     "A valid date part argument is required, but found {found}"
                 );
             };
@@ -150,19 +145,18 @@ fn date_part_from_names(
     };
 
     if let Some(weekday) = weekday {
+        let (at, part) = (weekday.span, part_value.name());
         if part_value != DateTimestampPart::Week {
             reject!(
-                weekday.span,
-                "Date part arguments are not supported for {}, but found {weekday}",
-                part_value.name()
+                at,
+                "Date part arguments are not supported for {part}, but found {weekday}"
             );
         }
         if !weekday.name.eq_ignore_case("SUNDAY") {
             let Some(named) = DateTimestampPart::parse(&format!("WEEK_{weekday}")) else {
                 reject!(
-                    weekday.span,
-                    "A valid date part argument for {} is required, but found {weekday}",
-                    part_value.name()
+                    at,
+                    "A valid date part argument for {part} is required, but found {weekday}"
                 );
             };
             part_value = named;

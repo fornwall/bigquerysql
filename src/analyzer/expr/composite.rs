@@ -119,10 +119,9 @@ impl Analyzer<'_> {
                              {target}"
                             )
                         })?;
-                    let literal = &mut e;
                     if let r::Expr::Literal {
                         has_explicit_type, ..
-                    } = literal
+                    } = &mut e
                     {
                         *has_explicit_type = true;
                     }
@@ -229,32 +228,24 @@ impl Analyzer<'_> {
         scope: &Scope,
     ) -> Result<r::Expr> {
         let at = position.span();
-        let must_be_wrapped = || {
-            let message = "Field access must be OFFSET, SAFE_OFFSET, ORDINAL or SAFE_ORDINAL.";
-            Err(invalid!(at, "{message}"))
-        };
+        const MUST_BE_WRAPPED: &str =
+            "Field access must be OFFSET, SAFE_OFFSET, ORDINAL or SAFE_ORDINAL.";
         let (name, arg) = match subscript_call(position) {
-            Some((name, [arg])) => (Some(name), arg),
-            Some((name, _)) => {
-                reject!(
-                    at,
-                    "Subscript access using [{name}()] on structs only supports one argument"
-                )
+            Some((name, [arg])) => (name, arg),
+            Some((name, _)) => reject!(
+                at,
+                "Subscript access using [{name}()] on structs only supports one argument"
+            ),
+            None if matches!(position, ast::Expr::FunctionCall(_)) => {
+                reject!(at, "{MUST_BE_WRAPPED}")
             }
-            None if matches!(position, ast::Expr::FunctionCall(_)) => return must_be_wrapped(),
-            None => (None, position),
+            None => ("offset", position),
         };
         let resolved = self.resolve_expr(arg, scope)?;
-        let (starting_position, position_name) = match name.map(element_function) {
-            None
-            | Some(Some(
-                BuiltinFunction::InternalArrayAtOffset | BuiltinFunction::InternalSafeArrayAtOffset,
-            )) => (0, "offset"),
-            Some(Some(
-                BuiltinFunction::InternalArrayAtOrdinal
-                | BuiltinFunction::InternalSafeArrayAtOrdinal,
-            )) => (1, "ordinal"),
-            Some(_) => return must_be_wrapped(),
+        let (starting_position, position_name) = match &*name.to_lower() {
+            "offset" | "safe_offset" => (0, "offset"),
+            "ordinal" | "safe_ordinal" => (1, "ordinal"),
+            _ => reject!(at, "{MUST_BE_WRAPPED}"),
         };
         let Some(r::Value::Int64(position_value)) = resolved.as_literal() else {
             reject!(

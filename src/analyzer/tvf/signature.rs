@@ -160,21 +160,18 @@ pub(super) fn tvf_signature_error(
     let types = listed.enumerate().map(|(index, argument)| {
         let from_input = Some(index) == call.input_slot;
         let origin = if from_input { " (from pipe input)" } else { "" };
-        let ty = call
-            .declared
-            .get(index)
-            .and_then(|declared| declared.kind.scalar_type());
-        let ty = ty.filter(|_| is_omitted(argument));
+        let declared = call.declared.get(index).filter(|_| is_omitted(argument));
+        let ty = declared.and_then(|declared| declared.kind.scalar_type());
         ty.map_or_else(|| value_name(&argument.value), Type::short_type_name) + origin
     });
     let types = match Vec::from_iter(types).join(", ") {
         none if none.is_empty() => " with no arguments".to_owned(),
         types => format!("\n  Argument types: {types}"),
     };
+    let name = call.tvf.name.to_sql();
+    let signature = signature_text(call.sql_name, call.declared, true);
     invalid!(
         call.tvf.span,
-        "No matching signature for {}{types}\n  Signature: {}\n    {reason}",
-        call.tvf.name.to_sql(),
-        signature_text(call.sql_name, call.declared, true)
+        "No matching signature for {name}{types}\n  Signature: {signature}\n    {reason}"
     )
 }

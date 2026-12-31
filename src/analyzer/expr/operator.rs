@@ -23,7 +23,7 @@ impl Analyzer<'_> {
                 return Ok(literal);
             }
         }
-        let inner = self.resolve_expr(operand, scope)?;
+        let mut inner = self.resolve_expr(operand, scope)?;
         let is_unknown = matches!(op, UnaryOp::IsUnknown | UnaryOp::IsNotUnknown);
         let operands = CallArguments::new(Some(operand), &[]);
         let null_operand = if is_unknown {
@@ -36,27 +36,21 @@ impl Analyzer<'_> {
             if inner.ty().is_numeric() {
                 return Ok(inner);
             }
-            return Err(mismatch!(
-                operand.span(),
-                "Operands of + must be numeric type but was {}",
-                inner.ty().short_type_name()
-            ));
+            let message = format!(
+                "Operands of + must be numeric type but was {:#}",
+                inner.ty()
+            );
+            return Err(mismatch!(operand.span(), "{message}"));
         };
-        let inner = if is_unknown {
-            let inner =
-                self.coerce_expr_to_type(inner, &Type::Bool, Some(operand.span()), &|_, found| {
-                    format!(
-                        "Operand of {} must be coercible to BOOL, but has type {found}",
-                        op.symbol()
-                    )
-                })?;
-            match inner {
-                r::Expr::Literal { value, ty, .. } => r::Expr::typed_literal(value, ty),
-                other => other,
+        if is_unknown {
+            let (symbol, at) = (op.symbol(), Some(operand.span()));
+            inner = self.coerce_expr_to_type(inner, &Type::Bool, at, &|_, found| {
+                format!("Operand of {symbol} must be coercible to BOOL, but has type {found}")
+            })?;
+            if let r::Expr::Literal { value, ty, .. } = inner {
+                inner = r::Expr::typed_literal(value, ty);
             }
-        } else {
-            inner
-        };
+        }
         let call = self.resolve_operator(function, vec![inner], operands.into(), span)?;
         null_operand?;
         self.negate_if(matches!(op, UnaryOp::IsNotUnknown), call, span)
@@ -160,13 +154,11 @@ fn check_no_null_operand(
     operands: CallArguments<'_>,
 ) -> Result<()> {
     let null = args.iter().position(is_untyped_null);
-    match null.and_then(|index| operands.get(index)) {
-        Some(operand) => Err(mismatch!(
-            operand.span(),
-            "Operands of {op_sql} cannot be literal NULL"
-        )),
-        None => Ok(()),
+    if let Some(operand) = null.and_then(|index| operands.get(index)) {
+        let at = operand.span();
+        return Err(mismatch!(at, "Operands of {op_sql} cannot be literal NULL"));
     }
+    Ok(())
 }
 
 /// The function `op` calls, or `None` for a unary plus.

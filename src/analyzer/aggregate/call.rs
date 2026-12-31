@@ -283,12 +283,13 @@ impl Analyzer<'_> {
         let where_expr = self.resolve_aggregate_where(aggregate)?;
         self.reject_calls_nested_in_aggregate(aggregate)?;
         if where_expr.is_some() {
-            let error = cannot_inline(if call.distinct {
+            let modifier = if call.distinct {
                 "DISTINCT"
             } else {
                 "WHERE filter"
-            });
-            self.deferred_errors.defer(Before::Rules, error);
+            };
+            self.deferred_errors
+                .defer(Before::Rules, cannot_inline(modifier));
         }
         Ok(where_expr)
     }
@@ -315,9 +316,8 @@ impl Analyzer<'_> {
             return Ok(call);
         }
         let Some(agg) = self.open_aggregation() else {
-            return Err(Error::unsupported(
-                "aggregate function call outside a SELECT (no aggregation context)",
-            ));
+            let what = "aggregate function call outside a SELECT (no aggregation context)";
+            return Err(Error::unsupported(what));
         };
         let ordinal = agg.aggregate_list.len() + 1;
         let alias = self
@@ -364,16 +364,15 @@ impl Analyzer<'_> {
             let at = aggregates.position(|computed| computed.column.id == id);
             let at = at.expect("a provisional GROUPING call is in aggregate_list");
             let call = agg.aggregate_list[at].expr.as_aggregate_call();
-            let key = call
-                .and_then(|call| agg.key_of_grouping_call(&call.args[0]))
-                .cloned();
-            let output = key.map(|key| self.add_grouping_call(key));
-            let agg = self.aggregation_mut();
-            if let Some(output) = output {
+            let key = call.and_then(|call| agg.key_of_grouping_call(&call.args[0]));
+            if let Some(key) = key.cloned() {
+                let output = self.add_grouping_call(key);
+                let agg = self.aggregation_mut();
                 agg.aggregate_list.remove(at);
                 agg.grouped.insert(id, output);
             } else {
-                agg.provisional_grouping_calls.push((id, span));
+                let calls = &mut self.aggregation_mut().provisional_grouping_calls;
+                calls.push((id, span));
             }
         }
     }
@@ -524,10 +523,10 @@ fn under_privacy_mode(
     if let Some(mode) = privacy_mode
         && function == BuiltinFunction::Grouping
     {
+        let mode = mode.sentence_label().to_lower();
         reject!(
             call.span,
-            "GROUPING function is not supported in {} queries",
-            mode.sentence_label().to_lower()
+            "GROUPING function is not supported in {mode} queries"
         );
     }
     let form = if privacy_mode != Some(PrivacyMode::DifferentialPrivacy) {

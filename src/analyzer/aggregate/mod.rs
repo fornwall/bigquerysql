@@ -299,10 +299,10 @@ impl Analyzer<'_> {
     }
 
     fn aggregation_column_producer(&self, default: &'static str) -> &'static str {
-        let graph_producer = self
-            .aggregating_graph_operator()
-            .map(|_| graph::GRAPH_TABLE_PRODUCER);
-        graph_producer.unwrap_or(default)
+        match self.aggregating_graph_operator() {
+            Some(_) => graph::GRAPH_TABLE_PRODUCER,
+            None => default,
+        }
     }
 
     fn add_group_key(

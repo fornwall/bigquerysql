@@ -46,17 +46,15 @@ impl Analyzer<'_> {
         let expr = self.in_aggregate_arguments(|analyzer| {
             analyzer.resolve_expr(&having.expr, aggregate.scope)
         })?;
-        if !types::supports_ordering(expr.ty()) {
+        let ty = expr.ty();
+        if !types::supports_ordering(ty) {
             return Err(mismatch!(
                 having.span,
-                "HAVING modifier does not support expressions of type {}",
-                expr.ty().short_type_name()
+                "HAVING modifier does not support expressions of type {ty:#}"
             ));
         }
-        Ok(Box::new(r::AggregateHavingModifier {
-            kind: having.kind,
-            expr,
-        }))
+        let kind = having.kind;
+        Ok(Box::new(r::AggregateHavingModifier { kind, expr }))
     }
 
     // Inlined, its frame would weigh on every aggregate modifier that recurses.
