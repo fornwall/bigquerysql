@@ -14,6 +14,16 @@ SELECT 0xFFFFFFFFFFFFFFFF
 SELECT -0xFFFFFFFFFFFFFFFF
   Invalid hex integer literal: -0xFFFFFFFFFFFFFFFF at [1:8]
 
+# A number beyond the range of FLOAT64 is an infinity, but no JSON
+SELECT 1e999, -1e999, -(1e999), 1e-999
+  tree: Literal(Float64(inf), FLOAT64)
+  tree: Literal(Float64(-inf), FLOAT64)
+  tree: Literal(Float64(0.0), FLOAT64)
+SELECT CAST('-1e999' AS FLOAT64), CAST('1e999' AS NUMERIC), PARSE_JSON('-1e999')
+  tree: Literal(Float64(-inf), FLOAT64, has_explicit_type)
+SELECT JSON '-1e999'
+  Invalid JSON literal: number overflow parsing '-1e999' at [1:8]
+
 # Decimal operands keep the widest decimal type
 SELECT CAST(1 AS NUMERIC) + CAST(2 AS NUMERIC) AS n
   tree: name=n column=$query.n#1 NUMERIC

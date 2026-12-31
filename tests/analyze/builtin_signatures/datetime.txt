@@ -35,6 +35,15 @@ SELECT DATE_DIFF(DATE '2020-01-01', DATE '2019-12-31', HOUR)
   DATE_DIFF does not support the HOUR date part when the argument is DATE type at [1:8]
 SELECT TIMESTAMP_DIFF(ts, ts, YEAR) FROM temporal
   TIMESTAMP_DIFF does not support the YEAR date part when the argument is TIMESTAMP type at [1:8]
+SELECT DATE_DIFF(ts, ts, YEAR, 1) FROM temporal
+  No matching signature for function DATE_DIFF
+    Argument types: TIMESTAMP, TIMESTAMP, DATE_TIME_PART, INT64
+    Signature: DATE_DIFF(DATE, DATE, DATE_TIME_PART)
+      Signature accepts at most 3 arguments, found 4 arguments
+    Signature: DATE_DIFF(DATETIME, DATETIME, DATE_TIME_PART)
+      Signature accepts at most 3 arguments, found 4 arguments
+    Signature: DATE_DIFF(TIMESTAMP, TIMESTAMP, DATE_TIME_PART)
+      Signature accepts at most 3 arguments, found 4 arguments at [1:8]
 
 # A diff date part reads an untyped null as int64
 SELECT TIMESTAMP_DIFF(NULL, TIMESTAMP '2020-01-01 00:00:00+00', YEAR)

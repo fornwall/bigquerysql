@@ -170,6 +170,11 @@ EXECUTE IMMEDIATE 1
   Query error: Cannot coerce expression 1 to type STRING at [1:19]
 EXECUTE IMMEDIATE '  '
   Empty EXECUTE IMMEDIATE sql string cannot be executed at [1:19]
+EXECUTE IMMEDIATE '\u3000-- comment'
+  Empty EXECUTE IMMEDIATE sql string cannot be executed at [1:19]
+# White space of Unicode that no SQL may have
+EXECUTE IMMEDIATE '\u2028'
+  Invalid EXECUTE IMMEDIATE sql string `…`, Syntax error: Illegal input character "\342"⏎ at [1:19]
 EXECUTE IMMEDIATE 'SELECT 1; SELECT 2'
   EXECUTE IMMEDIATE sql string must contain exactly one statement at [1:19]
 EXECUTE IMMEDIATE 'BREAK lbl'
