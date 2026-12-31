@@ -28,9 +28,8 @@ pub(super) fn resolve(call: Call<'_>) -> Result<(Identity, Vec<Column>)> {
         && origin.ty() != time_type
     {
         reject!(
-            "Type of origin argument ({}) doesn't match time column type ({})",
-            origin.ty().short_type_name(),
-            time_type.short_type_name()
+            "Type of origin argument ({}) doesn't match time column type ({time_type:#})",
+            origin.ty().short_type_name()
         );
     }
 

@@ -300,8 +300,7 @@ pub(super) fn range_bucket(call: &Arguments<'_>) -> Result<()> {
         )),
         Type::Array(_) => Ok(()),
         other => call.type_mismatch(format!(
-            "Second argument of RANGE_BUCKET must be an array but was {}",
-            other.short_type_name()
+            "Second argument of RANGE_BUCKET must be an array but was {other:#}"
         )),
     }
 }

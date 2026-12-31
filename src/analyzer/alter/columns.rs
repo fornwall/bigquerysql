@@ -233,9 +233,8 @@ impl Analyzer<'_> {
                 return Err(mismatch!(
                     action.span,
                     "ALTER TABLE ALTER COLUMN SET DATA TYPE requires that the existing column \
-                         type ({}) is assignable to the new type ({})",
-                    column.ty.short_type_name(),
-                    updated_type.short_type_name()
+                         type ({}) is assignable to the new type ({updated_type:#})",
+                    column.ty.short_type_name()
                 ));
             }
             keep_struct_field_case(&column.ty, &mut updated_type);

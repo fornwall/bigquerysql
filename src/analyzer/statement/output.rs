@@ -11,15 +11,11 @@ pub(super) fn reject_unreturnable_types(statement: &r::Statement, span: Span) ->
 }
 
 fn reject_type(ty: &Type, span: Span) -> Result<()> {
-    let is_unreturnable = |ty: &Type| {
-        matches!(
-            ty,
-            Type::GraphElement(_) | Type::GraphPath(_) | Type::Measure(_)
-        )
-    };
+    use Type::*;
+    let is_unreturnable = |ty: &Type| matches!(ty, GraphElement(_) | GraphPath(_) | Measure(_));
     match ty.find_leaf(true, &mut { is_unreturnable }) {
         None => Ok(()),
-        Some(Type::Measure(_)) => Err(invalid!(
+        Some(Measure(_)) => Err(invalid!(
             span,
             "Returning expressions of type MEASURE is not allowed. Use AGG to aggregate MEASURE \
              types."

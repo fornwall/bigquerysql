@@ -74,19 +74,13 @@ impl Analyzer<'_> {
             ));
         }
 
-        let literal_ty = Type::Array(Arc::new(element_ty.clone()));
-        match literal_values(&args) {
-            Some(values) => Ok(r::Expr::literal_with(
-                r::Value::Array(values),
-                literal_ty,
-                has_explicit_type,
-            )),
-            None => {
-                let spans = elements.iter().map(|element| Some(element.span()));
-                let spans = ArgumentSpans::Each(spans.collect());
-                self.resolve_operator(BuiltinFunction::InternalMakeArray, args, spans, span)
-            }
+        if let Some(values) = literal_values(&args) {
+            let (values, ty) = (r::Value::Array(values), Type::Array(element_ty.into()));
+            return Ok(r::Expr::literal_with(values, ty, has_explicit_type));
         }
+        let spans = elements.iter().map(|element| Some(element.span()));
+        let spans = ArgumentSpans::Each(spans.collect());
+        self.resolve_operator(BuiltinFunction::InternalMakeArray, args, spans, span)
     }
 
     pub(super) fn resolve_struct_constructor(
@@ -157,19 +151,15 @@ impl Analyzer<'_> {
         }
 
         let ty = Type::Struct(declared_fields.unwrap_or(inferred_fields).into());
-        match struct_literal_values(&exprs, declared_type.is_some()) {
-            Some((values, has_explicit_type)) => Ok(r::Expr::literal_with(
-                r::Value::Struct(values),
-                ty,
-                has_explicit_type,
-            )),
-            None => {
-                let field_spans = args.iter().map(|(arg, _)| arg.span()).collect();
-                let start = constructor.span().start;
-                self.struct_field_spans.insert(start, field_spans);
-                Ok(r::Expr::MakeStruct { fields: exprs, ty })
-            }
+        if let Some((values, is_explicit)) = struct_literal_values(&exprs, declared_type.is_some())
+        {
+            let values = r::Value::Struct(values);
+            return Ok(r::Expr::literal_with(values, ty, is_explicit));
         }
+        let field_spans = args.iter().map(|(arg, _)| arg.span()).collect();
+        let start = constructor.span().start;
+        self.struct_field_spans.insert(start, field_spans);
+        Ok(r::Expr::MakeStruct { fields: exprs, ty })
     }
 
     pub(super) fn resolve_subscript(
@@ -323,10 +313,11 @@ impl Analyzer<'_> {
                 base.ty().short_type_name()
             );
         }
+        let spans = ArgumentSpans::Each(vec![None, Some(arg.span())]);
         self.resolve_operator(
             BuiltinFunction::InternalSubscript,
             vec![base, pos],
-            ArgumentSpans::Each(vec![None, Some(arg.span())]),
+            spans,
             span,
         )
     }

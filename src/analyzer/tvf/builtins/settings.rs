@@ -71,8 +71,7 @@ impl<'a> Call<'a> {
             };
             if !fits {
                 reject!(
-                    "Found unsupported type {} of setting field `{name}` in function {function}.",
-                    ty.short_type_name()
+                    "Found unsupported type {ty:#} of setting field `{name}` in function {function}."
                 );
             }
         }

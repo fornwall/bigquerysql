@@ -31,12 +31,8 @@ impl Analyzer<'_> {
         if !negated {
             return Ok(inner);
         }
-        self.resolve_operator(
-            BuiltinFunction::InternalNot,
-            vec![inner],
-            ArgumentSpans::UNKNOWN,
-            at,
-        )
+        let not = BuiltinFunction::InternalNot;
+        self.resolve_operator(not, vec![inner], ArgumentSpans::UNKNOWN, at)
     }
 
     pub(super) fn resolve_operator(
@@ -64,16 +60,11 @@ impl Analyzer<'_> {
     }
 
     fn reject_typed_braced_constructor(&self, ty: &ast::Type, span: Span) -> Result<r::Expr> {
-        let ty = types::resolve_signature_type(
-            ty,
-            self.src,
-            "braced constructor",
-            TypeNames::WithInt64Aliases,
-        )?;
+        let names = TypeNames::WithInt64Aliases;
+        let ty = types::resolve_signature_type(ty, self.src, "braced constructor", names)?;
         Err(invalid!(
             span,
-            "Braced constructors are not supported for type {}",
-            ty.short_type_name()
+            "Braced constructors are not supported for type {ty:#}"
         ))
     }
 
@@ -82,8 +73,7 @@ impl Analyzer<'_> {
         let resolved = resolve_constructor_type(ty, self.src)?;
         Err(mismatch!(
             ty.span,
-            "NEW constructors are not allowed for type {}",
-            resolved.short_type_name()
+            "NEW constructors are not allowed for type {resolved:#}"
         ))
     }
 

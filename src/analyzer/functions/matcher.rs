@@ -389,9 +389,8 @@ impl TemplatedTypes {
         if let Some(array) = typed.find(|array| !array.ty().equivalent(&inferred)) {
             return Err(explain.say(|| {
                 format!(
-                    "Unable to coerce type {} to inferred array type {} for argument {}",
+                    "Unable to coerce type {} to inferred array type {inferred:#} for argument {}",
                     array.ty().short_type_name(),
-                    inferred.short_type_name(),
                     kind.kind_string()
                 )
             }));

@@ -753,9 +753,15 @@ fn name_with_fields<'a, T, N: AsRef<str>>(
     out
 }
 
+/// The SQL of the type, or with `{:#}` its [`short_type_name`](Type::short_type_name).
 impl fmt::Display for Type {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.name_in(NameStyle::Sql))
+        let style = if f.alternate() {
+            NameStyle::Message
+        } else {
+            NameStyle::Sql
+        };
+        f.write_str(&self.name_in(style))
     }
 }
 

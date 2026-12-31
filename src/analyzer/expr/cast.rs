@@ -56,13 +56,8 @@ impl Analyzer<'_> {
             .map(|clause| self.resolve_format_clause(clause, inner.ty(), &target, scope))
             .transpose()?
             .map(Box::new);
-        match self.cast_resolved_operand(
-            inner,
-            &cast.operand,
-            target.clone(),
-            cast.is_safe,
-            format,
-        )? {
+        let (operand, is_safe) = (&cast.operand, cast.is_safe);
+        match self.cast_resolved_operand(inner, operand, target.clone(), is_safe, format)? {
             Cast::ConvertedUntyped(e) => Ok(e),
             Cast::Converted(e) if type_parameters.is_none() => Ok(e),
             Cast::Converted(operand) | Cast::Failed(operand) => Ok(r::Expr::Cast {
@@ -70,7 +65,7 @@ impl Analyzer<'_> {
                 collation: Default::default(),
                 expr: Box::new(operand),
                 ty: target,
-                return_null_on_error: cast.is_safe,
+                return_null_on_error: is_safe,
                 format: None,
             }),
         }
@@ -86,9 +81,7 @@ impl Analyzer<'_> {
         if !format_is_defined(from, target) {
             reject!(
                 clause.span,
-                "FORMAT is not allowed for cast from {} to {}",
-                from.short_type_name(),
-                target.short_type_name()
+                "FORMAT is not allowed for cast from {from:#} to {target:#}"
             );
         }
         let format =
@@ -99,9 +92,7 @@ impl Analyzer<'_> {
                 if *from != Type::Timestamp && *target != Type::Timestamp {
                     reject!(
                         written.span(),
-                        "AT TIME ZONE is not allowed for cast from {} to {}",
-                        from.short_type_name(),
-                        target.short_type_name()
+                        "AT TIME ZONE is not allowed for cast from {from:#} to {target:#}"
                     );
                 }
                 Some(self.resolve_format_or_time_zone_expr(
@@ -121,14 +112,10 @@ impl Analyzer<'_> {
         scope: &Scope,
     ) -> Result<r::Expr> {
         let resolved = self.resolve_expr(written, scope)?;
-        self.coerce_expr_to_type(
-            resolved,
-            &Type::String,
-            Some(written.span()),
-            &|target, found| {
-                format!("{clause_name} should return type {target}, but returns {found}")
-            },
-        )
+        let at = Some(written.span());
+        self.coerce_expr_to_type(resolved, &Type::String, at, &|target, found| {
+            format!("{clause_name} should return type {target}, but returns {found}")
+        })
     }
 
     fn cast_resolved_operand(
@@ -139,26 +126,13 @@ impl Analyzer<'_> {
         is_safe: bool,
         format: Option<Box<r::CastFormat>>,
     ) -> Result<Cast> {
-        if is_untyped_null(&inner) {
-            return Ok(Cast::ConvertedUntyped(r::Expr::typed_literal(
-                r::Value::Null,
-                target,
-            )));
-        }
-        if is_untyped_empty_array(&inner) {
-            if matches!(target, Type::Array(_)) {
-                return Ok(Cast::ConvertedUntyped(r::Expr::typed_literal(
-                    r::Value::Array(Vec::new()),
-                    target,
-                )));
+        let inner = match cast_untyped(inner, &target, is_safe) {
+            Ok(converted) => return Ok(Cast::ConvertedUntyped(converted)),
+            Err(inner) if is_untyped_empty_array(&inner) => {
+                return Err(cast_resolution_error(source.span(), inner.ty(), &target));
             }
-            return Err(cast_resolution_error(source.span(), inner.ty(), &target));
-        }
-        if is_error_call(&inner) {
-            return Ok(Cast::ConvertedUntyped(retype_error_call(
-                inner, &target, is_safe,
-            )));
-        }
+            Err(inner) => inner,
+        };
         if let Some(inferred) = self.fold_env().assign_undeclared_parameter(&inner, &target) {
             return Ok(Cast::Converted(inferred));
         }
@@ -211,21 +185,17 @@ impl Analyzer<'_> {
         if literal.as_literal().is_none() {
             return Ok(None);
         }
-        let converted = match value::fold_cast(literal, target, self.fold_env()) {
-            Ok(value) => Some(value),
-            Err(CastFailure::InvalidFields(value)) if is_safe => Some(value),
-            Err(CastFailure::Invalid) if is_safe => Some(r::Value::Null),
-            Err(
-                CastFailure::InvalidFields(_) | CastFailure::Invalid | CastFailure::InvalidDigits,
-            ) => None,
+        let value = match value::fold_cast(literal, target, self.fold_env()) {
+            Ok(value) => value,
+            Err(CastFailure::InvalidFields(value)) if is_safe => value,
+            Err(CastFailure::Invalid | CastFailure::InvalidText(_)) if is_safe => r::Value::Null,
             Err(CastFailure::NeedsZoneOffsets(zone)) => {
                 return Err(value::cast_needs_zone_offsets(&zone, target));
             }
+            Err(_) => return Ok(Some(Cast::Failed(literal.clone()))),
         };
-        Ok(Some(match converted {
-            Some(value) => Cast::Converted(r::Expr::typed_literal(value, target.clone())),
-            None => Cast::Failed(literal.clone()),
-        }))
+        let converted = r::Expr::typed_literal(value, target.clone());
+        Ok(Some(Cast::Converted(converted)))
     }
 
     fn cast_make_struct_field_by_field(
@@ -242,13 +212,8 @@ impl Analyzer<'_> {
             let field = fields
                 .next()
                 .expect("explicit_cast_allowed rejects a struct target with another field count");
-            match self.cast_resolved_operand(
-                field,
-                source,
-                target_field.ty.clone(),
-                is_safe,
-                None,
-            )? {
+            let target = target_field.ty.clone();
+            match self.cast_resolved_operand(field, source, target, is_safe, None)? {
                 Cast::Converted(e) | Cast::ConvertedUntyped(e) => cast.push(e),
                 Cast::Failed(field) => {
                     cast.push(field);
@@ -257,10 +222,8 @@ impl Analyzer<'_> {
                 }
             }
         }
-        Ok(Cast::Converted(collapse_explicit_literal_struct(
-            cast,
-            Type::Struct(Arc::clone(target_fields)),
-        )))
+        let ty = Type::Struct(Arc::clone(target_fields));
+        Ok(Cast::Converted(collapse_explicit_literal_struct(cast, ty)))
     }
 }
 
@@ -297,31 +260,35 @@ fn infer_untyped_struct_fields(operand: r::Expr, target: &Type, is_safe: bool) -
         .into_iter()
         .zip(wanted.iter())
         .map(|(field, want)| {
-            if is_untyped_null(&field) {
-                r::Expr::typed_literal(r::Value::Null, want.ty.clone())
-            } else if is_untyped_empty_array(&field) && matches!(want.ty, Type::Array(_)) {
-                r::Expr::typed_literal(r::Value::Array(Vec::new()), want.ty.clone())
-            } else if is_error_call(&field) {
-                retype_error_call(field, &want.ty, is_safe)
-            } else {
-                infer_untyped_struct_fields(field, &want.ty, is_safe)
-            }
+            cast_untyped(field, &want.ty, is_safe)
+                .unwrap_or_else(|field| infer_untyped_struct_fields(field, &want.ty, is_safe))
         })
         .collect();
     make_struct_named_like(&named, inferred)
 }
 
+/// An operand without a type of its own in the type `target`, or the operand if it has one.
+fn cast_untyped(
+    operand: r::Expr,
+    target: &Type,
+    is_safe: bool,
+) -> std::result::Result<r::Expr, r::Expr> {
+    let value = match operand {
+        _ if is_untyped_null(&operand) => r::Value::Null,
+        _ if is_untyped_empty_array(&operand) && matches!(target, Type::Array(_)) => {
+            r::Value::Array(Vec::new())
+        }
+        _ if is_error_call(&operand) => return Ok(retype_error_call(operand, target, is_safe)),
+        _ => return Err(operand),
+    };
+    Ok(r::Expr::typed_literal(value, target.clone()))
+}
+
 fn make_struct_named_like(named: &[StructField], fields: Vec<r::Expr>) -> r::Expr {
-    let ty = Type::Struct(
-        named
-            .iter()
-            .zip(fields.iter())
-            .map(|(field, e)| StructField {
-                name: field.name.clone(),
-                ty: e.ty().clone(),
-            })
-            .collect::<Vec<_>>()
-            .into(),
-    );
+    let typed = named.iter().zip(&fields).map(|(field, e)| StructField {
+        name: field.name.clone(),
+        ty: e.ty().clone(),
+    });
+    let ty = Type::Struct(Vec::from_iter(typed).into());
     r::Expr::MakeStruct { fields, ty }
 }

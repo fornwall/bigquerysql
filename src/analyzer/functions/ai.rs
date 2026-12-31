@@ -156,8 +156,7 @@ fn struct_is_object_ref(call: &Arguments<'_>, ty: &Type, name: &str) -> Result<(
     if matches!(ty, Type::Struct(_)) && !is_object_ref(ty) {
         reject!(
             call.span,
-            "Unsupported type {} for field `{name}`. Supported types are STRING or ObjectRef.",
-            ty.short_type_name()
+            "Unsupported type {ty:#} for field `{name}`. Supported types are STRING or ObjectRef."
         );
     }
     Ok(())
@@ -269,9 +268,8 @@ pub(crate) fn unsupported_prompt_field(ty: &Type) -> Option<String> {
             return None;
         }
         Some(format!(
-            "Unsupported type {} for field `{}`. Supported types are STRING or ObjectRef.; An \
+            "Unsupported type {part:#} for field `{}`. Supported types are STRING or ObjectRef.; An \
              ARRAY of these types is also supported.",
-            part.short_type_name(),
             field.name.as_deref().unwrap_or("")
         ))
     })

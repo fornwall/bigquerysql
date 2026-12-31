@@ -331,9 +331,7 @@ fn id_columns(call: Call<'_>, names: &[&str]) -> Result<Vec<Column>> {
             match found {
                 Some(first) if first != ty => reject!(
                     "The '{name}' column in the two input tables must have the same type, but got \
-                     {} and {}.",
-                    first.short_type_name(),
-                    ty.short_type_name()
+                     {first:#} and {ty:#}."
                 ),
                 _ => found = Some(ty),
             }

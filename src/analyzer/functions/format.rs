@@ -96,9 +96,8 @@ pub(super) fn check(call: &Arguments<'_>) -> Result<()> {
             };
             reject!(
                 span,
-                "Unsupported type for argument {} to FORMAT: {}",
-                index + 2,
-                element.short_type_name()
+                "Unsupported type for argument {} to FORMAT: {element:#}",
+                index + 2
             );
         }
         if let [named, ..] = types
@@ -106,10 +105,8 @@ pub(super) fn check(call: &Arguments<'_>) -> Result<()> {
         {
             return Err(mismatch!(
                 span,
-                "Invalid type for argument {} to FORMAT; Expected {}; Got {}",
-                index + 2,
-                named.short_type_name(),
-                got.short_type_name()
+                "Invalid type for argument {} to FORMAT; Expected {named:#}; Got {got:#}",
+                index + 2
             ));
         }
     }

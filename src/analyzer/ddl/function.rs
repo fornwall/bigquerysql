@@ -743,8 +743,7 @@ impl Analyzer<'_> {
                 return Err(mismatch!(
                     at,
                     "{column_name} for the output table of a CREATE TABLE FUNCTION statement has \
-                     type {}, but the SQL body provides incompatible type {} for {role}",
-                    ty.short_type_name(),
+                     type {ty:#}, but the SQL body provides incompatible type {} for {role}",
                     output.ty.short_type_name()
                 ));
             }

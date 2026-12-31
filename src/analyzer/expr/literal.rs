@@ -1,5 +1,6 @@
 use super::*;
 use crate::analyzer::types::range_element;
+use crate::analyzer::value::CastFailure;
 use crate::encoding::decimal::{self, DecimalKind};
 use crate::encoding::{interval, json, temporal};
 
@@ -64,13 +65,9 @@ impl Analyzer<'_> {
                      for specifying multiple datetime fields."
                 );
             }
-            let date_part = extract::date_part_literal(date_part);
-            return self.resolve_operator(
-                BuiltinFunction::InternalInterval,
-                vec![resolved_value, date_part],
-                ArgumentSpans::UNKNOWN,
-                *span,
-            );
+            let function = BuiltinFunction::InternalInterval;
+            let args = vec![resolved_value, extract::date_part_literal(date_part)];
+            return self.resolve_operator(function, args, ArgumentSpans::UNKNOWN, *span);
         }
 
         let is_string = *resolved_value.ty() == Type::String;
@@ -89,13 +86,11 @@ impl Analyzer<'_> {
             None => interval::parse_from_string(text, date_part),
             Some(to) => interval::parse_range_from_string(text, date_part, to),
         };
-        match parsed {
-            Ok(interval) => Ok(r::Expr::literal(
-                r::Value::Interval(interval),
-                Type::Interval,
-            )),
-            Err(message) => Err(invalid!(*span, "{message}")),
-        }
+        let interval = parsed.map_err(|message| invalid!(*span, "{message}"))?;
+        Ok(r::Expr::literal(
+            r::Value::Interval(interval),
+            Type::Interval,
+        ))
     }
 
     pub(super) fn resolve_range_literal(
@@ -112,13 +107,14 @@ impl Analyzer<'_> {
             .expect("resolving `RANGE<…>` rejects every element type outside the three");
         match value::parse_range(value.string_literal_text(), element, self.fold_env()) {
             Ok(value) => Ok(r::Expr::typed_literal(r::Value::Range(value), resolved_ty)),
-            Err(value::TextFailure::Invalid(message)) => {
-                Err(invalid!(span, "Invalid RANGE literal value: {message}"))
-            }
-            Err(value::TextFailure::NeedsZoneOffsets(zone)) => Err(value::needs_zone_offsets(
+            Err(CastFailure::NeedsZoneOffsets(zone)) => Err(value::needs_zone_offsets(
                 "`RANGE<TIMESTAMP> '…'` with an endpoint",
                 &zone,
             )),
+            Err(CastFailure::InvalidText(message)) => {
+                Err(invalid!(span, "Invalid RANGE literal value: {message}"))
+            }
+            Err(_) => unreachable!("a text fails with a message"),
         }
     }
 
@@ -135,10 +131,10 @@ impl Analyzer<'_> {
             Kind::Timestamp => {
                 let micros = match value::parse_timestamp(text, self.fold_env()) {
                     Ok(micros) => Some(micros),
-                    Err(value::TextFailure::Invalid(_)) => None,
-                    Err(value::TextFailure::NeedsZoneOffsets(zone)) => {
+                    Err(CastFailure::NeedsZoneOffsets(zone)) => {
                         return Err(value::needs_zone_offsets("`TIMESTAMP '…'`", &zone));
                     }
+                    Err(_) => None,
                 };
                 (micros.map(r::Value::Timestamp), Type::Timestamp)
             }
@@ -170,7 +166,7 @@ impl Analyzer<'_> {
         };
         match value {
             Some(value) => Ok(r::Expr::typed_literal(value, ty)),
-            None => Err(invalid!(span, "Invalid {} literal", ty.short_type_name())),
+            None => Err(invalid!(span, "Invalid {ty:#} literal")),
         }
     }
 
@@ -207,21 +203,16 @@ impl Analyzer<'_> {
         if let Some(number) = self.resolve_number_literal(expr, false, expr.span())? {
             return Ok(number);
         }
-        match expr {
-            ast::Expr::StringLiteral { value, .. } => Ok(r::Expr::literal(
-                r::Value::String(value.clone()),
-                Type::String,
-            )),
-            ast::Expr::BytesLiteral { value, .. } => Ok(r::Expr::literal(
-                r::Value::Bytes(value.clone()),
-                Type::Bytes,
-            )),
-            ast::Expr::BoolLiteral { value, .. } => {
-                Ok(r::Expr::literal(r::Value::Bool(*value), Type::Bool))
+        let (value, ty) = match expr {
+            ast::Expr::StringLiteral { value, .. } => {
+                (r::Value::String(value.clone()), Type::String)
             }
-            ast::Expr::NullLiteral { .. } => Ok(r::Expr::literal(r::Value::Null, Type::Int64)),
+            ast::Expr::BytesLiteral { value, .. } => (r::Value::Bytes(value.clone()), Type::Bytes),
+            ast::Expr::BoolLiteral { value, .. } => (r::Value::Bool(*value), Type::Bool),
+            ast::Expr::NullLiteral { .. } => (r::Value::Null, Type::Int64),
             _ => unreachable!("only primitive literals reach this resolver"),
-        }
+        };
+        Ok(r::Expr::literal(value, ty))
     }
 
     pub(super) fn resolve_system_variable(
@@ -231,11 +222,8 @@ impl Analyzer<'_> {
     ) -> Result<r::Expr> {
         let names = path.name_strs();
         if self.enclosing.evaluated_before_analysis {
-            return Err(not_found!(
-                span,
-                "Unrecognized name: @@{}",
-                to_identifier_literal(names[0])
-            ));
+            let name = to_identifier_literal(names[0]);
+            return Err(not_found!(span, "Unrecognized name: @@{name}"));
         }
         let variable = crate::system_variable::resolve(&names, span)?;
         Ok(r::Expr::SystemVariable {

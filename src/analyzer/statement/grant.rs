@@ -35,42 +35,38 @@ impl Analyzer<'_> {
     }
 
     pub(crate) fn resolve_grantees(&mut self, list: &ast::GranteeList) -> Result<Vec<r::Expr>> {
-        list.iter()
-            .map(|grantee| {
-                let resolved = self.resolve_expr_in("GRANTEE LIST", grantee, &Scope::default())?;
-                if *resolved.ty() != Type::String
-                    && !self.analyze_options.query_parameters.are_undeclared
-                {
-                    return Err(mismatch!(
-                        grantee.span(),
-                        "Query parameters in the GRANTEE list must be STRING type"
-                    ));
-                }
-                Ok(resolved)
-            })
-            .collect()
+        let mut resolved = Vec::with_capacity(list.len());
+        for grantee in list {
+            let expr = self.resolve_expr_in("GRANTEE LIST", grantee, &Scope::default())?;
+            if *expr.ty() != Type::String && !self.analyze_options.query_parameters.are_undeclared {
+                return Err(mismatch!(
+                    grantee.span(),
+                    "Query parameters in the GRANTEE list must be STRING type"
+                ));
+            }
+            resolved.push(expr);
+        }
+        Ok(resolved)
     }
 }
 
 fn resolve_privileges(privileges: &ast::Privileges, verb: &str) -> Result<Vec<r::Privilege>> {
-    privileges
-        .privileges
-        .iter()
-        .map(|privilege| {
-            let mut column_list = Vec::new();
-            for path in privilege.paths.iter().flatten() {
-                let [column] = &path.names[..] else {
-                    reject!(
-                        path.span,
-                        "Privileges on nested fields are not supported in {verb}"
-                    );
-                };
-                column_list.push(column.name.to_string());
-            }
-            Ok(r::Privilege {
-                action_type: privilege.action.name.to_string(),
-                column_list,
-            })
-        })
-        .collect()
+    let mut resolved = Vec::with_capacity(privileges.privileges.len());
+    for privilege in &privileges.privileges {
+        let mut column_list = Vec::new();
+        for path in privilege.paths.iter().flatten() {
+            let [column] = &path.names[..] else {
+                reject!(
+                    path.span,
+                    "Privileges on nested fields are not supported in {verb}"
+                );
+            };
+            column_list.push(column.name.to_string());
+        }
+        resolved.push(r::Privilege {
+            action_type: privilege.action.name.to_string(),
+            column_list,
+        });
+    }
+    Ok(resolved)
 }

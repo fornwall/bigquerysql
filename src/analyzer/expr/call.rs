@@ -12,7 +12,7 @@ use crate::lexer::keyword::to_path_literal;
 /// The arguments of a call, or the operands of an operator; the input of a chained call is first.
 #[derive(Clone, Copy, Default)]
 pub(crate) struct CallArguments<'a> {
-    chained_base: Option<&'a ast::Expr>,
+    pub(crate) chained_base: Option<&'a ast::Expr>,
     in_parentheses: &'a [ast::Expr],
 }
 
@@ -43,10 +43,6 @@ impl<'a> CallArguments<'a> {
         }
     }
 
-    pub(crate) fn chained_base(self) -> Option<&'a ast::Expr> {
-        self.chained_base
-    }
-
     pub(crate) fn iter(self) -> impl Iterator<Item = &'a ast::Expr> + Clone {
         self.chained_base.into_iter().chain(self.in_parentheses)
     }
@@ -68,14 +64,14 @@ impl<'a> CallArguments<'a> {
             ast::Expr::ExpressionWithAlias { alias, .. } => Some(alias),
             _ => None,
         });
-        match alias {
-            Some(alias) => Err(invalid!(
+        if let Some(alias) = alias {
+            let name = name.to_sql();
+            reject!(
                 alias.span,
-                "Unexpected function call argument alias found at {}",
-                name.to_sql()
-            )),
-            None => Ok(()),
+                "Unexpected function call argument alias found at {name}"
+            );
         }
+        Ok(())
     }
 
     pub(crate) fn starts_with_star(self) -> bool {
@@ -98,32 +94,6 @@ pub(crate) fn call_error_span(call: &ast::FunctionCall, whole: Span) -> Span {
     } else {
         whole
     }
-}
-
-fn reject_unchainable_modifiers(modifiers: Option<&ast::CallModifiers>, span: Span) -> Result<()> {
-    let Some(modifiers) = modifiers else {
-        return Ok(());
-    };
-    let rejected = match modifiers {
-        _ if modifiers.group_by.is_some() => "multi-level aggregation",
-        _ if modifiers.clamped_between.is_some() => "CLAMPED BETWEEN",
-        _ => return Ok(()),
-    };
-    reject!(span, "Chained function call cannot use {rejected}")
-}
-
-/// The error for a repeated name, or for an argument by position after a named one.
-fn misplaced_user_defined_argument(
-    function: &dyn UserDefinedFunction,
-    name: &str,
-    misplaced: &functions::Misplaced<'_>,
-) -> Error {
-    let group = match function.group {
-        Some(group) => group,
-        None if function.templated_body().is_some() => "Templated_SQL_Function",
-        None => "Lazy_resolution_function",
-    };
-    misplaced.error(&format!("{group}:{name}"))
 }
 
 fn reject_scalar_call_modifiers(function: &Function, call: &UnresolvedCall<'_>) -> Result<()> {
@@ -273,8 +243,16 @@ impl Analyzer<'_> {
         hint_list: Vec<r::ResolvedOption>,
     ) -> Result<(Function, UnresolvedCall<'a>)> {
         let span = call_error_span(call, call.span);
-        if call.chained_base.is_some() {
-            reject_unchainable_modifiers(call.modifiers.as_deref(), span)?;
+        if let (Some(_), Some(modifiers)) = (&call.chained_base, &call.modifiers) {
+            if modifiers.group_by.is_some() {
+                reject!(
+                    span,
+                    "Chained function call cannot use multi-level aggregation"
+                );
+            }
+            if modifiers.clamped_between.is_some() {
+                reject!(span, "Chained function call cannot use CLAMPED BETWEEN");
+            }
         }
         if let [name] = &call.name.names[..]
             && let Some(error) = element_wrapper_error(&name.name, span)
@@ -407,18 +385,14 @@ impl Analyzer<'_> {
         if let Some(error) = crate::bigquery::unimplemented_function(*function) {
             self.function_name_errors.report(error)?;
         }
-        if *function == BuiltinFunction::Grouping && call.args.chained_base().is_some() {
+        let base = call.args.chained_base;
+        if *function == BuiltinFunction::Grouping && base.is_some() {
+            let name = to_identifier_literal(&call.name);
             let error = invalid!(
                 call.span,
-                "Function {} does not support chained function calls",
-                to_identifier_literal(&call.name)
+                "Function {name} does not support chained function calls"
             );
-            return Err(self.chained_name_error(
-                call.args.chained_base(),
-                &call.name,
-                scope,
-                error,
-            ));
+            return Err(self.chained_name_error(base, &call.name, scope, error));
         }
         Ok(())
     }
@@ -430,13 +404,10 @@ impl Analyzer<'_> {
         call: &UnresolvedCall<'_>,
         scope: &Scope,
     ) -> Error {
-        let not_found = not_found!(
-            call.span,
-            "Function not found: {}",
-            function.name().to_upper()
-        );
+        let name = function.name().to_upper();
+        let not_found = not_found!(call.span, "Function not found: {name}");
         let last = &call.path.names[call.path.names.len() - 1].name;
-        self.chained_name_error(call.args.chained_base(), last, scope, not_found)
+        self.chained_name_error(call.args.chained_base, last, scope, not_found)
     }
 
     pub(crate) fn function_not_found(
@@ -504,7 +475,7 @@ impl Analyzer<'_> {
         };
         call.args.reject_alias(call.path)?;
         if function.kind() == FunctionKind::Analytic {
-            let base = call.args.chained_base();
+            let base = call.args.chained_base;
             reject!(
                 base.map_or(call.span, ast::Expr::span_with_parentheses),
                 "Analytic function {} cannot be called without an OVER clause",
@@ -586,9 +557,12 @@ impl Analyzer<'_> {
             return Err(no_match(args, &reason));
         }
         if let Some(misplaced) = functions::misplaced_argument(&input.names) {
-            return Err(misplaced_user_defined_argument(
-                function, &call.name, &misplaced,
-            ));
+            let group = match function.group {
+                Some(group) => group,
+                None if function.templated_body().is_some() => "Templated_SQL_Function",
+                None => "Lazy_resolution_function",
+            };
+            return Err(misplaced.error(&format!("{group}:{}", call.name)));
         }
         let mut positions = vec![None; declared];
         for position in 0..given {
@@ -718,14 +692,7 @@ impl Analyzer<'_> {
         if !exists {
             return None;
         }
-        let joined = |names: &[&str]| {
-            let names: Vec<_> = names
-                .iter()
-                .map(|name| to_identifier_literal(name))
-                .collect();
-            names.join(".")
-        };
-        let (input_path, function_path) = (joined(input), joined(function));
+        let (input_path, function_path) = (to_path_literal(input), to_path_literal(function));
         Some(if function.len() == 1 {
             format!(
                 "Chained function calls require parentheses on input paths; Did you mean \
@@ -810,14 +777,11 @@ pub(crate) fn user_defined_call(
              templated_body",
         ));
     };
-    let arguments = signature
-        .arguments
-        .iter()
-        .zip(&args)
-        .map(|(parameter, arg)| {
-            let name = Some(&*parameter.name).filter(|name| !name.is_empty());
-            r::SignatureArgument::required(arg.ty().clone()).named(name)
-        });
+    let arguments = signature.arguments.iter().zip(&args);
+    let arguments = arguments.map(|(parameter, arg)| {
+        let name = Some(&*parameter.name).filter(|name| !name.is_empty());
+        r::SignatureArgument::required(arg.ty().clone()).named(name)
+    });
     Ok(functions::ResolvedCall {
         signature: r::CallSignature::of(arguments.collect(), &args),
         function: Function::UserDefined(function),

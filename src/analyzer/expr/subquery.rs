@@ -225,9 +225,7 @@ impl Analyzer<'_> {
         let Some(target) = target.flatten() else {
             reject!(
                 at,
-                "Cannot execute IN subquery with uncomparable types {} and {}",
-                lhs_ty.short_type_name(),
-                column_ty.short_type_name()
+                "Cannot execute IN subquery with uncomparable types {lhs_ty:#} and {column_ty:#}"
             );
         };
         let lhs = add_cast_or_convert_literal(lhs, &target, self.fold_env(), Some(at))?;
@@ -329,7 +327,6 @@ fn array_element_type(ty: Type, span: Span) -> Result<Type> {
     };
     reject!(
         span,
-        "Cannot use array subquery with column of type {}{why}",
-        ty.short_type_name()
+        "Cannot use array subquery with column of type {ty:#}{why}"
     )
 }

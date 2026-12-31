@@ -7,54 +7,30 @@ const INSERT_PRODUCER: &str = "$insert";
 const INSERT_CAST_PRODUCER: &str = "$insert_cast";
 
 fn is_unwritable_partition_column(column: &Column) -> bool {
+    let named = |name, ty| column.name.eq_ignore_case(name) && column.ty == ty;
     column.is_pseudo
         && !column.is_writable
-        && [
-            ("_PARTITIONDATE", Type::Date),
-            ("_PARTITION_LOAD_TIME", Type::Timestamp),
-        ]
-        .iter()
-        .any(|(name, ty)| column.name.eq_ignore_case(name) && column.ty == *ty)
+        && (named("_PARTITIONDATE", Type::Date) || named("_PARTITION_LOAD_TIME", Type::Timestamp))
 }
 
 fn verify_update_target_is_writable(target: &r::Expr, at: Span) -> Result<()> {
-    match target {
-        r::Expr::ColumnRef { .. } => Ok(()),
-        r::Expr::GetStructField { expr, .. } => verify_update_target_is_writable(expr, at),
-        r::Expr::GetJsonField { .. } => Err(invalid!(
-            at,
-            "UPDATE ... SET does not support modifying a JSON field"
-        )),
-        r::Expr::MakeStruct { .. } => Err(invalid!(
-            at,
-            "UPDATE ... SET does not support updating the entire row"
-        )),
-        r::Expr::Constant { constant, .. } => Err(invalid!(
-            at,
-            "Constant {} cannot be used as a column to update",
-            constant.name
-        )),
-        // GoogleSQL fails an internal check here; no target path is known to do that.
-        _ => Err(Error::unsupported(
-            "`UPDATE ... SET` on a target that is not a column or a field of one",
-        )),
-    }
-}
-
-fn element_update_error(ty: &Type, at: Span) -> Error {
-    match ty {
-        Type::Array(_) => {
-            invalid!(
-                at,
-                "UPDATE ... SET does not support array modification with []"
-            )
+    let refused = match target {
+        r::Expr::ColumnRef { .. } => return Ok(()),
+        r::Expr::GetStructField { expr, .. } => return verify_update_target_is_writable(expr, at),
+        r::Expr::GetJsonField { .. } => "modifying a JSON field",
+        r::Expr::MakeStruct { .. } => "updating the entire row",
+        r::Expr::Constant { constant, .. } => {
+            let name = &constant.name;
+            reject!(at, "Constant {name} cannot be used as a column to update")
         }
-        _ => invalid!(
-            at,
-            "UPDATE ... SET does not support value modification with [] for type {}",
-            ty.short_type_name()
-        ),
-    }
+        // GoogleSQL fails an internal check here; no target path is known to do that.
+        _ => {
+            return Err(Error::unsupported(
+                "`UPDATE ... SET` on a target that is not a column or a field of one",
+            ));
+        }
+    };
+    reject!(at, "UPDATE ... SET does not support {refused}")
 }
 
 impl Analyzer<'_> {
@@ -68,19 +44,15 @@ impl Analyzer<'_> {
         self.defer_inserted_partition_column(&table_scan, &insert_column_list, "statement");
 
         if stmt.insert_mode != ast::InsertMode::Default {
-            self.deferred_errors.defer(
-                Before::Rules,
-                invalid!("Unsupported INSERT statement mode."),
-            );
+            let error = invalid!("Unsupported INSERT statement mode.");
+            self.deferred_errors.defer(Before::Rules, error);
         }
 
         let source = match &stmt.source {
             ast::InsertSource::Values(rows) => {
-                let mut row_list = Vec::with_capacity(rows.len());
+                let (mut row_list, scope) = (Vec::with_capacity(rows.len()), Scope::default());
                 for row in rows {
-                    let row =
-                        self.resolve_insert_row(row, &insert_column_list, &Scope::default())?;
-                    row_list.push(row);
+                    row_list.push(self.resolve_insert_row(row, &insert_column_list, &scope)?);
                 }
                 r::InsertSource::Rows(row_list)
             }
@@ -109,14 +81,8 @@ impl Analyzer<'_> {
         check_column_count(row.span, row.values.len(), insert_columns.len())?;
         let mut value_list = Vec::with_capacity(insert_columns.len());
         for (value, column) in row.values.iter().zip(insert_columns) {
-            let message = cannot_insert_into_column(&column.name);
-            value_list.push(self.resolve_dml_value(
-                value,
-                &column.ty,
-                scope,
-                "INSERT VALUES",
-                &message,
-            )?);
+            let (ty, message) = (&column.ty, cannot_insert_into_column(&column.name));
+            value_list.push(self.resolve_dml_value(value, ty, scope, "INSERT VALUES", &message)?);
         }
         Ok(r::InsertRow { value_list })
     }
@@ -196,13 +162,8 @@ impl Analyzer<'_> {
                 let (scan, mut from_scope) = self.resolve_table_expr(&from.table)?;
                 let columns = from_scope.columns.iter().map(NamedColumn::listed_anew);
                 from_scope.columns = shared_names(columns);
-                let scope = scope_with_target(
-                    from_scope,
-                    "FROM clause",
-                    from.span,
-                    "UPDATE",
-                    &target_scope,
-                )?;
+                let (source, at) = ("FROM clause", from.span);
+                let scope = scope_with_target(from_scope, source, at, "UPDATE", &target_scope)?;
                 (Some(scan), scope)
             }
         };
@@ -211,13 +172,8 @@ impl Analyzer<'_> {
             self.resolve_dml_where("UPDATE", stmt.span, &stmt.where_expr, &update_scope)?;
         self.check_assert_rows_modified("UPDATE", &stmt.assert_rows_modified)?;
         refuse(stmt.returning.as_ref())?;
-        let update_item_list = self.resolve_update_items(
-            &stmt.items,
-            &table_scan,
-            &target_scope,
-            &update_scope,
-            true,
-        )?;
+        let scopes = [&target_scope, &update_scope];
+        let update_item_list = self.resolve_update_items(&stmt.items, &table_scan, scopes, true)?;
 
         Ok(r::Statement::Update(r::UpdateStmt {
             table_scan,
@@ -231,8 +187,7 @@ impl Analyzer<'_> {
         &mut self,
         items: &ast::UpdateItemList,
         table_scan: &r::TableScan,
-        target_scope: &Scope,
-        update_scope: &Scope,
+        [target_scope, update_scope]: [&Scope; 2],
         allows_nested: bool,
     ) -> Result<Vec<r::UpdateItem>> {
         let mut targets = Vec::with_capacity(items.items.len());
@@ -241,8 +196,8 @@ impl Analyzer<'_> {
             let set = match &item.value {
                 ast::UpdateItemValue::SetValue(set) => set,
                 ast::UpdateItemValue::Nested(_) if allows_nested => {
-                    self.deferred_errors
-                        .defer(Before::Rules, invalid!("Nested UPDATE not yet supported."));
+                    let error = invalid!("Nested UPDATE not yet supported.");
+                    self.deferred_errors.defer(Before::Rules, error);
                     continue;
                 }
                 ast::UpdateItemValue::Nested(_) => {
@@ -257,32 +212,23 @@ impl Analyzer<'_> {
             {
                 verify_writable(column, "UPDATE", set.target.span())?;
                 if is_unwritable_partition_column(column) {
-                    self.deferred_errors.defer(
-                        Before::Query,
-                        invalid!("Unsupported column in UPDATE statement."),
-                    );
+                    let error = invalid!("Unsupported column in UPDATE statement.");
+                    self.deferred_errors.defer(Before::Query, error);
                 }
             }
             verify_update_item_overlap(&set.target, &target, &targets, &resolved)?;
-            let set_value = self.resolve_dml_value(
-                &set.value,
-                target.ty(),
-                update_scope,
-                "UPDATE clause",
-                &|target, arg| {
-                    format!(
-                        "Value of type {arg} cannot be assigned to {}, which has type {target}",
-                        generalized_path_string(&set.target),
-                    )
-                },
-            )?;
+            let message = |target: &str, arg: &str| {
+                let path = generalized_path_string(&set.target);
+                format!("Value of type {arg} cannot be assigned to {path}, which has type {target}")
+            };
+            let (ty, clause) = (target.ty(), "UPDATE clause");
+            let set_value =
+                self.resolve_dml_value(&set.value, ty, update_scope, clause, &message)?;
             if matches!(set_value, r::DmlValue::Default(_))
                 && !matches!(target, r::Expr::ColumnRef { .. })
             {
-                self.deferred_errors.defer(
-                    Before::Rules,
-                    invalid!("SET a struct field to DEFAULT is not supported in UPDATE."),
-                );
+                let error = invalid!("SET a struct field to DEFAULT is not supported in UPDATE.");
+                self.deferred_errors.defer(Before::Rules, error);
             }
             targets.push(&set.target);
             resolved.push(r::UpdateItem { target, set_value });
@@ -309,7 +255,14 @@ impl Analyzer<'_> {
                 array, position, ..
             } => {
                 let base = analyzer.resolve_update_target(array, scope)?;
-                Err(element_update_error(base.ty(), position.span()))
+                let modified = match base.ty() {
+                    Type::Array(_) => "array modification with []".to_owned(),
+                    ty => format!("value modification with [] for type {ty:#}"),
+                };
+                reject!(
+                    position.span(),
+                    "UPDATE ... SET does not support {modified}"
+                )
             }
             other => unreachable!(
                 "an UPDATE target is one of the path variants above: {:?}",
@@ -328,25 +281,15 @@ impl Analyzer<'_> {
         let (from_scan, source_scope) = self.resolve_table_expr(&stmt.source)?;
         self.dropped_an_alias = true;
 
-        let all_scope = scope_with_target(
-            source_scope.clone(),
-            "source",
-            stmt.source.span(),
-            "MERGE",
-            &target_scope,
-        )?;
+        let (scope, at) = (source_scope.clone(), stmt.source.span());
+        let all_scope = scope_with_target(scope, "source", at, "MERGE", &target_scope)?;
         let merge_expr = self.resolve_expr_in("merge condition", &stmt.on, &all_scope)?;
         let merge_expr = self.coerce_to_bool(merge_expr, "merge condition", stmt.on.span())?;
 
         let mut when_clause_list = Vec::with_capacity(stmt.when_clauses.len());
+        let scopes = [&all_scope, &target_scope, &source_scope];
         for clause in &stmt.when_clauses {
-            when_clause_list.push(self.resolve_merge_when(
-                clause,
-                &table_scan,
-                &all_scope,
-                &target_scope,
-                &source_scope,
-            )?);
+            when_clause_list.push(self.resolve_merge_when(clause, &table_scan, scopes)?);
         }
         // BigQuery reads the columns that the clauses update before those that they insert.
         for clause in &when_clause_list {
@@ -366,9 +309,7 @@ impl Analyzer<'_> {
         &mut self,
         clause: &ast::MergeWhenClause,
         table_scan: &r::TableScan,
-        all_scope: &Scope,
-        target_scope: &Scope,
-        source_scope: &Scope,
+        [all_scope, target_scope, source_scope]: [&Scope; 3],
     ) -> Result<r::MergeWhen> {
         let match_type = clause.match_type;
         let visible_scope = match match_type {
@@ -401,13 +342,8 @@ impl Analyzer<'_> {
 
         let action = match &clause.action.kind {
             ast::MergeActionKind::Update(items) => {
-                let items = self.resolve_update_items(
-                    items,
-                    table_scan,
-                    target_scope,
-                    visible_scope,
-                    false,
-                )?;
+                let scopes = [target_scope, visible_scope];
+                let items = self.resolve_update_items(items, table_scan, scopes, false)?;
                 for item in &items {
                     self.defer_correlated_subquery(Node::DmlValue(&item.set_value), "UPDATE");
                 }
@@ -438,11 +374,9 @@ impl Analyzer<'_> {
         clause: &str,
     ) {
         let mut columns = columns.iter().map(|column| insert_column(scan, column));
-        if let Some(column) = columns.find(|column| is_unwritable_partition_column(column)) {
-            self.deferred_errors.defer(
-                Before::Query,
-                invalid!("Unsupported column '{}' in INSERT {clause}.", column.name),
-            );
+        if let Some(Column { name, .. }) = columns.find(|it| is_unwritable_partition_column(it)) {
+            let error = invalid!("Unsupported column '{name}' in INSERT {clause}.");
+            self.deferred_errors.defer(Before::Query, error);
         }
     }
 
@@ -452,10 +386,8 @@ impl Analyzer<'_> {
                 if !subquery.parameter_list.is_empty())
         };
         if root.descendants().any(is_correlated) {
-            self.deferred_errors.defer(
-                Before::Declaration,
-                invalid!("Correlated Subquery is unsupported in {clause} clause."),
-            );
+            let error = invalid!("Correlated Subquery is unsupported in {clause} clause.");
+            self.deferred_errors.defer(Before::Declaration, error);
         }
     }
 
@@ -547,10 +479,8 @@ impl Analyzer<'_> {
         assert: &Option<ast::ExprClause>,
     ) -> Result<()> {
         if let Some(clause) = assert {
-            self.deferred_errors.defer(
-                Before::Rules,
-                invalid!("Unsupported {statement} statement."),
-            );
+            let error = invalid!("Unsupported {statement} statement.");
+            self.deferred_errors.defer(Before::Rules, error);
             self.resolve_limit_operand(&clause.expr, &Scope::default(), "ASSERT_ROWS_MODIFIED")?;
         }
         Ok(())
@@ -564,11 +494,9 @@ fn insert_columns(
     scope: &Scope,
 ) -> Result<Vec<r::ResolvedColumn>> {
     let Some(list) = &stmt.columns else {
-        let mut columns = scope.columns.iter();
-        if let Some(column) =
-            columns.find(|column| columns_named(scope, &column.name).nth(1).is_some())
-        {
-            return Err(ambiguous_column(&column.name, stmt.span));
+        let mut names = scope.columns.iter().map(|column| &column.name);
+        if let Some(name) = names.find(|name| columns_named(scope, name).nth(1).is_some()) {
+            return Err(ambiguous_column(name, stmt.span));
         }
         return writable_columns(table_scan, scope, stmt.span);
     };
@@ -592,33 +520,26 @@ fn listed_columns<'a>(
 ) -> Result<Vec<r::ResolvedColumn>> {
     let mut listed = Vec::with_capacity(names.size_hint().0);
     let mut seen = NameSet::default();
-    for name in names {
-        if !seen.insert(&name.name) {
+    for ast::Identifier { name, span: at } in names {
+        if !seen.insert(name) {
             let duplicate = match path {
                 Some(_) => "INSERT has columns with duplicate name",
                 None => "MERGE has INSERT operation with duplicated column names",
             };
-            reject!(name.span, "{duplicate}: {name}");
+            reject!(*at, "{duplicate}: {name}");
         }
-        let mut matches = columns_named(scope, &name.name);
+        let mut matches = columns_named(scope, name);
         let Some(named) = matches.next() else {
-            let table = match path {
-                Some(path) => format!("table {path}"),
-                None => "target table ".to_string(),
-            };
-            return Err(not_found!(
-                name.span,
-                "Column {name} is not present in {table}"
-            ));
+            let table = path.map_or_else(
+                || "target table ".to_owned(),
+                |path| format!("table {path}"),
+            );
+            return Err(not_found!(*at, "Column {name} is not present in {table}"));
         };
         if path.is_some() && matches.next().is_some() {
-            return Err(ambiguous_column(&name.name, name.span));
+            return Err(ambiguous_column(name, *at));
         }
-        verify_writable(
-            insert_column(table_scan, &named.column),
-            "INSERT",
-            name.span,
-        )?;
+        verify_writable(insert_column(table_scan, &named.column), "INSERT", *at)?;
         listed.push(named.column.clone());
     }
     Ok(listed)
@@ -658,21 +579,18 @@ fn verify_update_item_overlap(
     earlier_targets: &[&ast::Expr],
     earlier: &[r::UpdateItem],
 ) -> Result<()> {
-    for (prior_ast, prior) in earlier_targets.iter().zip(earlier) {
-        let conflict = if same_field_path(target, &prior.target) {
+    for (prior_ast, r::UpdateItem { target: prior, .. }) in earlier_targets.iter().zip(earlier) {
+        let conflict = if same_field_path(target, prior) {
             "assigned more than once".to_string()
-        } else if field_prefixes(target).any(|prefix| same_field_path(prefix, &prior.target))
-            || field_prefixes(&prior.target).any(|prefix| same_field_path(prefix, target))
+        } else if field_prefixes(target).any(|prefix| same_field_path(prefix, prior))
+            || field_prefixes(prior).any(|prefix| same_field_path(prefix, target))
         {
             format!("overlaps with {}", generalized_path_string(prior_ast))
         } else {
             continue;
         };
-        reject!(
-            target_ast.span(),
-            "Update item {} {conflict}",
-            generalized_path_string(target_ast)
-        );
+        let item = generalized_path_string(target_ast);
+        reject!(target_ast.span(), "Update item {item} {conflict}");
     }
     Ok(())
 }
@@ -688,11 +606,10 @@ fn field_prefixes(path: &r::Expr) -> impl Iterator<Item = &r::Expr> {
 fn generalized_path_string(path: &ast::Expr) -> String {
     match path {
         ast::Expr::Path(path) => path.to_sql(),
-        ast::Expr::DotIdentifier { expr, name, .. } => format!(
-            "{}.{}",
-            generalized_path_string(expr),
-            to_identifier_literal(&name.name)
-        ),
+        ast::Expr::DotIdentifier { expr, name, .. } => {
+            let field = to_identifier_literal(&name.name);
+            format!("{}.{field}", generalized_path_string(expr))
+        }
         other => unreachable!(
             "`resolve_update_target` rejects a target other than a path: {:?}",
             other.span()
@@ -704,11 +621,11 @@ fn verify_writable(column: &Column, statement: &str, at: Span) -> Result<()> {
     if column.is_writable || is_unwritable_partition_column(column) {
         return Ok(());
     }
-    Err(invalid!(
+    let name = &column.name;
+    reject!(
         at,
-        "Cannot {statement} value on non-writable column: {}",
-        column.name
-    ))
+        "Cannot {statement} value on non-writable column: {name}"
+    )
 }
 
 fn writable_columns(
@@ -716,12 +633,9 @@ fn writable_columns(
     scope: &Scope,
     at: Span,
 ) -> Result<Vec<r::ResolvedColumn>> {
-    let columns: Vec<_> = scope
-        .columns
-        .iter()
-        .filter(|named| insert_column(table_scan, &named.column).is_writable)
-        .map(|named| named.column.clone())
-        .collect();
+    let columns = scope.columns.iter().map(|named| &named.column);
+    let columns = columns.filter(|column| insert_column(table_scan, column).is_writable);
+    let columns = Vec::from_iter(columns.cloned());
     if columns.is_empty() {
         reject!(at, "No writable column in target table");
     }
@@ -737,10 +651,8 @@ fn catalog_column<'a>(
     table_scan: &'a r::TableScan,
     column: &r::ResolvedColumn,
 ) -> Option<&'a Column> {
-    let position = table_scan
-        .column_list
-        .iter()
-        .position(|scanned| scanned.id == column.id)?;
+    let mut scanned = table_scan.column_list.iter();
+    let position = scanned.position(|scanned| scanned.id == column.id)?;
     Some(&table_scan.table.columns[table_scan.column_index_list[position]])
 }
 
@@ -776,10 +688,10 @@ fn scope_with_target(
     target: &Scope,
 ) -> Result<Scope> {
     scope.append(target, |alias| {
+        let alias = to_identifier_literal(alias);
         invalid!(
             at,
-            "Alias {} in the {source} was already defined as the {statement} target",
-            to_identifier_literal(alias)
+            "Alias {alias} in the {source} was already defined as the {statement} target"
         )
     })
 }

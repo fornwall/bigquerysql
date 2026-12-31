@@ -408,17 +408,14 @@ impl Analyzer<'_> {
             Err(error) if error.is_unsupported() => Err(error),
             Err(_) if lhs_ty.equivalent(&rhs_ty) => Err(mismatch!(
                 name.span,
-                "Column '{}' in USING has types that do not support equality comparison: {}",
-                to_identifier_literal(&name.name),
-                lhs_ty.short_type_name()
+                "Column '{}' in USING has types that do not support equality comparison: {lhs_ty:#}",
+                to_identifier_literal(&name.name)
             )),
             Err(_) => Err(mismatch!(
                 name.span,
                 "Column '{}' in USING has incompatible types that cannot be directly compared \
-                     using equality on either side of the join: {} and {}",
-                to_identifier_literal(&name.name),
-                lhs_ty.short_type_name(),
-                rhs_ty.short_type_name()
+                     using equality on either side of the join: {lhs_ty:#} and {rhs_ty:#}",
+                to_identifier_literal(&name.name)
             )),
         }
     }

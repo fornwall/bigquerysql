@@ -133,10 +133,9 @@ fn check_arguments(call: Call<'_>, model: &Model, ty: &str) -> Result<()> {
         ("ML.ROC_CURVE", _) => match call.expr(2).map(r::Expr::ty) {
             None | Some(Type::Struct(_)) => Ok(()),
             Some(Type::Array(element)) if **element == Type::Float64 => Ok(()),
-            Some(Type::Array(element)) => reject!(
-                "Threshold Array expected to contain Doubles but had {}.",
-                element.short_type_name()
-            ),
+            Some(Type::Array(element)) => {
+                reject!("Threshold Array expected to contain Doubles but had {element:#}.")
+            }
             Some(_) => reject!(
                 "The third input of {name} is invalid. Supported types are array and struct."
             ),
@@ -309,9 +308,7 @@ fn check_input(call: Call<'_>, model: &Model, ty: &str, input: &[Column]) -> Res
                     || found.is_numeric() && expected.is_numeric();
                 if !is_comparable {
                     reject!(
-                        "{function} expects that column '{name}' is a {}, but type was {}.",
-                        expected.short_type_name(),
-                        found.short_type_name()
+                        "{function} expects that column '{name}' is a {expected:#}, but type was {found:#}."
                     );
                 }
             }
@@ -347,10 +344,7 @@ fn check_series(call: Call<'_>, model: &Model, input: &[Column]) -> Result<()> {
     let data = &model.time_series_data_column;
     let ty = &required_column(function, input, data)?.ty;
     if !ty.is_numeric() {
-        reject!(
-            "Column {data} can only be numerical type but found {}.",
-            ty.short_type_name()
-        );
+        reject!("Column {data} can only be numerical type but found {ty:#}.");
     }
     let mut missing = Vec::new();
     for id in &model.time_series_id_columns {
@@ -378,8 +372,7 @@ fn check_time(name: &str, ty: &Type) -> Result<()> {
         return Ok(());
     }
     Err(invalid!(
-        "Column {name} can only be Timestamp, Date or DateTime type but found {}.",
-        ty.short_type_name()
+        "Column {name} can only be Timestamp, Date or DateTime type but found {ty:#}."
     ))
 }
 
@@ -451,10 +444,9 @@ fn check_features(call: Call<'_>, model: &Model, input: &[Column]) -> Result<()>
         };
         reject!(
             "Model {} cannot accept column {} due to type mismatch. Data type {found} does not \
-             match what model expects: {}.",
+             match what model expects: {expected:#}.",
             model.full_name,
-            column.name,
-            expected.short_type_name()
+            column.name
         );
     }
     Ok(())

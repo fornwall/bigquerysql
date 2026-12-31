@@ -16,11 +16,8 @@ impl Analyzer<'_> {
             if is_empty_path(&ast.name) {
                 reject!(ast.name.span, "routine name cannot be empty");
             }
-            return Err(not_found!(
-                ast.name.span,
-                "Procedure is not found: {}",
-                ast.name.to_sql()
-            ));
+            let name = ast.name.to_sql();
+            return Err(not_found!(ast.name.span, "Procedure is not found: {name}"));
         };
         let expected = parameter_list.len();
         if ast.args.len() != expected {
@@ -93,13 +90,12 @@ impl Analyzer<'_> {
             }
             _ => resolved.map_err(in_step)?,
         };
+        let expr = match parameter.mode {
+            ProcedureParameterMode::Out => Ok(resolved),
+            _ => self.assign_written_expression(resolved, expr, target),
+        };
         Ok(r::CallArgument {
-            expr: match parameter.mode {
-                ProcedureParameterMode::Out => resolved,
-                _ => self
-                    .assign_written_expression(resolved, expr, target)
-                    .map_err(in_step)?,
-            },
+            expr: expr.map_err(in_step)?,
             mode: parameter.mode,
             variable: variable.map(str::to_owned),
         })
@@ -121,10 +117,9 @@ fn output_variable(
     if !type_is_assignable(target, variable.ty()) {
         reject!(
             span,
-            "Variable {name} cannot be passed as output argument {}, for argument type {} cannot \
+            "Variable {name} cannot be passed as output argument {}, for argument type {target:#} cannot \
              be coerced to variable type {} when procedure exits",
             parameter.name,
-            target.short_type_name(),
             variable.ty().short_type_name()
         );
     }
@@ -132,10 +127,7 @@ fn output_variable(
 }
 
 fn is_output(parameter: &r::ProcedureSignatureArgument) -> bool {
-    matches!(
-        parameter.mode,
-        ProcedureParameterMode::Out | ProcedureParameterMode::InOut
-    )
+    parameter.mode == ProcedureParameterMode::Out || parameter.mode == ProcedureParameterMode::InOut
 }
 
 fn variable_name(argument: &ast::Expr) -> Option<&str> {

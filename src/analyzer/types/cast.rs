@@ -46,10 +46,5 @@ pub(crate) fn cast_resolution_error(span: Span, from: &Type, to: &Type) -> Error
     } else {
         ""
     };
-    invalid!(
-        span,
-        "{prefix}Invalid cast from {} to {}",
-        from.short_type_name(),
-        to.short_type_name()
-    )
+    invalid!(span, "{prefix}Invalid cast from {from:#} to {to:#}")
 }

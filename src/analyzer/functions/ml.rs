@@ -44,10 +44,8 @@ pub(super) fn exact_input(call: &Arguments<'_>) -> Result<()> {
     }
     Err(invalid!(
         call.span,
-        "The 1st argument of {} should be {}, but is {}",
-        name(call),
-        expected.short_type_name(),
-        given.short_type_name()
+        "The 1st argument of {} should be {expected:#}, but is {given:#}",
+        name(call)
     ))
 }
 
@@ -159,8 +157,7 @@ pub(super) fn normalized(call: &Arguments<'_>) -> Result<Type> {
         None => reject!(
             call.span,
             "Argument 1 to ML.NORMALIZER should be of type ARRAY<numerical>, ARRAY<STRUCT<INT64, \
-             numerical>> or ARRAY<STRUCT<STRING, numerical>>, but is {}.",
-            vector.short_type_name()
+             numerical>> or ARRAY<STRUCT<STRING, numerical>>, but is {vector:#}."
         ),
     };
     Ok(ty.concrete().clone())

@@ -7,6 +7,7 @@ use crate::ast::visit::Node;
 use crate::bigquery::clauses::{clause_error, connection_found_before_analysis};
 use crate::bigquery::object_name::target_error;
 use crate::bigquery::post_resolver::{self, AnalysisRoot};
+use crate::bigquery::with_recursive::check_placement;
 use std::mem::ManuallyDrop;
 
 mod grant;
@@ -41,16 +42,12 @@ pub(super) fn finish_analysis(
     root: AnalysisRoot,
     request_catalog: Option<&dyn Catalog>,
 ) -> Result<Analysis> {
-    let contents = prune(
-        &mut resolved,
-        std::mem::take(&mut analyzer.recorded_column_access),
-    );
-    let analyze_options = analyzer.analyze_options;
-    let undeclared_parameters = std::mem::take(&mut analyzer.undeclared)
-        .finish()
-        .map_err(|e| e.with_source(src))?;
+    let recorded = std::mem::take(&mut analyzer.recorded_column_access);
+    let contents = prune(&mut resolved, recorded);
+    let undeclared = std::mem::take(&mut analyzer.undeclared).finish();
+    let undeclared_parameters = undeclared.map_err(|e| e.with_source(src))?;
     let context = post_resolver::Context {
-        options: analyze_options,
+        options: analyzer.analyze_options,
         catalog: analyzer.catalog,
         request_catalog,
         root,
@@ -79,9 +76,7 @@ pub(super) fn resolve(analyzer: &mut Analyzer, stmt: &ast::Statement) -> Result<
 
     clause_error(stmt).map_or(Ok(()), Err)?;
     let in_script_or_session = analyzer.analyze_options.in_script_or_session;
-    let recursion_error =
-        crate::bigquery::with_recursive::check_placement(stmt, analyzer.src, in_script_or_session)
-            .err();
+    let recursion_error = check_placement(stmt, analyzer.src, in_script_or_session).err();
     // A missing table's error precedes the misplaced recursion's.
     let recursion_error = match recursion_error {
         Some(error) if all_named_tables_found(analyzer, stmt) => return Err(error),
@@ -174,11 +169,8 @@ pub(super) fn resolve(analyzer: &mut Analyzer, stmt: &ast::Statement) -> Result<
         S::NotSupported(statement) => Err(not_supported(statement.name, statement.span)),
     }
     .map(Box::new)?;
-    if let Some(error) =
-        target_error(stmt, analyzer.analyze_options.in_script_or_session).or(recursion_error)
-    {
-        return Err(error);
-    }
+    let error = target_error(stmt, in_script_or_session).or(recursion_error);
+    error.map_or(Ok(()), Err)?;
     output::reject_unreturnable_types(&resolved, stmt.span)?;
     Ok(resolved)
 }
@@ -203,14 +195,13 @@ impl Analyzer<'_> {
 }
 
 fn all_named_tables_found(analyzer: &Analyzer, stmt: &ast::Statement) -> bool {
+    let root = Node::Statement(stmt);
     let probe = Analyzer::new(
         analyzer.catalog,
         analyzer.src,
-        Node::Statement(stmt),
+        root,
         analyzer.analyze_options,
     );
-    Node::Statement(stmt)
-        .catalog_table_paths()
-        .iter()
-        .all(|table| probe.find_table(table.path).is_ok())
+    let mut tables = root.catalog_table_paths().into_iter();
+    tables.all(|table| probe.find_table(table.path).is_ok())
 }

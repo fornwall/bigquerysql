@@ -44,8 +44,7 @@ pub(crate) fn reject_unorderable_order_by(ty: &Type, at: Span) -> Result<()> {
     }
     Err(mismatch!(
         at,
-        "ORDER BY does not support expressions of type {}",
-        ty.short_type_name()
+        "ORDER BY does not support expressions of type {ty:#}"
     ))
 }
 
@@ -106,11 +105,7 @@ pub(crate) fn range_of(element: Type, at: Span) -> Result<Type> {
     let supported = range_element(&element).is_some();
     let range = Type::Range(Arc::new(element));
     if !supported {
-        reject!(
-            at,
-            "Unsupported type: {} is not supported",
-            range.short_type_name()
-        );
+        reject!(at, "Unsupported type: {range:#} is not supported");
     }
     Ok(range)
 }

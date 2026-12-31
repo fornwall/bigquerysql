@@ -64,9 +64,7 @@ impl UndeclaredParameterLog {
                         return Err(mismatch!(
                             span,
                             "Undeclared parameter '{name}' is used assuming different types \
-                                 ({} vs {})",
-                            known.short_type_name(),
-                            ty.short_type_name()
+                                 ({known:#} vs {ty:#})"
                         ));
                     }
                     r::ParameterBinding::Name(_) => {}

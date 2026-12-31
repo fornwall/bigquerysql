@@ -21,28 +21,23 @@ pub(super) fn literal_debug_string(value: &r::Value, ty: &Type) -> String {
             let Type::Array(element) = ty else {
                 unreachable!("an array value carries its array type")
             };
-            let values: Vec<_> = values
+            let values = values
                 .iter()
-                .map(|value| literal_debug_string(value, element))
-                .collect();
-            format!("[{}]", values.join(", "))
+                .map(|value| literal_debug_string(value, element));
+            format!("[{}]", Vec::from_iter(values).join(", "))
         }
         V::Struct(values) => {
             let Type::Struct(fields) = ty else {
                 unreachable!("a struct value carries its struct type")
             };
-            let values: Vec<_> = values
-                .iter()
-                .zip(fields.iter())
-                .map(|(value, field)| {
-                    let value = literal_debug_string(value, &field.ty);
-                    match &field.name {
-                        Some(name) => format!("{name}:{value}"),
-                        None => value,
-                    }
-                })
-                .collect();
-            format!("{{{}}}", values.join(", "))
+            let values = values.iter().zip(fields.iter()).map(|(value, field)| {
+                let value = literal_debug_string(value, &field.ty);
+                match &field.name {
+                    Some(name) => format!("{name}:{value}"),
+                    None => value,
+                }
+            });
+            format!("{{{}}}", Vec::from_iter(values).join(", "))
         }
         V::Date(days) => render_date(*days),
         V::Timestamp(micros) | V::Datetime(micros) => render_datetime(*micros, ' '),
@@ -167,8 +162,16 @@ pub(super) enum CastFailure {
     InvalidFields(r::Value),
     /// The digits of a `FLOAT64` literal are out of range, which analysis leaves to the engine.
     InvalidDigits,
+    /// As `Invalid`, with BigQuery's message about the text of a `TIMESTAMP` or `RANGE`.
+    InvalidText(String),
     /// The conversion needs this named time zone's offsets, which the caller did not supply.
     NeedsZoneOffsets(String),
+}
+
+impl From<String> for CastFailure {
+    fn from(message: String) -> Self {
+        CastFailure::InvalidText(message)
+    }
 }
 
 pub(super) fn cast_needs_zone_offsets(zone: &str, to: &Type) -> Error {
@@ -273,16 +276,11 @@ fn fold_struct(
     let mut valid = true;
     let mut folded = Vec::with_capacity(values.len());
     for ((value, from), to) in values.iter().zip(from.iter()).zip(to) {
-        folded.push(match fold_value(value, &from.ty, &to.ty, env) {
-            Ok(value) => value,
-            Err(CastFailure::Invalid) => {
-                valid = false;
-                V::Null
-            }
-            Err(CastFailure::InvalidFields(value)) => {
-                valid = false;
-                value
-            }
+        let value = fold_value(value, &from.ty, &to.ty, env);
+        valid &= value.is_ok();
+        folded.push(match value {
+            Ok(value) | Err(CastFailure::InvalidFields(value)) => value,
+            Err(CastFailure::Invalid | CastFailure::InvalidText(_)) => V::Null,
             Err(other) => return Err(other),
         });
     }
@@ -373,7 +371,7 @@ pub(super) fn parse_date(text: &str) -> Option<i32> {
 }
 
 /// `CAST(text AS TIMESTAMP)`.
-pub(super) fn parse_timestamp(text: &str, env: FoldEnv<'_>) -> Result<i64, TextFailure> {
+pub(super) fn parse_timestamp(text: &str, env: FoldEnv<'_>) -> Result<i64, CastFailure> {
     let parts = temporal::scan_timestamp(text)
         .ok_or_else(|| format!("Invalid timestamp: '{}'", start_escaped(text, 50)))?;
     let invalid_zone = || format!("Invalid time zone: {}", parts.zone.unwrap_or_default());
@@ -387,13 +385,11 @@ pub(super) fn parse_timestamp(text: &str, env: FoldEnv<'_>) -> Result<i64, TextF
     }
     let civil = civil_seconds(parts.date, parts.time);
     let zone = written_zone.as_ref().unwrap_or(env.default_time_zone);
-    let offset = match env.offset(zone, Moment::Civil(civil)) {
-        Ok(offset) => offset,
-        Err(CastFailure::NeedsZoneOffsets(zone)) => {
-            return Err(TextFailure::NeedsZoneOffsets(zone));
-        }
-        Err(_) => return Err(invalid_zone().into()),
-    };
+    let offset = env.offset(zone, Moment::Civil(civil));
+    let offset = offset.map_err(|failure| match failure {
+        CastFailure::Invalid => invalid_zone().into(),
+        failure => failure,
+    })?;
     let micros = (civil - i64::from(offset)) * MICROS_IN_SECOND + parts.time.subsecond_micros;
     if !MICROS.contains(&micros) {
         return Err(no_such_time().into());
@@ -401,33 +397,10 @@ pub(super) fn parse_timestamp(text: &str, env: FoldEnv<'_>) -> Result<i64, TextF
     Ok(micros)
 }
 
-/// Why a text is not a `TIMESTAMP` or `RANGE` value.
-pub(super) enum TextFailure {
-    /// BigQuery refuses it with this message.
-    Invalid(String),
-    /// It needs this named time zone's offsets, which the caller did not supply.
-    NeedsZoneOffsets(String),
-}
-
-impl From<String> for TextFailure {
-    fn from(message: String) -> Self {
-        TextFailure::Invalid(message)
-    }
-}
-
-impl From<TextFailure> for CastFailure {
-    fn from(failure: TextFailure) -> Self {
-        match failure {
-            TextFailure::Invalid(_) => CastFailure::Invalid,
-            TextFailure::NeedsZoneOffsets(zone) => CastFailure::NeedsZoneOffsets(zone),
-        }
-    }
-}
-
 pub(super) fn parse_range(
     text: &str,
     element: range::RangeElement,
     env: FoldEnv<'_>,
-) -> Result<range::RangeValue, TextFailure> {
+) -> Result<range::RangeValue, CastFailure> {
     range::parse(text, element, |endpoint| parse_timestamp(endpoint, env))
 }

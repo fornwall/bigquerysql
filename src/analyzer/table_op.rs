@@ -403,11 +403,7 @@ fn append_value_name(value: &r::Value, ty: &Type, at: Span, out: &mut String) ->
             }
         }
         (r::Value::DatePart(part), Type::DatePart) => out.push_str(part.name()),
-        _ => reject!(
-            at,
-            "PIVOT values of type {} must specify an alias",
-            ty.short_type_name()
-        ),
+        _ => reject!(at, "PIVOT values of type {ty:#} must specify an alias"),
     }
     Ok(())
 }

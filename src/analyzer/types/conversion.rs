@@ -32,10 +32,8 @@ pub(crate) fn add_cast_or_convert_literal(
                 fields.into_iter().zip(target_fields.iter()).enumerate()
             {
                 let at = env.struct_field_span(at, index);
-                let env = FoldEnv {
-                    struct_field_spans: None,
-                    ..env
-                };
+                let mut env = env;
+                env.struct_field_spans = None;
                 let field = add_cast_or_convert_literal(field, &target_field.ty, env, at);
                 coerced.push(field.map_err(|error| error.or_at(at))?);
             }
@@ -64,12 +62,10 @@ pub(crate) fn add_cast_or_convert_literal(
         let target = target.clone();
         return Ok(r::Expr::literal_with(value, target, *has_explicit_type));
     }
-    let collation = e.value_collation();
-    let collation = if collation.is_compatible_with(target) {
-        collation
-    } else {
-        Default::default()
-    };
+    let mut collation = e.value_collation();
+    if !collation.is_compatible_with(target) {
+        collation = Default::default();
+    }
     Ok(r::Expr::collated_cast(e, target.clone(), collation))
 }
 
@@ -157,9 +153,7 @@ fn folded_cast_value(
 ) -> Result<r::Value> {
     fold_cast(e, target, env).map_err(|failure| match failure {
         CastFailure::NeedsZoneOffsets(zone) => cast_needs_zone_offsets(&zone, target),
-        CastFailure::Invalid | CastFailure::InvalidFields(_) | CastFailure::InvalidDigits => {
-            on_failure()
-        }
+        _ => on_failure(),
     })
 }
 
