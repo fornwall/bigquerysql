@@ -1,7 +1,6 @@
 #![forbid(unsafe_code)]
 
-//! Scores bigquerysql's parser and analyzer against the corpora GoogleSQL ships
-//! with itself, and holds the ledger mechanics other tiers score with.
+//! Scores bigquerysql against the corpora of GoogleSQL, with a harness that other tiers use too.
 
 pub mod analyzer;
 pub mod corpus;

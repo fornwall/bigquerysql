@@ -11,8 +11,7 @@ pub struct Row {
     pub evidence: String,
 }
 
-/// The rows of an evidence file, without blank lines and `#` comments. Panics on a malformed line
-/// or a repeated key: scripts write these files, so either means a hand edit.
+/// The rows of an evidence file. Panics on a malformed line or a repeated key.
 pub fn read_rows(path: &Path) -> Vec<Row> {
     let contents = std::fs::read_to_string(path)
         .unwrap_or_else(|e| panic!("cannot read {}: {e}", path.display()));

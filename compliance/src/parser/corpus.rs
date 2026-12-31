@@ -148,9 +148,8 @@ fn expected_from_section(section: &[&str]) -> Option<Expected> {
     Some(expected_from_lines(lines)?.map_tree(without_unread_content))
 }
 
-/// The nodes that bigquerysql reads for their syntax errors, because BigQuery refuses them
-/// wherever they stand. Its tree has their name and span, and of their content at most the nodes
-/// that BigQuery looks up tables in.
+/// The nodes that are read only for their syntax errors, because BigQuery refuses them. Our tree
+/// has at most the nodes in them that BigQuery looks up tables in.
 const NODES_WITHOUT_CONTENT: &[&str] = &[
     "AbortBatchStatement",
     "AliasedQueryModifiers",

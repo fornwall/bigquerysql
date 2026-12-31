@@ -19,8 +19,7 @@ fn every_answer_of_bigquery_is_for_a_parser_case() {
     assert!(answers.is_empty(), "without a case: {answers:#?}");
 }
 
-/// Checks that every variant has the output its file records for it, and that every directive is
-/// either applied or ignored by name.
+/// Checks that every variant has its recorded output, and that every directive is known.
 fn check_reading<C>(
     cases: &[Case<C>],
     at_least: usize,
@@ -103,8 +102,7 @@ fn resolved_trees_the_corpus_produces_are_well_formed() {
     );
 }
 
-/// The names and signatures of the table-valued function calls in the recorded trees. The two are
-/// on the line of the scan or have a line each.
+/// The names and signatures of the table-valued function calls in the recorded trees.
 fn recorded_call_signatures(text: &str) -> BTreeSet<(&str, &str)> {
     let mut signatures = BTreeSet::new();
     let mut names_by_indent = BTreeMap::new();

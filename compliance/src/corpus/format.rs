@@ -82,8 +82,7 @@ fn is_directive_name(body: &str) -> bool {
     !name.is_empty() && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
 }
 
-/// Upstream prints each recorded output section on its own, separated by a bare
-/// `--` line, and a case whose root reads the whole run compares them joined.
+/// Separates the recorded output sections, which a case that reads the whole run compares joined.
 pub const SECTION_SEPARATOR: &str = "\n--\n";
 
 /// The one expectation of a case that answers for all the recorded sections.
@@ -152,9 +151,7 @@ pub fn split_position(message: &str) -> (&str, Option<&str>) {
     (message, None)
 }
 
-/// `split_position`'s twin for the other of the two position notations this
-/// crate reads. GoogleSQL records ` [at L:C]`; BigQuery, and so bigquerysql's own
-/// errors, write ` at [L:C]`.
+/// Splits off the position, ` at [L:C]` in BigQuery's messages and ours.
 pub fn split_bigquery_position(message: &str) -> (&str, Option<&str>) {
     let Some((head, span)) = message
         .strip_suffix(']')
@@ -298,8 +295,7 @@ pub fn read_cases<C: CaseConfig>(file: &str, text: &str) -> Vec<Case<C>> {
     cases
 }
 
-/// The output sections of the variant made by `substitution`: all of them, unless the file
-/// groups them by substitution.
+/// The output sections of the variant made by `substitution`, if the file groups them by it.
 fn recorded_sections<'a, 's>(
     outputs: &'a [&'s [&'s str]],
     substitution: Option<&str>,

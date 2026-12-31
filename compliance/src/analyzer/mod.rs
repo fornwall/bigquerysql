@@ -3,13 +3,12 @@
 use std::path::PathBuf;
 
 use crate::harness::outcome::Evaluations;
-use crate::harness::{outcome as shared, status};
+use crate::harness::status;
 
 pub mod corpus;
 pub mod outcome;
 pub mod overrides;
 mod pacific_time;
-pub mod report;
 
 use corpus::Case;
 
@@ -37,10 +36,4 @@ pub fn score() -> Run {
     let evaluate = |case: &Case| (case.key(), outcome::evaluate(case, &catalog));
     let evaluations = cases.iter().map(evaluate).collect();
     Run { cases, evaluations }
-}
-
-impl Run {
-    pub fn rows(&self) -> status::Rows {
-        shared::rows(&self.evaluations)
-    }
 }

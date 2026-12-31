@@ -1,5 +1,5 @@
 //! Where a recorded outcome differs from ours because BigQuery's does: the rules in
-//! `overrides.txt`, and the errors of the features a case sets differently from BigQuery.
+//! `overrides.txt`, and the features that a case sets differently.
 
 use std::sync::LazyLock;
 
@@ -149,9 +149,7 @@ fn is_earlier_error(recorded: &str, ours: &str) -> bool {
         )
 }
 
-/// The feature whose setting in the case, where BigQuery's differs, explains the difference:
-/// ours is an error of BigQuery's setting, or the recording one of the case's setting where we
-/// went on. A standalone type has no other error to go on to.
+/// The feature that a case sets differently from BigQuery and that explains the difference.
 pub fn feature_explaining(case: &Case, ours: &str, recorded: &str) -> Option<&'static Feature> {
     let goes_on = case.config.mode == Mode::Type
         || ours == RESOLVED_SUCCESSFULLY
@@ -168,8 +166,8 @@ pub fn feature_explaining(case: &Case, ours: &str, recorded: &str) -> Option<&'s
         .min_by_key(|feature| feature.name == "DECIMAL_ALIAS")
 }
 
-/// Why BigQuery answers `ours` and not `recorded`, and `ours` with the evidence. `options` are the
-/// case's driver options that could explain the difference and that this crate cannot reproduce.
+/// Why BigQuery answers `ours` and not `recorded`, and the evidence. `options` are those of the
+/// driver that could explain the difference.
 pub fn find(case: &Case, ours: &str, recorded: &str, options: &[&str]) -> Option<(Reason, String)> {
     let rule = RULES
         .iter()
@@ -181,8 +179,7 @@ pub fn find(case: &Case, ours: &str, recorded: &str, options: &[&str]) -> Option
             reason => (reason, format!("{ours}\n\n({evidence})")),
         });
     }
-    // Both take effect only past a feature's gate: pruning once the statement is resolved, the
-    // evaluator on an operand (resolver_query.cc:21241, resolver_expr.cc:1461).
+    // Both take effect only past a feature's gate.
     let feature = feature_explaining(case, ours, recorded).filter(|_| {
         options
             .iter()

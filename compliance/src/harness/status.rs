@@ -79,10 +79,8 @@ pub const DIVERGENCE: &str = "divergence: ";
 
 pub const DECLINED: &str = "declined: ";
 
-/// An argued row records the argument and, after this, the failure it was
-/// argued about. Regeneration rewrites only the second half, so a row whose
-/// measured failure moves off the one its argument answers fails this file
-/// instead of keeping a sentence about a disagreement that is no longer there.
+/// Between the argument of a row and the failure it is about. A row whose failure changes fails
+/// until its argument is reviewed.
 pub const MEASURED: &str = " || measured: ";
 
 pub const KEY_SEPARATOR: &str = " :: ";
@@ -103,8 +101,7 @@ pub fn truncated(text: &str, max: usize) -> String {
     }
 }
 
-/// A scored tier and where its pinned statuses live. Each crate that scores a
-/// tier names its own, so the ledger stays beside the code that measures it.
+/// A scored tier and the file of its statuses.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Tier {
     /// The name the tier's file and failure messages call it by.
@@ -121,31 +118,13 @@ impl Tier {
     }
 }
 
-/// A tier's committed file, as its bytes and as the rows they parse into.
-#[derive(Debug)]
-pub struct Committed {
-    pub text: String,
-    pub rows: Rows,
-}
-
-pub fn read_committed(tier: Tier) -> Result<Committed, String> {
-    let path = tier.path();
-    let text = std::fs::read_to_string(&path)
-        .map_err(|e| format!("cannot read {} ({e})", path.display()))?;
-    let rows = parse(&text, &path.display().to_string())?;
-    Ok(Committed { text, rows })
-}
-
 pub fn read(tier: Tier) -> Result<Rows, String> {
-    read_committed(tier).map(|committed| committed.rows)
+    parse(&read_text(tier)?, &tier.path().display().to_string())
 }
 
-pub fn write(tier: Tier, rows: &Rows) -> std::io::Result<()> {
+fn read_text(tier: Tier) -> Result<String, String> {
     let path = tier.path();
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-    std::fs::write(path, render(tier, rows))
+    std::fs::read_to_string(&path).map_err(|e| format!("cannot read {} ({e})", path.display()))
 }
 
 pub fn parse(text: &str, origin: &str) -> Result<Rows, String> {
@@ -210,8 +189,7 @@ pub fn render(tier: Tier, rows: &Rows) -> String {
     out
 }
 
-/// The `ignored` rows whose reason a person wrote, which a tier that discards
-/// those verdicts hands back as its measurement.
+/// The `ignored` rows whose reason a person wrote.
 pub fn authoritative(rows: &Rows) -> BTreeMap<String, String> {
     rows.iter()
         .filter(|(_, row)| {
@@ -258,12 +236,8 @@ pub fn counts(rows: &Rows) -> Counts {
     counts
 }
 
-/// The rows `--update` writes for a run that measured `measured`: every measured case, and the
-/// committed rows of all but `files` if the run read only those.
-///
-/// Only a divergence's argument outlives the measurement. A `nondeterministic:` or `declined:`
-/// reason survives because the tier hands it back as its measurement (smallquery's engine tier
-/// does, see `authoritative`).
+/// The rows that `--update` writes: every measured case, and the committed rows of all but `files`.
+/// A divergence keeps its argument.
 pub fn regenerate(committed: &Rows, measured: &Rows, files: Option<&BTreeSet<String>>) -> Rows {
     let is_read = |key: &str| {
         let file = key.split(KEY_SEPARATOR).next().unwrap_or_default();
@@ -288,47 +262,41 @@ pub fn regenerate(committed: &Rows, measured: &Rows, files: Option<&BTreeSet<Str
     out
 }
 
-/// Lists the rows that differ between two versions of a status file, with both in full: two
-/// reasons can differ only past any cut.
-pub fn changes(committed: &Rows, rewritten: &Rows) -> String {
-    let keys: BTreeSet<&String> = committed.keys().chain(rewritten.keys()).collect();
-    let changed: Vec<_> = keys
-        .into_iter()
-        .map(|key| (key, committed.get(key), rewritten.get(key)))
-        .filter(|(_, was, now)| was != now)
-        .collect();
-    if changed.is_empty() {
-        return String::new();
+/// Writes `rows` if this is an `update`, or else fails if they are not what the file of `tier` has.
+/// Either lists the lines that differ.
+pub fn settle(tier: Tier, rows: &Rows, update: bool) -> Result<String, String> {
+    let path = tier.path();
+    let committed = read_text(tier)?;
+    let written = render(tier, rows);
+    let changes = changes(&committed, &written);
+    let path = path.display();
+    if update {
+        std::fs::write(tier.path(), written).map_err(|e| format!("cannot write {path}: {e}"))?;
+        return Ok(format!("{path} rewritten: {changes}"));
     }
-    let show = |row: Option<&Row>| row.map_or_else(|| "no row".to_owned(), Row::to_string);
-    let mut out = format!("{} row(s) changed:\n", changed.len());
-    report::some_of(&mut out, &changed, |out, (key, was, now)| {
-        out.push_str(&format!(
-            "  {key}\n    was: {}\n    now: {}\n",
-            show(*was),
-            show(*now)
-        ));
-    });
-    out
-}
-
-/// Why the committed file of `tier` is not the one `--update` writes for `rewritten`, if it is
-/// not. Rows say more than the first differing line, so the bytes are compared only once every
-/// row agrees.
-pub fn failure(tier: Tier, committed: &Committed, rewritten: &Rows) -> Option<String> {
-    let path = tier.path().display().to_string();
-    let changes = changes(&committed.rows, rewritten);
-    if changes.is_empty() {
-        let rendered = render(tier, rewritten);
-        return report::not_regenerated(&path, &committed.text, &rendered, tier.update_command);
+    if written == committed {
+        return Ok(String::new());
     }
-    Some(format!(
-        "{path} does not match this run. {changes}\n\
+    Err(format!(
+        "{path} does not match this run: {changes}\
          A case that starts passing is as much a change to review as one that stops, and an \
          argued row whose measured failure moved needs its argument read again. If every change \
          is intended, regenerate the file and review the diff:\n  {}\n",
         tier.update_command,
     ))
+}
+
+/// The lines, in full, that only one of two versions of a status file has, sorted by case.
+fn changes(committed: &str, written: &str) -> String {
+    let was: BTreeSet<_> = committed.lines().collect();
+    let now: BTreeSet<_> = written.lines().collect();
+    let changed: Vec<_> = was.symmetric_difference(&now).copied().collect();
+    let mut out = format!("{} line(s) changed\n", changed.len());
+    report::some_of(&mut out, &changed, |out, line| {
+        let sign = if now.contains(line) { '+' } else { '-' };
+        out.push_str(&format!("  {sign} {}\n", line.trim_end()));
+    });
+    out
 }
 
 pub fn reasons(rows: &Rows) -> BTreeMap<String, usize> {
@@ -468,36 +436,30 @@ mod tests {
     }
 
     #[test]
-    fn a_run_fails_with_every_changed_row_in_full() {
+    fn changes_are_whole_lines_beside_those_they_replace() {
         let long = "result mismatch: ".to_owned() + &"1, ".repeat(80);
         let before = rows(&[
             ("f :: gone", Row::ignored("skipped")),
             ("f :: reworded", Row::failing(format!("{long}2"))),
             ("f :: same", Row::failing("boom")),
-            ("f :: substituted", Row::passing()),
         ]);
         let after = rows(&[
             ("f :: new", Row::passing()),
             ("f :: reworded", Row::failing(format!("{long}9"))),
             ("f :: same", Row::failing("boom")),
-            ("f :: substituted", Row::passing_override()),
         ]);
-        let changes = changes(&before, &after);
+        let before = render(TIER, &before) + "# a stray comment\n";
         assert_eq!(
-            changes,
+            changes(&before, &render(TIER, &after)),
             format!(
-                "4 row(s) changed:\n  \
-                 f :: gone\n    was: ignored\tskipped\n    now: no row\n  \
-                 f :: new\n    was: no row\n    now: passing\t\n  \
-                 f :: reworded\n    was: failing\t{long}2\n    now: failing\t{long}9\n  \
-                 f :: substituted\n    was: passing\t\n    now: passing(override)\t\n"
+                "5 line(s) changed\n  \
+                 - # a stray comment\n  \
+                 - f :: gone\tignored\tskipped\n  \
+                 + f :: new\tpassing\n  \
+                 - f :: reworded\tfailing\t{long}2\n  \
+                 + f :: reworded\tfailing\t{long}9\n"
             )
         );
-        let text = render(TIER, &before);
-        let committed = Committed { text, rows: before };
-        let failure = failure(TIER, &committed, &after).expect("rows changed");
-        assert!(failure.contains(&changes), "{failure}");
-        assert!(failure.contains(TIER.update_command), "{failure}");
     }
 
     #[test]
@@ -525,24 +487,5 @@ mod tests {
             "dml_insert :: insert_duplicate_row_error",
             "with_queries :: with_run_once2",
         ]));
-    }
-
-    /// The rows of a file with a stray comment are the committed ones.
-    #[test]
-    fn a_file_whose_rows_all_match_still_fails_unless_update_writes_it() {
-        let rows = rows(&[("a :: one", Row::passing())]);
-        let written = render(TIER, &rows);
-        for (text, is_failure) in [
-            (written.clone(), false),
-            (format!("{written}# a stray comment\n"), true),
-        ] {
-            assert_eq!(parse(&text, "test").expect("parses"), rows);
-            let committed = Committed {
-                text,
-                rows: rows.clone(),
-            };
-            let failure = failure(TIER, &committed, &rows);
-            assert_eq!(failure.is_some(), is_failure, "{failure:?}");
-        }
     }
 }

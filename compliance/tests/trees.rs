@@ -99,8 +99,7 @@ fn statements_have_the_recorded_trees() {
     assert!(wrong.is_empty(), "{wrong}");
 }
 
-/// A type inside another prints its full name, `DOUBLE` and `FLOAT` included, where GoogleSQL's
-/// `TypeName` abbreviates it.
+/// A type inside another prints its full name, `DOUBLE` and `FLOAT` included.
 #[test]
 fn graph_types_print_every_property_type() {
     let element = |kind, properties| {

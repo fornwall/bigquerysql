@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use crate::corpus::format::escape_one_line;
-use crate::harness::outcome::{self as shared, Evaluations, Kind};
+use crate::harness::outcome::{Evaluations, Kind};
 use crate::harness::{ledger, status};
 
 pub mod corpus;
@@ -65,10 +65,6 @@ pub fn score() -> Run {
 }
 
 impl Run {
-    pub fn rows(&self) -> status::Rows {
-        shared::rows(&self.evaluations)
-    }
-
     /// Writes the failing cases that BigQuery was not asked about, for `verify_with_bigquery.py`.
     pub fn write_unverified(&self, path: &str) {
         let verified = verified();

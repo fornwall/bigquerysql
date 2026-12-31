@@ -1,7 +1,6 @@
 #![forbid(unsafe_code)]
 
-//! Compares the resolved trees of `upstream_analyze/cases.txt`, and parse trees that no corpus
-//! case records, with GoogleSQL's.
+//! Compares the trees of `upstream_analyze/cases.txt`, and some parse trees, with GoogleSQL's.
 
 use bigquerysql::ErrorKind;
 use bigquerysql_compliance::harness::report::diff_block;

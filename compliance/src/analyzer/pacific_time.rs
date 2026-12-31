@@ -1,8 +1,5 @@
-//! `America/Los_Angeles`, the default time zone of GoogleSQL's analyzer tests
-//! (analyzer_options.cc:329).
-//!
-//! The front end has no time zone database. The offsets here are those of the IANA rules for the
-//! zone (tzdata `northamerica`) until 1883 and since 1987; the tests have no time between.
+//! `America/Los_Angeles`, the zone of GoogleSQL's analyzer tests: its offsets until 1883 and since
+//! 1987.
 
 use std::sync::LazyLock;
 
@@ -55,8 +52,7 @@ impl TimeZoneOffsets for PacificTime {
         offset_after(zone, |at| at.seconds_since_epoch <= seconds_since_epoch)
     }
 
-    /// The clock skips or repeats the times up to `at + max(before, after)`, which have the
-    /// offset before the transition.
+    /// The times that the clock skips or repeats have the offset before the transition.
     fn pre_transition_offset_at_civil_second(
         &self,
         zone: &str,
@@ -69,8 +65,7 @@ impl TimeZoneOffsets for PacificTime {
     }
 }
 
-/// The transitions in `year`, in order, with the offset after each. 2:00 is 10:00 UTC in standard
-/// time and 09:00 UTC in daylight time.
+/// The transitions in `year` with the offset after each, at 2:00, 10:00 UTC and then 09:00 UTC.
 fn transitions_in(year: i32) -> Vec<(i64, i32)> {
     let at = |day: i32, hour_utc: i64| i64::from(day) * 86_400 + hour_utc * 3600;
     let daylight_from_2am = |day| (at(day, 10), DAYLIGHT);

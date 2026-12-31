@@ -56,12 +56,10 @@ impl Feature {
     }
 }
 
-/// The features a `language_features` directive sets.
+/// The features of `features.txt` that a `language_features` directive sets.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct FeatureSet {
     pub names: BTreeSet<&'static str>,
-    /// Features that are set and not in `features.txt`.
-    pub unlisted: BTreeSet<String>,
 }
 
 impl FeatureSet {
@@ -72,11 +70,8 @@ impl FeatureSet {
             if part == "MAXIMUM" || part == "ALL" {
                 let preset = FEATURES.iter().filter(in_preset);
                 set.names.extend(preset.map(|feature| feature.name));
-            } else if let Some(name) = part.strip_prefix('+') {
-                match find(name) {
-                    Some(feature) => _ = set.names.insert(feature.name),
-                    None => _ = set.unlisted.insert(name.to_owned()),
-                }
+            } else if let Some(feature) = part.strip_prefix('+').and_then(find) {
+                set.names.insert(feature.name);
             } else if let Some(feature) = part.strip_prefix('-').and_then(find) {
                 set.names.remove(feature.name);
             }
@@ -103,8 +98,7 @@ pub fn upstream_feature_spec() -> String {
     })
 }
 
-/// What the first `*` of `pattern` stands for in `text`, if `pattern` matches all of `text`:
-/// `*` matches any text, and case is ignored.
+/// What the first `*` of `pattern` stands for in `text`, if it matches. Case is ignored.
 pub fn wildcard<'a>(pattern: &str, text: &'a str) -> Option<&'a str> {
     let Some((head, rest)) = pattern.split_once('*') else {
         return text.eq_ignore_ascii_case(pattern).then_some("");
@@ -124,7 +118,7 @@ fn a_feature_set_is_a_preset_with_named_changes() {
     let set = FeatureSet::parse("MAXIMUM,ignored,é,-FEATURE_PIPES, +FOR_UPDATE,+NO_SUCH");
     assert!(set.contains("NUMERIC_TYPE") && set.contains("FOR_UPDATE"));
     assert!(!set.contains("PIPES") && !set.contains("ignored"));
-    assert!(set.unlisted.iter().eq(["NO_SUCH"]));
+    assert!(!set.contains("NO_SUCH"));
     assert_eq!(FeatureSet::parse("NONE"), FeatureSet::default());
 }
 

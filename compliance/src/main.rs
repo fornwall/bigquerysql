@@ -4,92 +4,57 @@
 
 use std::process::ExitCode;
 
-use bigquerysql_compliance::harness::status;
-use bigquerysql_compliance::harness::{outcome::Evaluations, report};
-use bigquerysql_compliance::{analyzer, corpus, parser};
+use bigquerysql_compliance::harness::{outcome::rows, report, status};
+use bigquerysql_compliance::{analyzer, parser};
 
-const HELP: &str = "Usage: bigquerysql-compliance [--update]
+const USAGE: &str = "Usage: bigquerysql-compliance [--update]
 
-Score the parser and analyzer against the GoogleSQL corpora. Normal runs are
-offline.
-
-  --update     Rewrite data/<tier>/cases.txt with this run's statuses and
-               reasons, for review.
-  -h, --help   Show this help.
-
-Any status or reason change makes a normal run fail, including improvements,
-as does a committed file that is not byte for byte what --update writes.
-Fetch the corpora first with scripts/fetch-googlesql.sh.";
+Scores the parser and analyzer against the GoogleSQL corpora that scripts/fetch-googlesql.sh fetches,
+and fails if a status or reason in data/<tier>/cases.txt changes. --update rewrites these files.";
 
 fn main() -> ExitCode {
-    run().unwrap_or_else(|why| {
-        eprintln!("error: {why}");
-        ExitCode::FAILURE
-    })
+    match run() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(why) => {
+            eprintln!("error: {why}");
+            ExitCode::FAILURE
+        }
+    }
 }
 
-fn run() -> Result<ExitCode, String> {
-    let mut update = false;
-    for arg in std::env::args_os().skip(1) {
-        match arg.to_str() {
-            Some("--update") => update = true,
-            Some("-h" | "--help") => {
-                println!("{HELP}");
-                return Ok(ExitCode::SUCCESS);
-            }
-            Some(arg) => return Err(format!("unexpected argument {arg:?}; use --help for usage")),
-            None => return Err(format!("argument {arg:?} is not valid UTF-8")),
-        }
-    }
+fn run() -> Result<(), String> {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let update = match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
+        [] => false,
+        ["--update"] => true,
+        _ => return Err(USAGE.to_owned()),
+    };
 
-    let parser_dir = corpus::testdata_dir(parser::TESTDATA)?;
-    let analyzer_dir = corpus::testdata_dir(analyzer::TESTDATA)?;
     let parser_run = parser::score();
     let analyzer_run = analyzer::score();
-    let tiers: [(_, _, &Evaluations, _); 2] = [
-        (
-            parser::TIER,
-            parser_dir,
-            &parser_run.evaluations,
-            parser_run.rows(),
-        ),
-        (
-            analyzer::TIER,
-            analyzer_dir,
-            &analyzer_run.evaluations,
-            analyzer_run.rows(),
-        ),
-    ];
-
-    let mut failures = Vec::new();
+    let mut failures = String::new();
     let mut details = String::new();
-    for (tier, dir, evaluations, measured) in tiers {
-        let committed = status::read_committed(tier)?;
-        let rows = status::regenerate(&committed.rows, &measured, None);
+    for (tier, evaluations) in [
+        (parser::TIER, &parser_run.evaluations),
+        (analyzer::TIER, &analyzer_run.evaluations),
+    ] {
+        let rows = status::regenerate(&status::read(tier)?, &rows(evaluations), None);
         println!("{}", report::headline(tier.name, &status::counts(&rows)));
-        details += &report::summary(tier.name, &dir, evaluations);
+        details += &report::summary(tier.name, evaluations);
         details += &report::detail(tier.name, evaluations);
-        if update {
-            let path = tier.path();
-            status::write(tier, &rows)
-                .map_err(|e| format!("could not write {}: {e}", path.display()))?;
-            let changes = status::changes(&committed.rows, &rows);
-            details += &format!("\n{} rewritten\n{changes}", path.display());
-        } else {
-            failures.extend(status::failure(tier, &committed, &rows));
+        match status::settle(tier, &rows, update) {
+            Ok(changes) => details += &changes,
+            Err(failure) => failures += &failure,
         }
     }
-    println!("{details}\n{}", analyzer::report::worklists(&analyzer_run));
+    println!("{details}");
 
     if let Ok(path) = std::env::var("PARSER_GOLDEN_VERIFY_SQL") {
         parser_run.write_unverified(&path);
     }
-    for failure in &failures {
-        println!("\n{failure}");
-    }
-    Ok(if failures.is_empty() {
-        ExitCode::SUCCESS
+    if failures.is_empty() {
+        Ok(())
     } else {
-        ExitCode::FAILURE
-    })
+        Err(failures)
+    }
 }

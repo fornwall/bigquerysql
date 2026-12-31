@@ -8,12 +8,7 @@ fn tested_feature(cc: &str) -> Option<&str> {
     Some(name.split_once(')')?.0)
 }
 
-/// GoogleSQL checks that the features another one needs are on too:
-///
-/// ```cc
-/// if (options.language().LanguageFeatureEnabled(FEATURE_A)) {
-///   GOOGLESQL_RET_CHECK(options.language().LanguageFeatureEnabled(FEATURE_B));
-/// ```
+/// GoogleSQL checks these by a `GOOGLESQL_RET_CHECK` below the `if` of the feature.
 #[test]
 fn every_enabled_feature_has_the_features_it_needs() {
     let path = "googlesql/public/analyzer_options.cc";

@@ -120,8 +120,8 @@ pub type Evaluations = BTreeMap<String, Evaluation>;
 const MAX_FAILURE_REASON: usize = 200;
 
 impl Evaluation {
-    /// Compares our answer with the expected one. `no_error` is what an answer without an error
-    /// counts as where one is expected, and the text it is reported as.
+    /// Compares our answer with the expected one. `no_error` is the reason and the text of an
+    /// answer without an error where one is expected.
     pub fn new(
         answer: Result<String, Error>,
         expected: &Expected,

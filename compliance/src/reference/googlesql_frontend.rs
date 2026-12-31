@@ -1,5 +1,5 @@
-//! Asks `googlesql-frontend`, a command-line wrapper of GoogleSQL's parser and analyzer, and
-//! compares its answers with ours.
+//! Asks `googlesql-frontend`, a command-line wrapper of GoogleSQL, and compares its answers with
+//! ours.
 
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Write};
@@ -30,7 +30,6 @@ pub struct Client {
     stdin: ChildStdin,
     stdout: BufReader<ChildStdout>,
     features: Vec<String>,
-    asked: usize,
 }
 
 impl Client {
@@ -58,7 +57,6 @@ impl Client {
             stdout: BufReader::new(child.stdout.take().expect("piped")),
             child,
             features,
-            asked: 0,
         }
     }
 
@@ -91,8 +89,7 @@ impl Client {
             .map_tree(without_unread_content)
     }
 
-    /// The resolved tree of `sql` over the sample catalog, which GoogleSQL builds for the same
-    /// language options, with `parameters`.
+    /// The resolved tree of `sql` over the sample catalog, with `parameters`.
     pub fn analyze(&mut self, sql: &str) -> Expected {
         let parameters: Vec<_> = catalog::parameters()
             .map(|(name, ty)| json!({"name": name, "type": type_proto(&ty)}))
@@ -122,46 +119,37 @@ impl Client {
     }
 
     fn ask(&mut self, operation: &str, sql: &str, body: &Value) -> Expected {
-        self.asked += 1;
-        let id = self.asked.to_string();
         let request = json!({
             "protocolVersion": 1,
-            "id": id,
+            "id": "1",
             "responseOptions": {"omitResponseProto": true},
             (operation): body,
         });
         let mut line = String::new();
         let sent = self.stdin.write_all(format!("{request}\n").as_bytes());
         let read = sent.and_then(|()| self.stdout.read_line(&mut line));
-        assert!(
-            read.is_ok() && line.ends_with('\n'),
-            "`{EXE}` stopped before it answered `{sql}` ({read:?}): {line}"
-        );
         let reply: Value = serde_json::from_str(&line)
-            .unwrap_or_else(|e| panic!("`{EXE}` returned malformed JSON for `{sql}`: {e}\n{line}"));
-        assert_eq!(reply["id"], *id, "the reply to another request: {line}");
-        if let Some(error) = reply.get("error") {
-            assert_eq!(error["origin"], "googlesql", "no error about SQL: {line}");
-            let text = |name: &str| {
-                let text = error[name].as_str();
-                text.unwrap_or_else(|| panic!("no {name} in the error for `{sql}`: {line}"))
-            };
-            let status = match text("statusName") {
-                "INVALID_ARGUMENT" => String::new(),
-                status => format!("{status}: "),
-            };
-            let position = error.get("location").map_or_else(String::new, |location| {
-                let number = |name: &str| {
-                    let number = location[name].as_u64().filter(|number| *number > 0);
-                    number.unwrap_or_else(|| panic!("invalid error location for `{sql}`: {line}"))
-                };
-                format!(" [at {}:{}]", number("line"), number("column"))
-            });
-            return Expected::Error(format!("ERROR: {status}{}{position}", text("message")));
+            .unwrap_or_else(|e| panic!("`{EXE}` gave no reply to `{sql}` ({read:?}, {e}): {line}"));
+        if let Some(tree) = reply[operation]["debugString"].as_str() {
+            return Expected::Tree(tree.trim_end().to_owned());
         }
-        let tree = reply[operation]["debugString"].as_str();
-        let tree = tree.unwrap_or_else(|| panic!("no tree and no error for `{sql}`: {line}"));
-        Expected::Tree(tree.trim_end().to_owned())
+        let error = &reply["error"];
+        let (Some("googlesql"), Some(status), Some(message)) = (
+            error["origin"].as_str(),
+            error["statusName"].as_str(),
+            error["message"].as_str(),
+        ) else {
+            panic!("no tree and no error about `{sql}`: {line}");
+        };
+        let mut text = "ERROR: ".to_owned();
+        if status != "INVALID_ARGUMENT" {
+            text += &format!("{status}: ");
+        }
+        text += message;
+        if let Some(location) = error.get("location") {
+            text += &format!(" [at {}:{}]", location["line"], location["column"]);
+        }
+        Expected::Error(text)
     }
 }
 
@@ -219,8 +207,7 @@ pub fn resolved_tree(sql: &str, catalog: &dyn bigquerysql::Catalog) -> Result<St
     Ok(upstream_debug_string(analysis.statement()))
 }
 
-/// How our answer compares with GoogleSQL's, by the names that the `KNOWN` lines of
-/// `tests/upstream_analyze/cases.txt` have.
+/// How our answer compares, by the names in the `KNOWN` lines of `upstream_analyze/cases.txt`.
 pub fn compare(ours: &Result<String, Error>, theirs: &Expected) -> &'static str {
     match (ours, theirs) {
         (Ok(ours), Expected::Tree(theirs)) => {
@@ -241,9 +228,7 @@ pub fn compare(ours: &Result<String, Error>, theirs: &Expected) -> &'static str 
     }
 }
 
-/// `tree` with its columns and unnamed subqueries, arrays and graph elements numbered in the order
-/// they appear. GoogleSQL numbers them as it makes them, and makes them again when it resolves a
-/// part again, as it does a select list with aggregation, which bigquerysql does not.
+/// `tree` with its columns and unnamed parts numbered in the order they appear.
 pub fn renumbered(tree: &str) -> String {
     let mut out = tree.to_owned();
     for prefix in ["#", "$subquery", "$unnest", "$element"] {

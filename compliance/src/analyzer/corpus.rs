@@ -80,8 +80,8 @@ pub fn read(dir: &Path) -> Vec<Case> {
     cases
 }
 
-/// The driver options that change an answer in a way this crate does not reproduce, each with the
-/// value at which it does not. A flag is `on`, or `off` under its `no_` name.
+/// The driver options that change an answer in a way not reproduced here, each with its harmless
+/// value. A flag is `on`, or `off` under its `no_` name.
 const UNREPRODUCIBLE_OPTIONS: &[(&str, &str)] = &[
     ("additional_allowed_anonymization_options", "off"),
     ("allow_aggregate_standalone_expression", "off"),
@@ -110,8 +110,7 @@ const UNREPRODUCIBLE_OPTIONS: &[(&str, &str)] = &[
     ("use_shared_column_id_sequence_number", "off"),
 ];
 
-/// Directives that leave the recorded analysis result alone, or whose effect on it is the
-/// subject of a rule in `overrides.txt`. Each also has a `no_` form.
+/// Directives that leave the recorded result alone, or that a rule in `overrides.txt` is about.
 const IGNORED_DIRECTIVES: &[&str] = &[
     "allow_internal_error_todo_bug",
     "create_table_like_not_scanned",

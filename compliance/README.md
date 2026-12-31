@@ -44,8 +44,6 @@ tier's cases:
 - `IGNORED`: the recording cannot be compared, for example because it was made with a catalog
   object or a setting that BigQuery does not have.
 
-The report ends with work lists for the analyzer.
-
 ## Status files
 
 `data/<tier>/cases.txt` pins the outcome of every case: its key, its status and, unless it passes,

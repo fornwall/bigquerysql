@@ -209,8 +209,7 @@ fn resolve_type(ty: &ast::Type, sql: &str) -> Result<AnalyzedType, Error> {
     })
 }
 
-/// GoogleSQL's `answer` with the types that `resolve_type` gives in place of the 32-bit and the
-/// unsigned ones. An error that quotes the statement stays as it is.
+/// `answer` with the types that `resolve_type` gives, except where an error quotes the statement.
 pub fn with_bigquery_types(answer: &Expected) -> Expected {
     match answer {
         Expected::Tree(tree) => Expected::Tree(with_bigquery_type_names(tree)),
@@ -224,8 +223,7 @@ pub fn with_bigquery_types(answer: &Expected) -> Expected {
     }
 }
 
-/// GoogleSQL's `answer` with the functions of its sample catalog, which its errors write in upper
-/// case after their group, named as they are declared, which is how BigQuery names a function.
+/// `answer` with the functions of the sample catalog named as they are declared, as BigQuery does.
 pub fn with_declared_names(answer: Expected) -> Expected {
     static NAMES: LazyLock<HashMap<String, &'static str>> = LazyLock::new(|| {
         let functions = ENTRIES
@@ -279,8 +277,7 @@ pub fn parameters() -> impl Iterator<Item = (&'static str, Type)> {
     })
 }
 
-/// The types of a `[positional_parameter_types=...]` option, which GoogleSQL's test driver splits
-/// at every comma. `None` if one is not a type then, or has type parameters or a collation.
+/// The types of a `[positional_parameter_types=...]` option, split at every comma as upstream does.
 pub fn positional_parameter_types(option: &str) -> Option<Vec<Type>> {
     let types = option.split(',').map(str::trim);
     types

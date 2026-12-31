@@ -1,6 +1,4 @@
 //! Renders a resolved tree as upstream's `ResolvedNode::DebugString` does.
-//!
-//! `fields!` lists what a node prints, in upstream's order.
 
 use std::borrow::Cow;
 use std::fmt::Write;
@@ -131,8 +129,8 @@ impl Node {
     }
 }
 
-/// Adds fields to a node: `name` for the field of that name of `$of`, or for the variable of that
-/// name, and `name = value` for any other. `name?` is a field that upstream prints only when set.
+/// Adds fields to a node: `name` for that field of `$of` or that variable, and `name = value` for
+/// any other. `name?` is a field that upstream prints only when set.
 macro_rules! fields {
     (@add $node:expr, $of:tt) => { $node };
     (@add $node:expr, $of:tt $name:ident? = $value:expr $(, $($rest:tt)*)?) => {
@@ -404,8 +402,7 @@ fn set_options_of_a_table(alter: &r::AlterObjectStmt) -> Option<&Vec<r::Resolved
     }
 }
 
-/// GoogleSQL's name for the node of `statement`, which has more statements to drop and alter
-/// objects.
+/// GoogleSQL's name for `statement`, which has more of them to drop and alter objects.
 fn statement_name(statement: &r::Statement) -> &'static str {
     match statement {
         r::Statement::CreateTable(create) if create.query().is_some() => "CreateTableAsSelectStmt",
