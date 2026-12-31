@@ -59,8 +59,8 @@ impl Analyzer<'_> {
         option_target: OptionTarget,
     ) -> Result<r::CreateViewBase> {
         let statement = format!("CREATE {}", stmt.kind.keyword());
-        let create_mode = create_mode_of!(stmt, &statement)?;
-        let is_temp = is_temp(stmt.span, stmt.scope, &statement)?;
+        let create_mode = create_mode(stmt.span, stmt.head, &statement)?;
+        let is_temp = is_temp(stmt.span, stmt.head, &statement)?;
         Ok(r::CreateViewBase {
             name_path: identifier_vector(&stmt.name),
             is_temp,
@@ -112,7 +112,8 @@ impl Analyzer<'_> {
             let object_type = object_type.replace("VIEW", "RECURSIVE VIEW");
             Some(invalid!("CREATE {object_type} is not supported."))
         } else {
-            (stmt.scope == ast::CreateScope::Temporary)
+            stmt.head
+                .is_temporary()
                 .then(|| invalid!("CREATE TEMP VIEW is unsupported"))
         };
         self.deferred_errors.defer(Before::Declaration, unsupported);

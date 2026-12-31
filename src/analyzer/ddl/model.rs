@@ -35,8 +35,8 @@ impl Analyzer<'_> {
             }
             return Err(error);
         }
-        let create_mode = create_mode_of!(stmt, "CREATE MODEL")?;
-        let is_temp = is_temp(stmt.span, stmt.scope, "CREATE MODEL")?;
+        let create_mode = create_mode(stmt.span, stmt.head, "CREATE MODEL")?;
+        let is_temp = is_temp(stmt.span, stmt.head, "CREATE MODEL")?;
         reject_unsupported_model_clauses(stmt)?;
 
         let model_name = stmt.name.to_sql();
@@ -238,7 +238,7 @@ impl Analyzer<'_> {
 pub(crate) fn reject_malformed_model(stmt: &ast::CreateModelStatement) -> Result<()> {
     let options = option_entries(stmt.options.as_ref());
     reject_unpositioned_option_names(OptionTarget::CreateModel, options)?;
-    reject_malformed_created_name("model", &stmt.name, stmt.scope)
+    reject_malformed_created_name("model", &stmt.name, stmt.head.is_temporary())
 }
 
 fn reject_unsupported_model_clauses(stmt: &ast::CreateModelStatement) -> Result<()> {

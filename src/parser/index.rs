@@ -1,4 +1,3 @@
-use super::create::CreateHead;
 use super::query::OrderingItemKind;
 use super::*;
 use crate::ast::visit::list_span;
@@ -19,7 +18,7 @@ impl Parser<'_> {
         } else if !self.eat(kw::INDEX) {
             self.fail_unexpected();
         }
-        let is_if_not_exists = self.parse_if_not_exists();
+        let head = self.parse_create_if_not_exists(head);
         let name = self.parse_path_expression();
         self.expect_or(kw::ON, &["."]);
         let target = self.parse_path_expression();
@@ -58,8 +57,7 @@ impl Parser<'_> {
             options,
             is_unique,
             index_type: index_type.unwrap_or(IndexType::Default),
-            is_or_replace: head.is_or_replace,
-            is_if_not_exists,
+            head,
             span: head.start.to(self.prev_span()),
         }
         .into()

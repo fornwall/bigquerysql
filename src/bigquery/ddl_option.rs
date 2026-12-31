@@ -108,7 +108,7 @@ option_lists! {
 impl OptionTarget {
     pub(crate) fn of_function(create: &ast::CreateFunctionStatement) -> Self {
         match create.language.as_ref().map(ast::Identifier::as_str) {
-            _ if create.scope == ast::CreateScope::Temporary => OptionTarget::TemporaryFunction,
+            _ if create.head.is_temporary() => OptionTarget::TemporaryFunction,
             Some(JAVASCRIPT | PYTHON) => OptionTarget::CodeFunction,
             None if create.is_remote => OptionTarget::CodeFunction,
             _ => OptionTarget::Function,

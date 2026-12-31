@@ -9,7 +9,7 @@ node! {
         name: PathExpression, input_output: Option<InputOutputClause>,
         transform: Option<TransformClause>, with_connection: Option<WithConnectionClause>,
         options: Option<OptionsList>, query: Option<Query>, queries: Option<AliasedQueryList>,
-        +scope: CreateScope, +is_or_replace: bool, +is_if_not_exists: bool, -is_remote: bool,
+        +head: CreateHead, -is_remote: bool,
     },
     /// `INPUT (column type, ...) OUTPUT (column type, ...)` of a model.
     InputOutputClause { input: TableElementList, output: TableElementList },

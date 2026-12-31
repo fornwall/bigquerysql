@@ -1,9 +1,8 @@
-use super::create::CreateHead;
 use super::*;
 
 impl Parser<'_> {
     pub(super) fn parse_create_model(&mut self, head: CreateHead) -> Statement {
-        let is_if_not_exists = self.parse_if_not_exists();
+        let head = self.parse_create_if_not_exists(head);
         let name = self.parse_path_expression();
         let input_output = self.at(kw::INPUT).then(|| self.parse_input_output_clause());
         let transform = self
@@ -28,9 +27,7 @@ impl Parser<'_> {
             options,
             query,
             queries,
-            scope: head.scope,
-            is_or_replace: head.is_or_replace,
-            is_if_not_exists,
+            head,
             is_remote,
             span: head.start.to(self.prev_span()),
         }

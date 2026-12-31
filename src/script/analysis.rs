@@ -174,7 +174,7 @@ impl StepAnalyzer for CatalogAnalyzer<'_> {
     ) -> Result<()> {
         match &statement.kind {
             S::SystemVariableAssignment(_) => {}
-            S::CreateFunction(create) if create.scope == ast::CreateScope::Temporary => {
+            S::CreateFunction(create) if create.head.is_temporary() => {
                 let project = self.check_project();
                 project.map_err(|error| self.query_error(error, statement.span))?;
                 self.declare_function(statement, create)?;

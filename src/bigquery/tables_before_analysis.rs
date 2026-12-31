@@ -66,11 +66,11 @@ pub(crate) fn tables_looked_up_before_analysis(stmt: &ast::Statement) -> Option<
     use ast::StatementKind as S;
     let stmt = stmt.unhinted();
     let scope = match &stmt.kind {
-        S::CreateTable(create) => create.scope,
-        S::CreateExternalTable(create) => create.scope,
-        S::CreateView(create) => create.scope,
-        S::CreateFunction(create) => create.scope,
-        S::CreateTableFunction(create) => create.scope,
+        S::CreateTable(create) => create.head.scope,
+        S::CreateExternalTable(create) => create.head.scope,
+        S::CreateView(create) => create.head.scope,
+        S::CreateFunction(create) => create.head.scope,
+        S::CreateTableFunction(create) => create.head.scope,
         _ => ast::CreateScope::Default,
     };
     if scope != ast::CreateScope::Default || clause_error(stmt).is_some() {
@@ -79,8 +79,8 @@ pub(crate) fn tables_looked_up_before_analysis(stmt: &ast::Statement) -> Option<
     match &stmt.kind {
         S::CreateTable(create) if missing_connection(create).is_some() => return None,
         S::CreateView(create) if create.kind == ast::ViewKind::Approx => return None,
-        S::CreateSnapshotTable(create) if create.is_or_replace => return None,
-        S::CreateSchema(create) if create.is_or_replace => return None,
+        S::CreateSnapshotTable(create) if create.head.is_or_replace => return None,
+        S::CreateSchema(create) if create.head.is_or_replace => return None,
         S::Query(_)
         | S::CreateTable(_)
         | S::CreateExternalTable(_)
@@ -182,7 +182,7 @@ pub(crate) fn kms_keys_read_before_analysis(stmt: &ast::Statement) -> Vec<&ast::
     let stmt = stmt.unhinted();
     let options = match &stmt.kind {
         ast::StatementKind::CreateTable(create)
-            if create.scope == ast::CreateScope::Default && create.query.is_some() =>
+            if create.head.scope == ast::CreateScope::Default && create.query.is_some() =>
         {
             &create.options
         }

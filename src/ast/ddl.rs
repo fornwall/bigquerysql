@@ -51,20 +51,19 @@ node! {
         copy_from: Option<TableDataSource>, collate: Option<Collate>,
         partition_by: Option<PartitionBy>, cluster_by: Option<ClusterBy>,
         with_connection: Option<WithConnectionClause>, options: Option<OptionsList>,
-        query: Option<Query>, +scope: CreateScope, +is_or_replace: bool, +is_if_not_exists: bool,
+        query: Option<Query>, +head: CreateHead,
     },
     /// `CREATE SNAPSHOT TABLE name CLONE source [OPTIONS (...)]`.
     CreateSnapshotTableStatement {
         name: PathExpression, clone_from: TableDataSource, options: Option<OptionsList>,
-        +is_or_replace: bool, +is_if_not_exists: bool,
+        +head: CreateHead,
     },
     /// `CREATE [TEMP] EXTERNAL TABLE name [(elements)] ... OPTIONS (...)`.
     CreateExternalTableStatement {
         name: PathExpression, elements: Option<TableElementList>,
         like_path: Option<PathExpression>, collate: Option<Collate>,
         with_partition_columns: Option<WithPartitionColumnsClause>,
-        with_connection: Option<WithConnectionClause>, options: OptionsList, +scope: CreateScope,
-        +is_or_replace: bool, +is_if_not_exists: bool,
+        with_connection: Option<WithConnectionClause>, options: OptionsList, +head: CreateHead,
     },
     /// `WITH PARTITION COLUMNS [(column type, ...)]` of an external table.
     WithPartitionColumnsClause { elements: Option<TableElementList> },

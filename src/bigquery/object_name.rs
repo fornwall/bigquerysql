@@ -3,11 +3,12 @@
 
 use super::clauses::{clause_error, missing_connection};
 use super::path::{
-    SESSION_DATASET, SESSION_NOT_ALLOWED, SessionPath, is_empty_path, is_session_path,
-    is_temporary_table_path, path_pieces, path_segments, session_path,
+    SESSION_DATASET, SESSION_NOT_ALLOWED, SessionPath, is_session_path, path_pieces, path_segments,
+    session_path,
 };
 use super::statement_type::granted_object;
 use super::unicode::valid_table_id_char;
+use crate::analyzer::ddl::reject_malformed_created_name;
 use crate::ascii::{AsciiCase as _, has_identifier_spelling, is_identifier_byte};
 use crate::ast::visit::Node;
 use crate::ast::{
@@ -151,21 +152,21 @@ fn named_object(node: Node<'_>) -> Option<(&PathExpression, ObjectKind, PathRole
         return Some((target, Table, Written));
     }
     Some(match &statement.kind {
-        StatementKind::CreateTable(s) => (&s.name, Table, created(s.scope)),
-        StatementKind::CreateExternalTable(s) if s.scope == CreateScope::Default => {
+        StatementKind::CreateTable(s) => (&s.name, Table, created(s.head.scope)),
+        StatementKind::CreateExternalTable(s) if s.head.scope == CreateScope::Default => {
             (&s.name, Table, Created)
         }
         StatementKind::CreateSnapshotTable(s) => (&s.name, Table, Created),
         StatementKind::CreateView(s) if s.kind != ViewKind::Approx => (&s.name, Table, Created),
-        StatementKind::CreateModel(s) => (&s.name, Model, created(s.scope)),
+        StatementKind::CreateModel(s) => (&s.name, Model, created(s.head.scope)),
         StatementKind::CreatePropertyGraph(s) => (&s.name, PropertyGraph, Created),
-        StatementKind::CreateProcedure(s) if s.scope == CreateScope::Default => {
+        StatementKind::CreateProcedure(s) if s.head.scope == CreateScope::Default => {
             (&s.name, Routine, Created)
         }
-        StatementKind::CreateFunction(s) if s.scope == CreateScope::Default => {
+        StatementKind::CreateFunction(s) if s.head.scope == CreateScope::Default => {
             (&s.declaration.name, Routine, Created)
         }
-        StatementKind::CreateTableFunction(s) if s.scope == CreateScope::Default => {
+        StatementKind::CreateTableFunction(s) if s.head.scope == CreateScope::Default => {
             (&s.declaration.name, Routine, Created)
         }
         StatementKind::CreateSchema(s) => (&s.name, Dataset, Created),
@@ -331,28 +332,23 @@ pub fn target_error(statement: &Statement, in_script_or_session: bool) -> Option
 
 /// Whether BigQuery reports what is wrong with `statement` itself before any name in it.
 fn precedes_names(statement: &Statement, in_script_or_session: bool) -> bool {
-    let created = |path, scope| {
-        is_empty_path(path)
-            || match scope {
-                CreateScope::Temporary => !is_temporary_table_path(path),
-                _ => is_session_path(path),
-            }
-    };
+    let created =
+        |path, is_temporary| reject_malformed_created_name("table", path, is_temporary).is_err();
     match &statement.unhinted().kind {
         StatementKind::CreateProcedure(_) => true,
         StatementKind::CreateFunction(create) => {
-            create.scope == CreateScope::Temporary && !in_script_or_session
+            create.head.is_temporary() && !in_script_or_session
         }
-        StatementKind::CreateSchema(create) => create.is_or_replace,
-        StatementKind::CreateExternalSchema(create) => create.is_or_replace,
+        StatementKind::CreateSchema(create) => create.head.is_or_replace,
+        StatementKind::CreateExternalSchema(create) => create.head.is_or_replace,
         StatementKind::CreateTable(create) => {
-            created(&create.name, create.scope) || clause_error(statement).is_some()
+            created(&create.name, create.head.is_temporary()) || clause_error(statement).is_some()
         }
         StatementKind::CreateModel(create) => {
-            created(&create.name, create.scope) || clause_error(statement).is_some()
+            created(&create.name, create.head.is_temporary()) || clause_error(statement).is_some()
         }
         StatementKind::LoadData(load) if load.is_temp => {
-            !in_script_or_session || created(&load.name, CreateScope::Temporary)
+            !in_script_or_session || created(&load.name, true)
         }
         _ => clause_error(statement).is_some(),
     }

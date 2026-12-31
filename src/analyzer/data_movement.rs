@@ -1,4 +1,4 @@
-use super::ddl::{CreateTableClauses, StorageClauses, identifier_vector};
+use super::ddl::{CreateTableClauses, identifier_vector};
 use super::hint_or_option::{option_entries, reject_unpositioned_option_names};
 use super::*;
 use crate::ast::visit::Node;
@@ -157,13 +157,16 @@ impl Analyzer<'_> {
             elements: stmt.elements.as_ref(),
             options: stmt.options.as_ref(),
             collate: stmt.collate.as_ref(),
-            scope: if stmt.is_temp {
-                ast::CreateScope::Temporary
-            } else {
-                ast::CreateScope::Default
+            head: ast::CreateHead {
+                start: stmt.span,
+                scope: if stmt.is_temp {
+                    ast::CreateScope::Temporary
+                } else {
+                    ast::CreateScope::Default
+                },
+                is_or_replace: false,
+                is_if_not_exists: false,
             },
-            is_or_replace: false,
-            is_if_not_exists: false,
             query: None,
             like_path: None,
         })?;
@@ -173,32 +176,38 @@ impl Analyzer<'_> {
             "LOAD DATA",
             &base.column_definition_list,
         )?;
-        let storage = self
-            .resolve_table_storage(
-                &mut base,
-                &StorageClauses {
-                    with_connection: stmt.with_connection.as_ref(),
-                    partition_columns: with_partition_columns.as_ref(),
-                    partitions: stmt.partitions.as_ref(),
-                    partition_by: stmt.partition_by.as_ref(),
-                    cluster_by: stmt.cluster_by.as_ref(),
-                },
-                false,
-            )
-            .map_err(|error| match error.analysis_kind() {
+        base.connection = self.resolve_with_connection_clause(stmt.with_connection.as_ref())?;
+        let (partition_by, cluster_by) = (stmt.partition_by.as_ref(), stmt.cluster_by.as_ref());
+        let has_layout =
+            stmt.partitions.is_some() || partition_by.is_some() || cluster_by.is_some();
+        let (partitions, (partition_by_list, cluster_by_list)) = if has_layout {
+            let in_paths = with_partition_columns.as_ref();
+            let in_paths = in_paths.map_or(&[][..], |columns| &columns.column_definition_list);
+            let scope = self.layout_scope_of(&mut base, in_paths, false);
+            let unsupported = |error: Error| match error.analysis_kind() {
                 Some(AnalysisKind::NameNotFound) if stmt.elements.is_none() => Error::unsupported(
                     "LOAD DATA that partitions or clusters by a column of the files, without a \
                      list of the columns",
                 ),
                 _ => error,
-            })?;
-
+            };
+            let partitions = (stmt.partitions.as_ref())
+                .map(|clause| self.resolve_loaded_partitions(clause, &scope))
+                .transpose()
+                .map_err(unsupported)?;
+            let layout = self
+                .resolve_partition_and_cluster(partition_by, cluster_by, &scope)
+                .map_err(unsupported)?;
+            (partitions, layout)
+        } else {
+            Default::default()
+        };
         Ok(r::Statement::LoadData(r::LoadDataStmt {
             insertion_mode: stmt.insertion_mode,
             base,
-            partitions: storage.partitions,
-            partition_by_list: storage.partition_by_list,
-            cluster_by_list: storage.cluster_by_list,
+            partitions,
+            partition_by_list,
+            cluster_by_list,
             with_partition_columns,
             from_files_option_list,
         }))

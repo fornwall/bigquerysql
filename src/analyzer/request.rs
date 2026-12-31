@@ -174,7 +174,11 @@ impl<'a> Request<'a> {
         match &self.statement.kind {
             S::CreateProcedure(_) => return Ok(()),
             S::CreateTable(create) => {
-                ddl::reject_malformed_created_name("table", &create.name, create.scope)?;
+                ddl::reject_malformed_created_name(
+                    "table",
+                    &create.name,
+                    create.head.is_temporary(),
+                )?;
             }
             S::CreateModel(create) => {
                 ddl::reject_malformed_model(create)?;
@@ -212,9 +216,7 @@ impl<'a> Request<'a> {
     /// else.
     fn refuse_to_follow_a_temporary_function(&self) -> Result<()> {
         let created = match &self.statement.unhinted().kind {
-            S::CreateFunction(create) if create.scope != ast::CreateScope::Temporary => {
-                "CREATE FUNCTION"
-            }
+            S::CreateFunction(create) if !create.head.is_temporary() => "CREATE FUNCTION",
             S::CreateTableFunction(_) => "CREATE TABLE FUNCTION",
             _ => return Ok(()),
         };
@@ -327,14 +329,16 @@ fn lists_set_before_analysis(
     use OptionTarget as O;
     let (target, list) = match &statement.kind {
         S::CreateTable(create) => (O::Table, create.options.as_ref()),
-        S::CreateSnapshotTable(create) if !create.is_or_replace => {
+        S::CreateSnapshotTable(create) if !create.head.is_or_replace => {
             (O::SnapshotTable, create.options.as_ref())
         }
         S::CreateView(create) if create.kind == ast::ViewKind::Materialized => {
             (O::MaterializedView, create.options.as_ref())
         }
-        S::CreateSchema(create) if !create.is_or_replace => (O::Schema, create.options.as_ref()),
-        S::CreateExternalSchema(create) if !create.is_or_replace => {
+        S::CreateSchema(create) if !create.head.is_or_replace => {
+            (O::Schema, create.options.as_ref())
+        }
+        S::CreateExternalSchema(create) if !create.head.is_or_replace => {
             (O::ExternalSchema, Some(&create.options))
         }
         S::CreateIndex(create) if create.index_type == ast::IndexType::Vector => {

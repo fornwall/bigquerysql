@@ -7,7 +7,7 @@ node! {
         unnest: Option<IndexUnnestExpressionList>, items: IndexItemList,
         storing: Option<IndexStoringExpressionList>, partition_by: Option<PartitionBy>,
         with_connection: Option<WithConnectionClause>, options: Option<OptionsList>,
-        -is_unique: bool, -index_type: IndexType, -is_or_replace: bool, -is_if_not_exists: bool,
+        -is_unique: bool, -index_type: IndexType, -head: CreateHead,
     } as match (*is_unique, index_type.label()) {
         (false, None) => "CreateIndexStatement".to_string(),
         (false, Some(kind)) => format!("CreateIndexStatement({kind})"),

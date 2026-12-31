@@ -6,7 +6,7 @@ node! {
         name: PathExpression, node_tables: Option<GraphElementTableList>,
         edge_tables: Option<GraphElementTableList>,
         with_connection: Option<WithConnectionClause>, options: Option<OptionsList>,
-        +scope: CreateScope, +is_or_replace: bool, +is_if_not_exists: bool,
+        +head: CreateHead,
     },
     /// The node or edge tables of a property graph definition.
     list GraphElementTableList { GraphElementTable },

@@ -303,6 +303,18 @@ impl Modifier for bool {
     }
 }
 
+impl Modifier for CreateHead {
+    fn text(&self, _: &str) -> Option<String> {
+        let words = [
+            self.scope.label(),
+            self.is_or_replace.then_some("is_or_replace"),
+            self.is_if_not_exists.then_some("is_if_not_exists"),
+        ];
+        let words = Vec::from_iter(words.into_iter().flatten());
+        (!words.is_empty()).then(|| words.join(", "))
+    }
+}
+
 impl Modifier for AnySomeAll {
     fn text(&self, _: &str) -> Option<String> {
         Some(self.keyword().to_string())
@@ -320,8 +332,8 @@ macro_rules! modifiers {
 }
 
 modifiers! {
-    |_, label| label.to_string() => BoundaryType, CreateScope, FrameUnit, GraphLabelOp,
-        GraphNodeReferenceKind, OrderingDirection, SqlSecurity, UnpivotNullFilter;
+    |_, label| label.to_string() => BoundaryType, FrameUnit, GraphLabelOp, GraphNodeReferenceKind,
+        OrderingDirection, SqlSecurity, UnpivotNullFilter;
     |_, label| label.to_lowercase() => LoadInsertionMode;
     |field, label| format!("{field}={label}") => DropMode, GeneratedMode, InsertMode,
         MergeMatchType, StoredMode;

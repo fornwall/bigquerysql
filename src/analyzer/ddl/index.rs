@@ -34,7 +34,7 @@ impl Analyzer<'_> {
         stmt: &ast::CreateIndexStatement,
     ) -> Result<r::Statement> {
         let kind = stmt.index_type.check_statement("CREATE", stmt.span)?;
-        let create_mode = create_mode_of!(stmt, "CREATE INDEX")?;
+        let create_mode = create_mode(stmt.span, stmt.head, "CREATE INDEX")?;
 
         let options_come_first = kind == r::IndexType::Vector;
         let mut option_list = if options_come_first {

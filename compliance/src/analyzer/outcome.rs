@@ -197,7 +197,7 @@ fn missing_table(case: &Case) -> Option<(Reason, String)> {
     let statement = fe::parse(&case.sql).ok()?;
     let query = match &statement.kind {
         StatementKind::Query(statement) => &statement.query,
-        StatementKind::CreateTable(create) if create.scope == CreateScope::Default => {
+        StatementKind::CreateTable(create) if create.head.scope == CreateScope::Default => {
             create.query.as_ref()?
         }
         StatementKind::CreateView(create) => create.source.query()?,

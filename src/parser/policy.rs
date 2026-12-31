@@ -1,4 +1,3 @@
-use super::create::CreateHead;
 use super::path::path_of;
 use super::*;
 
@@ -7,7 +6,7 @@ impl Parser<'_> {
         self.expect(kw::ROW);
         let has_access_keyword = self.eat(kw::ACCESS);
         self.expect(kw::POLICY);
-        let is_if_not_exists = self.parse_if_not_exists();
+        let head = self.parse_create_if_not_exists(head);
         let name = self.at_identifier().then(|| self.parse_identifier());
         self.expect(kw::ON);
         let target = self.parse_path_expression();
@@ -32,8 +31,7 @@ impl Parser<'_> {
             grant_to,
             filter_using: self.parse_filter_using_clause(),
             has_access_keyword,
-            is_or_replace: head.is_or_replace,
-            is_if_not_exists,
+            head,
             span: head.start.to(self.prev_span()),
         }
         .into()

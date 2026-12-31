@@ -32,8 +32,8 @@ pub(crate) fn statement_check(statement: &ast::Statement) -> StatementCheck {
         | S::SingleAssignment(_)
         | S::AssignmentFromStruct(_)
         | S::CreateProcedure(_) => Continue,
-        S::CreateTable(table) if table.scope == ast::CreateScope::Temporary => Skip,
-        S::CreateFunction(function) if function.scope == ast::CreateScope::Temporary => Continue,
+        S::CreateTable(table) if table.head.is_temporary() => Skip,
+        S::CreateFunction(function) if function.head.is_temporary() => Continue,
         S::CreateView(view) if view.kind != ast::ViewKind::View => Skip,
         S::CreateTable(_)
         | S::CreateFunction(_)

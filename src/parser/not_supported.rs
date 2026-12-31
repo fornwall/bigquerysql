@@ -1,6 +1,5 @@
 //! Statements GoogleSQL has and BigQuery lacks, read for the syntax errors in them alone.
 
-use super::create::CreateHead;
 use super::*;
 
 impl Parser<'_> {
@@ -196,6 +195,8 @@ impl Parser<'_> {
     }
 
     pub(super) fn parse_create_live_table(&mut self, head: CreateHead) -> Statement {
+        let scope = self.prev_span();
+        self.expect_all(&[kw::LIVE, kw::TABLE]);
         self.parse_if_not_exists();
         self.parse_maybe_dashed_path_expression();
         self.parse_optional_table_element_list();
@@ -204,9 +205,9 @@ impl Parser<'_> {
         self.parse_optional_with_connection_clause();
         self.parse_optional_options_list();
         self.eat(kw::AS).then(|| self.parse_query_after_as());
-        if let Some(scope_span) = head.scope_span {
+        if head.scope != CreateScope::Default {
             self.fail(
-                scope_span,
+                scope,
                 "TEMP, TEMPORARY, PUBLIC, or PRIVATE modifiers are not supported for LIVE TABLE",
             );
         }

@@ -148,7 +148,7 @@ impl Analyzer<'_> {
         stmt: &ast::CreateFunctionStatement,
     ) -> Result<r::Statement> {
         let name = &stmt.declaration.name;
-        if stmt.scope == ast::CreateScope::Temporary {
+        if stmt.head.is_temporary() {
             if name.names.len() > 1 || name.names.iter().any(|id| id.name.contains('.')) {
                 reject!(
                     name.span,
@@ -162,8 +162,8 @@ impl Analyzer<'_> {
             }
         }
         self.preflight_query_snapshot_parameters(stmt.as_node())?;
-        let create_mode = create_mode_of!(stmt, "CREATE FUNCTION")?;
-        let is_temp = is_temp(stmt.span, stmt.scope, "CREATE FUNCTION")?;
+        let create_mode = create_mode(stmt.span, stmt.head, "CREATE FUNCTION")?;
+        let is_temp = is_temp(stmt.span, stmt.head, "CREATE FUNCTION")?;
 
         let arguments = self.resolve_function_parameters(
             &stmt.declaration.parameters,
@@ -326,11 +326,11 @@ impl Analyzer<'_> {
         &mut self,
         stmt: &ast::CreateTableFunctionStatement,
     ) -> Result<r::Statement> {
-        if is_temp(stmt.span, stmt.scope, "CREATE TABLE FUNCTION")? {
+        if is_temp(stmt.span, stmt.head, "CREATE TABLE FUNCTION")? {
             reject!("CREATE TEMPORARY TABLE FUNCTION statements are not currently supported.");
         }
         self.preflight_query_snapshot_parameters(stmt.as_node())?;
-        let create_mode = create_mode_of!(stmt, "CREATE TABLE FUNCTION")?;
+        let create_mode = create_mode(stmt.span, stmt.head, "CREATE TABLE FUNCTION")?;
         if let Some(connection) = &stmt.with_connection
             && stmt.language.is_none()
         {

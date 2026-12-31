@@ -1,4 +1,3 @@
-use super::create::CreateHead;
 use super::*;
 
 impl Parser<'_> {
@@ -13,14 +12,12 @@ impl Parser<'_> {
             p.parse_graph_element_table_list()
         };
         CreatePropertyGraphStatement {
-            is_if_not_exists: self.parse_if_not_exists(),
+            head: self.parse_create_if_not_exists(head),
             name: self.parse_path_expression(),
             node_tables: self.eat(kw::NODE).then(|| tables(self)),
             edge_tables: self.eat(kw::EDGE).then(|| tables(self)),
             with_connection: self.parse_optional_with_connection_clause(),
             options: self.parse_optional_options_list(),
-            scope: head.scope,
-            is_or_replace: head.is_or_replace,
             span: head.start.to(self.prev_span()),
         }
         .into()

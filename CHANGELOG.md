@@ -21,6 +21,8 @@ and what is new. How each answer moved closer to BigQuery's is in the history of
   holds the name that GoogleSQL gives the construct and the operands that tables are looked up in.
   The nodes of the refused pipe operators, arguments and clauses are gone, as is
   `NotSupportedStatement`.
+- `head` of a `CREATE` statement in the parse tree, a `CreateHead`, holds the `scope`,
+  `is_or_replace` and `is_if_not_exists` that were fields of the statement.
 - `Catalog::resolve_external_query` is gone. `EXTERNAL_QUERY` is unsupported once its arguments are
   checked.
 

@@ -18,7 +18,7 @@ pub(super) fn layout_scope<'d>(
 }
 
 impl Analyzer<'_> {
-    pub(super) fn resolve_loaded_partitions(
+    pub(crate) fn resolve_loaded_partitions(
         &mut self,
         clause: &ast::AuxLoadDataPartitionsClause,
         scope: &Scope,
@@ -36,7 +36,7 @@ impl Analyzer<'_> {
         })
     }
 
-    pub(super) fn resolve_partition_and_cluster(
+    pub(crate) fn resolve_partition_and_cluster(
         &mut self,
         partition_by: Option<&ast::PartitionBy>,
         cluster_by: Option<&ast::ClusterBy>,

@@ -14,7 +14,7 @@ impl Analyzer<'_> {
         } else {
             "CREATE ROW POLICY"
         };
-        let create_mode = create_mode_of!(stmt, statement)?;
+        let create_mode = create_mode(stmt.span, stmt.head, statement)?;
         reject_policy_syntax_mismatch(stmt)?;
 
         let predicate = &stmt.filter_using.predicate;

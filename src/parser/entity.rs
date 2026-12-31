@@ -1,4 +1,3 @@
-use super::create::CreateHead;
 use super::*;
 use crate::ascii::AsciiCase as _;
 use crate::bigquery::entity::Entity;
@@ -52,7 +51,7 @@ impl Parser<'_> {
 
     pub(super) fn parse_create_entity(&mut self, head: CreateHead) -> Statement {
         let entity_type = self.parse_generic_entity_type();
-        let is_if_not_exists = self.parse_if_not_exists();
+        let head = self.parse_create_if_not_exists(head);
         let name = self.parse_path_expression();
         let options = self.parse_optional_options_list();
         let as_span = self.span();
@@ -74,9 +73,7 @@ impl Parser<'_> {
             options,
             body,
             with_condition,
-            scope: head.scope,
-            is_or_replace: head.is_or_replace,
-            is_if_not_exists,
+            head,
             span: head.start.to(self.prev_span()),
         }
         .into()

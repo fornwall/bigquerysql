@@ -7,10 +7,10 @@ impl Analyzer<'_> {
         &mut self,
         stmt: &ast::CreateSchemaStatement,
     ) -> Result<r::Statement> {
-        if stmt.is_or_replace {
+        if stmt.head.is_or_replace {
             reject!(stmt.span, "OR REPLACE is not allowed with CREATE SCHEMA.");
         }
-        let create_mode = create_mode_of!(stmt, "CREATE SCHEMA")?;
+        let create_mode = create_mode(stmt.span, stmt.head, "CREATE SCHEMA")?;
         Ok(r::Statement::CreateSchema(r::CreateSchemaStmt {
             name_path: identifier_vector(&stmt.name),
             create_mode,
@@ -28,13 +28,13 @@ impl Analyzer<'_> {
         &mut self,
         stmt: &ast::CreateConnectionStatement,
     ) -> Result<r::Statement> {
-        if stmt.is_or_replace && stmt.is_if_not_exists {
+        if stmt.head.is_or_replace && stmt.head.is_if_not_exists {
             reject!(
                 stmt.span,
                 "OR REPLACE and IF NOT EXISTS are mutually exclusive for CREATE CONNECTION."
             );
         }
-        let create_mode = create_mode_of!(stmt, "CREATE CONNECTION")?;
+        let create_mode = create_mode(stmt.span, stmt.head, "CREATE CONNECTION")?;
         let option_list =
             self.resolve_options_list(stmt.options.as_ref(), OptionTarget::Connection)?;
         Ok(r::Statement::CreateConnection(r::CreateConnectionStmt {
@@ -48,15 +48,15 @@ impl Analyzer<'_> {
         &mut self,
         stmt: &ast::CreateExternalSchemaStatement,
     ) -> Result<r::Statement> {
-        if stmt.is_or_replace {
+        if stmt.head.is_or_replace {
             reject!(
                 stmt.span,
                 "OR REPLACE is not allowed with CREATE EXTERNAL SCHEMA."
             );
         }
         let statement = "CREATE EXTERNAL SCHEMA";
-        let create_mode = create_mode_of!(stmt, statement)?;
-        let is_temp = is_temp(stmt.span, stmt.scope, statement)?;
+        let create_mode = create_mode(stmt.span, stmt.head, statement)?;
+        let is_temp = is_temp(stmt.span, stmt.head, statement)?;
         let connection = (stmt.with_connection.as_ref())
             .map(|clause| self.resolve_named_connection(clause))
             .transpose()?;

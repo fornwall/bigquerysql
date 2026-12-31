@@ -15,6 +15,27 @@ labelled_enum! {
     pub(super) fn label(self) -> Option<&'static str>;
 }
 
+/// The words of a `CREATE` statement around the kind of its object: `CREATE [OR REPLACE] [TEMP]
+/// kind [IF NOT EXISTS]`.
+#[derive(Debug, Clone, Copy)]
+pub struct CreateHead {
+    /// `CREATE`
+    pub start: Span,
+    /// The scope keyword.
+    pub scope: CreateScope,
+    /// `OR REPLACE`
+    pub is_or_replace: bool,
+    /// `IF NOT EXISTS`
+    pub is_if_not_exists: bool,
+}
+
+impl CreateHead {
+    /// Whether the statement creates a temporary object.
+    pub fn is_temporary(self) -> bool {
+        self.scope == CreateScope::Temporary
+    }
+}
+
 labelled_enum! {
     /// The `SQL SECURITY` of a view or procedure, or the `EXTERNAL SECURITY` of a function.
     pub enum SqlSecurity {
@@ -35,8 +56,7 @@ node! {
     ClusterBy { exprs: Vec<Expr> },
     /// `CREATE CONNECTION name [OPTIONS (...)]`.
     CreateConnectionStatement {
-        name: PathExpression, options: Option<OptionsList>, +is_or_replace: bool,
-        +is_if_not_exists: bool,
+        name: PathExpression, options: Option<OptionsList>, +head: CreateHead,
     },
     /// `WITH CONNECTION connection`.
     WithConnectionClause { connection: ConnectionClause },

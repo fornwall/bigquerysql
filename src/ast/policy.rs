@@ -10,8 +10,7 @@ node! {
         name: Option<PathExpression>,
         /// Whether the optional `ACCESS` keyword is written.
         -has_access_keyword: bool,
-        +is_or_replace: bool,
-        +is_if_not_exists: bool,
+        +head: CreateHead,
     },
     /// `GRANT TO (grantee, ...)`, or `TO grantee, ...` when `has_grant_keyword_and_parens` is
     /// false.

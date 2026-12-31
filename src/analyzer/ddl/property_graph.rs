@@ -56,8 +56,8 @@ impl Analyzer<'_> {
         &mut self,
         stmt: &ast::CreatePropertyGraphStatement,
     ) -> Result<r::Statement> {
-        let create_mode = create_mode_of!(stmt, "CREATE PROPERTY GRAPH")?;
-        let is_temp = is_temp(stmt.span, stmt.scope, "CREATE PROPERTY GRAPH")?;
+        let create_mode = create_mode(stmt.span, stmt.head, "CREATE PROPERTY GRAPH")?;
+        let is_temp = is_temp(stmt.span, stmt.head, "CREATE PROPERTY GRAPH")?;
 
         let [node_tables, edge_tables] = [&stmt.node_tables, &stmt.edge_tables]
             .map(|tables| tables.as_ref().map_or(&[][..], |list| list));

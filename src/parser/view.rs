@@ -1,10 +1,9 @@
-use super::create::CreateHead;
 use super::*;
 
 impl Parser<'_> {
     pub(super) fn parse_create_view(&mut self, head: CreateHead, kind: ViewKind) -> Statement {
         let recursive = self.eat_before(kw::RECURSIVE, kw::VIEW);
-        let is_if_not_exists = self.parse_if_not_exists();
+        let head = self.parse_create_if_not_exists(head);
         let name = self.parse_maybe_dashed_path_expression();
         let columns = self
             .at(TokenKind::LParen)
@@ -32,9 +31,7 @@ impl Parser<'_> {
             cluster_by,
             options,
             source,
-            scope: head.scope,
-            is_or_replace: head.is_or_replace,
-            is_if_not_exists,
+            head,
             recursive,
             sql_security,
             span: head.start.to(self.prev_span()),

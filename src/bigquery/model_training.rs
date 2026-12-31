@@ -367,7 +367,7 @@ impl<'a> Training<'a> {
                  statement."
             );
         }
-        if self.meets("warm_start=TRUE") == Some(true) && !stmt.is_or_replace {
+        if self.meets("warm_start=TRUE") == Some(true) && !stmt.head.is_or_replace {
             reject!(
                 "warm_start model option can only be used with a CREATE OR REPLACE model query."
             );

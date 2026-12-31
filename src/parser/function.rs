@@ -1,4 +1,3 @@
-use super::create::CreateHead;
 use super::*;
 use crate::ascii::AsciiCase as _;
 use crate::parser::script::HeadLookback;
@@ -7,7 +6,7 @@ const TEMPLATED_RETURNS: &str = "Templated types are not allowed in the RETURNS 
 
 impl Parser<'_> {
     pub(super) fn parse_create_table_function(&mut self, head: CreateHead) -> Statement {
-        let is_if_not_exists = self.parse_if_not_exists();
+        let head = self.parse_create_if_not_exists(head);
         let name = self.parse_path_expression();
         let after_name = self.empty_span_after_prev();
         let parameters = (self.at(TokenKind::LParen)).then(|| self.parse_function_parameters());
@@ -71,9 +70,7 @@ impl Parser<'_> {
             language,
             with_connection,
             body,
-            scope: head.scope,
-            is_or_replace: head.is_or_replace,
-            is_if_not_exists,
+            head,
             sql_security,
             span: head.start.to(self.prev_span()),
         }
@@ -85,7 +82,7 @@ impl Parser<'_> {
         head: CreateHead,
         is_aggregate: bool,
     ) -> Statement {
-        let is_if_not_exists = self.parse_if_not_exists();
+        let head = self.parse_create_if_not_exists(head);
         let name = self.parse_path_expression();
         self.require_or(TokenKind::LParen, &["."]);
         let declaration = self.parse_function_declaration(name);
@@ -133,10 +130,8 @@ impl Parser<'_> {
             connection,
             body,
             options,
-            scope: head.scope,
-            is_or_replace: head.is_or_replace,
+            head,
             is_aggregate,
-            is_if_not_exists,
             is_remote,
             sql_security,
             determinism,
@@ -146,7 +141,7 @@ impl Parser<'_> {
     }
 
     pub(super) fn parse_create_procedure(&mut self, head: CreateHead) -> Statement {
-        let is_if_not_exists = self.parse_if_not_exists();
+        let head = self.parse_create_if_not_exists(head);
         let name = self.parse_path_expression();
         self.require_or(TokenKind::LParen, &["."]);
         let (parameters, span) = self.parenthesized(|p| {
@@ -192,9 +187,7 @@ impl Parser<'_> {
             connection,
             language,
             code,
-            scope: head.scope,
-            is_or_replace: head.is_or_replace,
-            is_if_not_exists,
+            head,
             external_security,
             span: head.start.to(self.prev_span()),
         }

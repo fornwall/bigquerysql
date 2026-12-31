@@ -1,17 +1,6 @@
 use super::*;
 use crate::bigquery::entity::Entity;
 
-/// `CREATE [OR REPLACE] [TEMP | TEMPORARY | PUBLIC | PRIVATE]`, which starts every `CREATE`
-/// statement.
-
-#[derive(Clone, Copy)]
-pub(super) struct CreateHead {
-    pub start: Span,
-    pub is_or_replace: bool,
-    pub scope: CreateScope,
-    pub scope_span: Option<Span>,
-}
-
 impl Parser<'_> {
     pub(super) fn parse_create_statement(&mut self) -> Statement {
         let head = self.parse_create_head();
@@ -66,10 +55,7 @@ impl Parser<'_> {
             },
             Some(kw::PROCEDURE) => Self::parse_create_procedure,
             Some(kw::MODEL) => Self::parse_create_model,
-            Some(kw::LIVE) => |p, head| {
-                p.expect(kw::TABLE);
-                p.parse_create_live_table(head)
-            },
+            Some(kw::LIVE) => return self.parse_create_live_table(head),
             Some(kw::CONSTANT) => Self::parse_create_constant,
             Some(kw::ROW) => return self.parse_create_row_access_policy(head),
             Some(kw::UNIQUE | kw::NULL_FILTERED | kw::SEARCH | kw::VECTOR | kw::AI | kw::INDEX) => {
@@ -120,14 +106,13 @@ impl Parser<'_> {
             start,
             is_or_replace,
             scope: scope.unwrap_or(CreateScope::Default),
-            scope_span: scope.map(|_| self.prev_span()),
+            is_if_not_exists: false,
         }
     }
 
     fn parse_create_schema(&mut self, head: CreateHead) -> Statement {
         CreateSchemaStatement {
-            is_or_replace: head.is_or_replace,
-            is_if_not_exists: self.parse_if_not_exists(),
+            head: self.parse_create_if_not_exists(head),
             name: self.parse_path_expression(),
             collate: self.parse_default_collate_clause(),
             options: self.parse_optional_options_list(),
@@ -138,9 +123,7 @@ impl Parser<'_> {
 
     fn parse_create_external_schema(&mut self, head: CreateHead) -> Statement {
         CreateExternalSchemaStatement {
-            scope: head.scope,
-            is_or_replace: head.is_or_replace,
-            is_if_not_exists: self.parse_if_not_exists(),
+            head: self.parse_create_if_not_exists(head),
             name: self.parse_path_expression(),
             with_connection: self.parse_optional_with_connection_clause(),
             options: {
@@ -154,8 +137,7 @@ impl Parser<'_> {
 
     fn parse_create_connection(&mut self, head: CreateHead) -> Statement {
         CreateConnectionStatement {
-            is_or_replace: head.is_or_replace,
-            is_if_not_exists: self.parse_if_not_exists(),
+            head: self.parse_create_if_not_exists(head),
             name: self.parse_path_expression(),
             options: self.parse_optional_options_list(),
             span: head.start.to(self.prev_span()),
@@ -176,6 +158,12 @@ impl Parser<'_> {
 
     pub(super) fn parse_if_exists(&mut self) -> bool {
         self.eat_all(&[kw::IF, kw::EXISTS])
+    }
+
+    /// `head` with the `IF NOT EXISTS` at the cursor.
+    pub(super) fn parse_create_if_not_exists(&mut self, mut head: CreateHead) -> CreateHead {
+        head.is_if_not_exists = self.parse_if_not_exists();
+        head
     }
 
     pub(super) fn parse_if_not_exists(&mut self) -> bool {

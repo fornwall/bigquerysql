@@ -59,7 +59,7 @@ impl IndexType {
             ),
             (
                 "OR REPLACE clause",
-                (stmt.is_or_replace && self != IndexType::Vector).then_some(stmt.span),
+                (stmt.head.is_or_replace && self != IndexType::Vector).then_some(stmt.span),
             ),
             (
                 "STORING clause",

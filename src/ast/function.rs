@@ -8,18 +8,11 @@ node! {
     CreateFunctionStatement {
         declaration: FunctionDeclaration, returns: Option<Type>, language: Option<Identifier>,
         connection: Option<WithConnectionClause>, body: Option<FunctionBody>,
-        options: Option<OptionsList>, -scope: CreateScope, -is_or_replace: bool,
-        -is_aggregate: bool, -is_if_not_exists: bool, -is_remote: bool,
+        options: Option<OptionsList>, -head: CreateHead,
+        -is_aggregate: bool, -is_remote: bool,
         -sql_security: SqlSecurity, -determinism: DeterminismLevel,
     } as {
-        let label = with_modifiers(
-            "CreateFunctionStatement",
-            &[
-                scope.label(),
-                is_or_replace.then_some("is_or_replace"),
-                is_if_not_exists.then_some("is_if_not_exists"),
-            ],
-        );
+        let label = with_modifiers("CreateFunctionStatement", &[head.text("").as_deref()]);
         let label = with_modifiers(label, &[is_aggregate.then_some("is_aggregate=true")]);
         with_modifiers(with_modifiers(label, &[sql_security.label()]), &[determinism.label()])
     },
@@ -52,7 +45,7 @@ node! {
         declaration: FunctionDeclaration, returns: Option<TvfSchema>,
         options: Option<OptionsList>, language: Option<Identifier>,
         with_connection: Option<WithConnectionClause>, body: Option<FunctionBody>,
-        +scope: CreateScope, +is_or_replace: bool, +is_if_not_exists: bool,
+        +head: CreateHead,
         -sql_security: SqlSecurity,
     },
     /// `CREATE PROCEDURE name(parameters) [OPTIONS (...)]` with a `BEGIN ... END` body, or with
@@ -60,17 +53,9 @@ node! {
     CreateProcedureStatement {
         name: PathExpression, parameters: FunctionParameters, options: Option<OptionsList>,
         body: Option<Script>, connection: Option<WithConnectionClause>,
-        language: Option<Identifier>, code: Option<Expr>, -scope: CreateScope,
-        -is_or_replace: bool, -is_if_not_exists: bool, -external_security: SqlSecurity,
+        language: Option<Identifier>, code: Option<Expr>, -head: CreateHead, -external_security: SqlSecurity,
     } as with_modifiers(
-        with_modifiers(
-            "CreateProcedureStatement",
-            &[
-                scope.label(),
-                is_or_replace.then_some("is_or_replace"),
-                is_if_not_exists.then_some("is_if_not_exists"),
-            ],
-        ),
+        with_modifiers("CreateProcedureStatement", &[head.text("").as_deref()]),
         &[external_security.label().map(|security| security.replace("SQL", "EXTERNAL")).as_deref()],
     ),
     /// The body of a function: a query for a table function, a SQL expression, or a code

@@ -1,4 +1,3 @@
-use super::create::CreateHead;
 use super::*;
 
 impl Parser<'_> {
@@ -13,7 +12,7 @@ impl Parser<'_> {
         &mut self,
         head: CreateHead,
     ) -> CreateTableStatement {
-        let is_if_not_exists = self.parse_if_not_exists();
+        let head = self.parse_create_if_not_exists(head);
         let name = self.parse_maybe_dashed_path_expression();
         let elements = self.parse_optional_table_element_list();
         if self.at(kw::PRIMARY) {
@@ -41,15 +40,13 @@ impl Parser<'_> {
             with_connection: self.parse_optional_with_connection_clause(),
             options: self.parse_optional_options_list(),
             query: None,
-            scope: head.scope,
-            is_or_replace: head.is_or_replace,
-            is_if_not_exists,
+            head,
             span: head.start.to(self.prev_span()),
         }
     }
 
     pub(super) fn parse_create_external_table(&mut self, head: CreateHead) -> Statement {
-        let is_if_not_exists = self.parse_if_not_exists();
+        let head = self.parse_create_if_not_exists(head);
         let name = self.parse_maybe_dashed_path_expression();
         let elements = self.parse_optional_table_element_list();
         let like_path = self.parse_like_path_expression();
@@ -75,9 +72,7 @@ impl Parser<'_> {
             with_partition_columns,
             with_connection,
             options: options.unwrap_or_else(|| (Vec::new(), head.start).into()),
-            scope: head.scope,
-            is_or_replace: head.is_or_replace,
-            is_if_not_exists,
+            head,
             span: head.start.to(self.prev_span()),
         }
         .into()
@@ -86,7 +81,7 @@ impl Parser<'_> {
     pub(super) fn parse_create_snapshot(&mut self, head: CreateHead) -> Statement {
         let is_table = self.eat(kw::TABLE);
         let object = (!is_table).then(|| self.expect_schema_object_kind());
-        let is_if_not_exists = self.parse_if_not_exists();
+        let head = self.parse_create_if_not_exists(head);
         let name = self.parse_maybe_dashed_path_expression();
         self.expect(kw::CLONE);
         let clone_from = self.parse_table_data_source(false);
@@ -96,8 +91,7 @@ impl Parser<'_> {
                 name,
                 clone_from,
                 options,
-                is_or_replace: head.is_or_replace,
-                is_if_not_exists,
+                head,
                 span: head.start.to(self.prev_span()),
             }
             .into(),

@@ -16,9 +16,8 @@ pub(super) mod schema;
 mod view;
 
 pub(super) use columns::{column_attributes, resolve_column_collation, resolve_default_collation};
-pub(super) use create_table::{
-    CreateTableClauses, StorageClauses, reject_malformed_created_name, reject_replacing_a_snapshot,
-};
+pub(crate) use create_table::reject_malformed_created_name;
+pub(super) use create_table::{CreateTableClauses, reject_replacing_a_snapshot};
 pub(super) use keys::ColumnIndex;
 pub(super) use model::reject_malformed_model;
 pub(crate) use partitioning::is_constant_expression;
@@ -26,26 +25,9 @@ pub(super) use query_output::{AssignedColumn, CREATE_AS_PRODUCER, QueryProducer}
 
 use super::*;
 
-/// The create mode of a statement node, called for example `CREATE TABLE` in errors.
-macro_rules! create_mode_of {
-    ($stmt:expr, $name:expr) => {
-        $crate::analyzer::ddl::create_mode(
-            $stmt.span,
-            $stmt.is_or_replace,
-            $stmt.is_if_not_exists,
-            $name,
-        )
-    };
-}
-use create_mode_of;
-
-fn create_mode(
-    span: Span,
-    is_or_replace: bool,
-    is_if_not_exists: bool,
-    statement: &str,
-) -> Result<r::CreateMode> {
-    match (is_or_replace, is_if_not_exists) {
+/// The create mode of `statement`, such as `CREATE TABLE`.
+fn create_mode(span: Span, head: ast::CreateHead, statement: &str) -> Result<r::CreateMode> {
+    match (head.is_or_replace, head.is_if_not_exists) {
         (true, true) => Err(invalid!(
             span,
             "{statement} cannot have both OR REPLACE and IF NOT EXISTS"
@@ -57,8 +39,8 @@ fn create_mode(
 }
 
 /// Whether `statement`, such as `CREATE TABLE`, has the `TEMP` modifier.
-pub(super) fn is_temp(span: Span, scope: ast::CreateScope, statement: &str) -> Result<bool> {
-    match scope {
+pub(super) fn is_temp(span: Span, head: ast::CreateHead, statement: &str) -> Result<bool> {
+    match head.scope {
         ast::CreateScope::Default => Ok(false),
         ast::CreateScope::Temporary => Ok(true),
         ast::CreateScope::Public | ast::CreateScope::Private => Err(invalid!(

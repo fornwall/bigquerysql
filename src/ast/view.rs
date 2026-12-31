@@ -5,8 +5,7 @@ node! {
     CreateViewStatement {
         -kind: ViewKind, name: PathExpression, columns: Option<ColumnWithOptionsList>,
         partition_by: Option<PartitionBy>, cluster_by: Option<ClusterBy>,
-        options: Option<OptionsList>, source: ViewSource, +scope: CreateScope,
-        +is_or_replace: bool, +is_if_not_exists: bool, +sql_security: SqlSecurity,
+        options: Option<OptionsList>, source: ViewSource, +head: CreateHead, +sql_security: SqlSecurity,
         +recursive: bool,
     } as kind.node_name(),
     /// Where a view gets its rows.

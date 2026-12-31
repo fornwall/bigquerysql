@@ -21,7 +21,7 @@ const PSEUDO_COLUMNS: [(&str, Type); 2] = [
 ];
 
 pub(crate) fn reject_replacing_a_snapshot(stmt: &ast::CreateSnapshotTableStatement) -> Result<()> {
-    if stmt.is_or_replace {
+    if stmt.head.is_or_replace {
         reject!(
             stmt.span,
             "OR REPLACE is not allowed with CREATE SNAPSHOT TABLE."
@@ -35,7 +35,7 @@ impl Analyzer<'_> {
         &mut self,
         stmt: &ast::CreateTableStatement,
     ) -> Result<r::Statement> {
-        reject_malformed_created_name("table", &stmt.name, stmt.scope)?;
+        reject_malformed_created_name("table", &stmt.name, stmt.head.is_temporary())?;
         if let Some(error) = missing_connection(stmt) {
             return Err(error);
         }
@@ -58,30 +58,26 @@ impl Analyzer<'_> {
             elements: stmt.elements.as_ref(),
             options: stmt.options.as_ref(),
             collate: stmt.collate.as_ref(),
-            scope: stmt.scope,
-            is_or_replace: stmt.is_or_replace,
-            is_if_not_exists: stmt.is_if_not_exists,
+            head: stmt.head,
             query: stmt.query.as_ref(),
             like_path: stmt.like_path.as_ref(),
         })?;
-        let storage = self.resolve_table_storage(
-            &mut base,
-            &StorageClauses {
-                with_connection: stmt.with_connection.as_ref(),
-                partition_columns: None,
-                partitions: None,
-                partition_by: stmt.partition_by.as_ref(),
-                cluster_by: stmt.cluster_by.as_ref(),
-            },
-            query.is_some(),
-        )?;
+        base.connection = self.resolve_with_connection_clause(stmt.with_connection.as_ref())?;
+        let (partition_by, cluster_by) = (stmt.partition_by.as_ref(), stmt.cluster_by.as_ref());
+        let (partition_by_list, cluster_by_list) = if partition_by.is_some() || cluster_by.is_some()
+        {
+            let scope = self.layout_scope_of(&mut base, &[], query.is_some());
+            self.resolve_partition_and_cluster(partition_by, cluster_by, &scope)?
+        } else {
+            Default::default()
+        };
         let source = match (query, source) {
             (Some(query), _) => {
                 self.defer_value_table_error("TABLE", query.is_value_table);
                 Some(r::CreateTableSource::Query(query))
             }
             (None, Some(source)) => {
-                if stmt.scope != ast::CreateScope::Temporary {
+                if !stmt.head.is_temporary() {
                     self.report_lookup_failure(&stmt.name)?;
                 }
                 if !base.column_definition_list.is_empty() {
@@ -111,8 +107,8 @@ impl Analyzer<'_> {
         };
         Ok(r::Statement::CreateTable(r::CreateTableStmt {
             base,
-            partition_by_list: storage.partition_by_list,
-            cluster_by_list: storage.cluster_by_list,
+            partition_by_list,
+            cluster_by_list,
             source,
         }))
     }
@@ -121,7 +117,7 @@ impl Analyzer<'_> {
         &mut self,
         stmt: &ast::CreateExternalTableStatement,
     ) -> Result<r::Statement> {
-        if stmt.scope == ast::CreateScope::Temporary {
+        if stmt.head.is_temporary() {
             reject!(stmt.span, "CREATE TEMP EXTERNAL TABLE is not supported");
         }
         if let Some(like) = &stmt.like_path {
@@ -136,9 +132,7 @@ impl Analyzer<'_> {
             elements: stmt.elements.as_ref(),
             options: Some(&stmt.options),
             collate: stmt.collate.as_ref(),
-            scope: stmt.scope,
-            is_or_replace: stmt.is_or_replace,
-            is_if_not_exists: stmt.is_if_not_exists,
+            head: stmt.head,
             query: None,
             like_path: None,
         })?;
@@ -162,7 +156,7 @@ impl Analyzer<'_> {
         stmt: &ast::CreateSnapshotTableStatement,
     ) -> Result<r::Statement> {
         reject_replacing_a_snapshot(stmt)?;
-        let create_mode = create_mode_of!(stmt, "CREATE SNAPSHOT TABLE")?;
+        let create_mode = create_mode(stmt.span, stmt.head, "CREATE SNAPSHOT TABLE")?;
         let source = &stmt.clone_from;
         let snapshot = self.source_snapshot(source)?;
         self.report_lookup_failure(&stmt.name)?;
@@ -237,8 +231,8 @@ impl Analyzer<'_> {
             }
         };
 
-        let create_mode = create_mode_of!(ast, ast.statement)?;
-        let is_temp = is_temp(ast.span, ast.scope, ast.statement)?;
+        let create_mode = create_mode(ast.span, ast.head, ast.statement)?;
+        let is_temp = is_temp(ast.span, ast.head, ast.statement)?;
         let option_list = self.resolve_options_list(ast.options, ast.option_target)?;
         if is_temp && !option_list.is_empty() {
             reject!("OPTIONS on temporary tables are not supported");
@@ -287,20 +281,14 @@ impl Analyzer<'_> {
         Ok((base, query))
     }
 
-    /// Resolves how the new `table` is stored, and sets its connection.
-    pub(crate) fn resolve_table_storage(
+    /// The names that the clauses for the layout of the new `table` see. Unless it stores the
+    /// result of a query, these get its pseudo-columns too.
+    pub(crate) fn layout_scope_of(
         &mut self,
         table: &mut r::CreateTableBase,
-        clauses: &StorageClauses<'_>,
+        columns_in_paths: &[r::ColumnDefinition],
         has_query: bool,
-    ) -> Result<TableStorage> {
-        table.connection = self.resolve_with_connection_clause(clauses.with_connection)?;
-        let has_layout = clauses.partitions.is_some()
-            || clauses.partition_by.is_some()
-            || clauses.cluster_by.is_some();
-        if !has_layout {
-            return Ok(TableStorage::default());
-        }
+    ) -> Scope {
         if !has_query {
             let producer = to_path_literal(&table.name_path);
             table.pseudo_column_list = PSEUDO_COLUMNS
@@ -308,23 +296,8 @@ impl Analyzer<'_> {
                 .map(|(name, ty)| self.new_column(&producer, name, ty))
                 .collect();
         }
-        let in_paths = clauses.partition_columns.into_iter();
-        let in_paths = in_paths.flat_map(|columns| &columns.column_definition_list);
-        let scope = layout_scope(
-            table.column_definition_list.iter().chain(in_paths),
-            &table.pseudo_column_list,
-        );
-        let partitions = clauses
-            .partitions
-            .map(|clause| self.resolve_loaded_partitions(clause, &scope))
-            .transpose()?;
-        let (partition_by_list, cluster_by_list) =
-            self.resolve_partition_and_cluster(clauses.partition_by, clauses.cluster_by, &scope)?;
-        Ok(TableStorage {
-            partitions,
-            partition_by_list,
-            cluster_by_list,
-        })
+        let columns = table.column_definition_list.iter().chain(columns_in_paths);
+        layout_scope(columns, &table.pseudo_column_list)
     }
 
     fn column_definitions_of(
@@ -407,13 +380,13 @@ impl Analyzer<'_> {
 pub(crate) fn reject_malformed_created_name(
     object: &str,
     name: &ast::PathExpression,
-    scope: ast::CreateScope,
+    is_temporary: bool,
 ) -> Result<()> {
     let message = if is_empty_path(name) {
         format!("Invalid {object} name \"{name}\"")
-    } else if scope == ast::CreateScope::Temporary && !is_temporary_table_path(name) {
+    } else if is_temporary && !is_temporary_table_path(name) {
         format!("Temporary {object}s may not be qualified")
-    } else if scope != ast::CreateScope::Temporary && is_session_path(name) {
+    } else if !is_temporary && is_session_path(name) {
         SESSION_NOT_ALLOWED.to_owned()
     } else {
         return Ok(());
@@ -439,27 +412,9 @@ pub(crate) struct CreateTableClauses<'a> {
     pub(crate) elements: Option<&'a ast::TableElementList>,
     pub(crate) options: Option<&'a ast::OptionsList>,
     pub(crate) collate: Option<&'a ast::Collate>,
-    pub(crate) scope: ast::CreateScope,
-    pub(crate) is_or_replace: bool,
-    pub(crate) is_if_not_exists: bool,
+    pub(crate) head: ast::CreateHead,
     pub(crate) query: Option<&'a ast::Query>,
     pub(crate) like_path: Option<&'a ast::PathExpression>,
-}
-
-/// The clauses that say how a table is stored.
-pub(crate) struct StorageClauses<'a> {
-    pub(crate) with_connection: Option<&'a ast::WithConnectionClause>,
-    pub(crate) partition_columns: Option<&'a r::WithPartitionColumns>,
-    pub(crate) partitions: Option<&'a ast::AuxLoadDataPartitionsClause>,
-    pub(crate) partition_by: Option<&'a ast::PartitionBy>,
-    pub(crate) cluster_by: Option<&'a ast::ClusterBy>,
-}
-
-#[derive(Default)]
-pub(crate) struct TableStorage {
-    pub(crate) partitions: Option<r::LoadedPartitions>,
-    pub(crate) partition_by_list: Vec<r::Expr>,
-    pub(crate) cluster_by_list: Vec<r::Expr>,
 }
 
 /// The kind of key among the constraints of a statement that defines no columns, a primary key

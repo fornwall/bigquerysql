@@ -48,8 +48,8 @@ impl Analyzer<'_> {
         let entity = entity_of(&stmt.entity_type);
         entity.check_statement("CREATE", stmt.span)?;
         let statement = format!("CREATE {}", stmt.entity_type.name);
-        let create_mode = create_mode_of!(stmt, &statement)?;
-        if is_temp(stmt.span, stmt.scope, &statement)? {
+        let create_mode = create_mode(stmt.span, stmt.head, &statement)?;
+        if is_temp(stmt.span, stmt.head, &statement)? {
             reject!(
                 stmt.span,
                 "CREATE TEMP {} is not supported",

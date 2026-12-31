@@ -31,7 +31,7 @@ impl Analyzer<'_> {
         if let Some(body) = &stmt.body {
             check_declarations_in_procedure(body)?;
         }
-        if is_temp(stmt.span, stmt.scope, "CREATE PROCEDURE")? {
+        if is_temp(stmt.span, stmt.head, "CREATE PROCEDURE")? {
             reject!(stmt.span, "CREATE TEMP PROCEDURE is not supported");
         }
         // BigQuery checks a strict procedure before it runs the statement that creates it. The errors
@@ -75,7 +75,7 @@ impl Analyzer<'_> {
         strict_modes: Vec<Option<r::Expr>>,
         is_checked: bool,
     ) -> Result<r::Statement> {
-        let create_mode = create_mode_of!(stmt, "CREATE PROCEDURE")?;
+        let create_mode = create_mode(stmt.span, stmt.head, "CREATE PROCEDURE")?;
         let arguments: Vec<_> = self
             .resolve_function_parameters(&stmt.parameters, DeclarationKind::Procedure, false)?
             .into_iter()

@@ -77,7 +77,7 @@ pub fn declares_temporary_function(statement: &ast::Statement) -> bool {
     matches!(
         &statement.kind,
         S::CreateFunction(function)
-            if function.scope == ast::CreateScope::Temporary
+            if function.head.is_temporary()
     )
 }
 

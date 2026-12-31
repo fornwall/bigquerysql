@@ -4,7 +4,7 @@
 use super::model;
 use crate::ascii::AsciiCase as _;
 use crate::ast::{
-    ConnectionClause, CreateScope, CreateTableStatement, Expr, Identifier, OptionsEntry, Statement,
+    ConnectionClause, CreateHead, CreateTableStatement, Expr, Identifier, OptionsEntry, Statement,
     StatementKind, WithConnectionClause,
 };
 use crate::bigquery::path::is_temporary_table_path;
@@ -15,21 +15,20 @@ use crate::error::Error;
 /// has no temporary object of the kind, or what is wrong with a table function that is not in
 /// Python.
 fn with_connection(statement: &Statement) -> Option<&WithConnectionClause> {
-    use CreateScope::Temporary;
     let clause = match &statement.unhinted().kind {
         StatementKind::CreateTable(create) => &create.with_connection,
-        StatementKind::CreateExternalTable(create) if create.scope != Temporary => {
+        StatementKind::CreateExternalTable(create) if !create.head.is_temporary() => {
             &create.with_connection
         }
         StatementKind::CreateExternalSchema(create) => &create.with_connection,
         StatementKind::CreateModel(create) if create.is_remote => &create.with_connection,
         StatementKind::CreateFunction(create) => &create.connection,
         StatementKind::CreateTableFunction(create)
-            if create.scope != Temporary && is_python(create.language.as_ref()) =>
+            if !create.head.is_temporary() && is_python(create.language.as_ref()) =>
         {
             &create.with_connection
         }
-        StatementKind::CreateProcedure(create) if create.scope != Temporary => &create.connection,
+        StatementKind::CreateProcedure(create) if !create.head.is_temporary() => &create.connection,
         StatementKind::ExportData(export) => &export.with_connection,
         StatementKind::LoadData(load) => &load.with_connection,
         _ => return None,
@@ -49,17 +48,15 @@ pub(crate) fn connection_found_before_analysis(
 ) -> Option<&WithConnectionClause> {
     let clause = with_connection(statement)?;
     let is_qualified =
-        |name, scope| scope == CreateScope::Temporary && !is_temporary_table_path(name);
+        |name, head: CreateHead| head.is_temporary() && !is_temporary_table_path(name);
     match &statement.unhinted().kind {
         StatementKind::ExportData(_) => return None,
-        StatementKind::CreateExternalSchema(create) if create.is_or_replace => return None,
-        StatementKind::CreateFunction(create) if create.scope == CreateScope::Temporary => {
+        StatementKind::CreateExternalSchema(create) if create.head.is_or_replace => return None,
+        StatementKind::CreateFunction(create) if create.head.is_temporary() => return None,
+        StatementKind::CreateTable(create) if is_qualified(&create.name, create.head) => {
             return None;
         }
-        StatementKind::CreateTable(create) if is_qualified(&create.name, create.scope) => {
-            return None;
-        }
-        StatementKind::CreateModel(create) if is_qualified(&create.name, create.scope) => {
+        StatementKind::CreateModel(create) if is_qualified(&create.name, create.head) => {
             return None;
         }
         StatementKind::LoadData(load) if load.is_temp && !in_script_or_session => return None,

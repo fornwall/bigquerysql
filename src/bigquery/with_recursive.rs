@@ -16,14 +16,13 @@ pub(crate) fn check_placement(
     if !mentions_recursive(stmt.span.text(src)) {
         return Ok(());
     }
-    let is_temporary = |scope| scope == ast::CreateScope::Temporary;
     let mut top_level = top_level_query(stmt).map_or_else(Vec::new, parenthesized_chain);
     let checks_queries = match &stmt.unhinted().kind {
-        K::CreateTable(create) if is_temporary(create.scope) && !in_script_or_session => {
+        K::CreateTable(create) if create.head.is_temporary() && !in_script_or_session => {
             return Ok(());
         }
-        K::CreateFunction(create) if is_temporary(create.scope) => return Ok(()),
-        K::CreateTableFunction(create) if is_temporary(create.scope) => return Ok(()),
+        K::CreateFunction(create) if create.head.is_temporary() => return Ok(()),
+        K::CreateTableFunction(create) if create.head.is_temporary() => return Ok(()),
         K::CreateView(view) if view.kind == ast::ViewKind::Approx => return Ok(()),
         K::CreateView(view) if view.kind == ast::ViewKind::Materialized => {
             top_level.clear();
