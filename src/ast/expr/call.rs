@@ -31,8 +31,10 @@ pub struct CallModifiers {
     pub having_modifier: Option<HavingModifier>,
     pub group_by: Option<Box<GroupBy>>,
     pub having: Option<Box<Having>>,
-    pub clamped_between: Option<ClampedBetweenModifier>,
-    pub with_report: Option<WithReportModifier>,
+    /// `CLAMPED BETWEEN low AND high`.
+    pub clamped_between: Option<NotSupported>,
+    /// `WITH REPORT [OPTIONS (...)]`.
+    pub with_report: Option<NotSupported>,
     pub order_by: Option<OrderBy>,
     pub limit_offset: Option<LimitOffset>,
 }
@@ -73,11 +75,4 @@ labelled_enum! {
         Min => "MIN",
     }
     pub fn label(self) -> &'static str;
-}
-
-node! {
-    /// `CLAMPED BETWEEN low AND high` in a differentially private aggregate call.
-    ClampedBetweenModifier { low: Expr, high: Expr },
-    /// `WITH REPORT [OPTIONS (...)]` in a differentially private aggregate call.
-    WithReportModifier { options: Option<OptionsList> },
 }

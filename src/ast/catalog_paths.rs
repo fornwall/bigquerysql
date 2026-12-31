@@ -193,17 +193,6 @@ impl<'a> Node<'a> {
                     found.recursive_view = create.recursive.then_some(&create.name);
                 }
                 Node::PipeOperator(PipeOperator {
-                    kind:
-                        PipeOperatorKind::RecursiveUnion {
-                            alias: Some(alias), ..
-                        },
-                    ..
-                }) => {
-                    scopes.push(scopes[scope].clone());
-                    scope = scopes.len() - 1;
-                    scopes[scope].ctes.push(alias.name.as_str());
-                }
-                Node::PipeOperator(PipeOperator {
                     kind: PipeOperatorKind::As(alias),
                     ..
                 }) => {

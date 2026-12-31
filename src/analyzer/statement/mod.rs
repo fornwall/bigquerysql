@@ -170,7 +170,7 @@ pub(super) fn resolve(analyzer: &mut Analyzer, stmt: &ast::Statement) -> Result<
         | S::Jump(_)
         | S::Return(_)
         | S::Raise(_) => Err(Error::unsupported("a statement that only a script runs")),
-        S::NotSupported(statement) => Err(crate::bigquery::statement_not_supported(statement)),
+        S::NotSupported(statement) => Err(not_supported(statement.name, statement.span)),
     }
     .map(Box::new)?;
     if let Some(error) =

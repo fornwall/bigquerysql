@@ -2,35 +2,31 @@ use super::*;
 
 impl Parser<'_> {
     /// Parses `INSERT`, `SET`, `REMOVE` or `[DETACH | NODETACH] DELETE`.
-    pub(super) fn parse_graph_dml_operator(&mut self) -> GqlDml {
+    pub(super) fn parse_graph_dml_operator(&mut self) -> NotSupported {
         let start = self.span();
         let mut values = Vec::new();
-        let verb = if self.eat(kw::INSERT) {
+        let name = if self.eat(kw::INSERT) {
             self.comma_separated(|p| p.parse_graph_insert_path(&mut values));
-            "INSERT"
+            "GqlInsert"
         } else if self.eat(kw::SET) {
             self.comma_separated(|p| p.parse_graph_set_item(&mut values));
-            "SET"
+            "GqlSet"
         } else if self.eat(kw::REMOVE) {
             self.comma_separated(|p| {
                 if !p.eat_graph_label_item() {
                     p.parse_path_expression();
                 }
             });
-            "REMOVE"
+            "GqlRemove"
         } else {
             if !self.eat(kw::DETACH) {
                 self.eat(kw::NODETACH);
             }
             self.expect(kw::DELETE);
             self.comma_separated(Self::parse_identifier);
-            "DELETE"
+            "GqlDelete"
         };
-        GqlDml {
-            verb,
-            values,
-            span: start.to(self.prev_span()),
-        }
+        self.not_supported(name, start, values)
     }
 
     fn parse_graph_insert_path(&mut self, values: &mut Vec<Expr>) {

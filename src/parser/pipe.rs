@@ -81,19 +81,20 @@ impl Parser<'_> {
                     |p| p.parse_expr(0),
                     Self::at_expression_start,
                 );
-                Kind::Assert(exprs)
+                not_supported("PipeAssert", exprs)
             },
             Some(kw::DESCRIBE) => |p| {
                 p.bump();
-                Kind::Describe
+                not_supported("PipeDescribe", Vec::new())
             },
             Some(kw::STATIC_DESCRIBE) => |p| {
                 p.bump();
-                Kind::StaticDescribe
+                not_supported("PipeStaticDescribe", Vec::new())
             },
             Some(kw::FINISH) => |p| {
                 p.bump();
-                Kind::Finish(p.parse_optional_hint())
+                p.parse_optional_hint();
+                not_supported("PipeFinish", Vec::new())
             },
             Some(kw::PIVOT) => |p| Kind::Pivot(Box::new(p.parse_pivot_clause())),
             Some(kw::UNPIVOT) => |p| Kind::Unpivot(Box::new(p.parse_unpivot_clause())),
@@ -104,13 +105,18 @@ impl Parser<'_> {
                 Kind::With(Box::new(with_clause))
             },
             Some(kw::CREATE) => Self::parse_pipe_create_table,
-            Some(kw::INSERT) => |p| Kind::Insert(Box::new(p.parse_insert(true))),
+            Some(kw::INSERT) => |p| {
+                p.parse_pipe_insert();
+                not_supported("PipeInsert", Vec::new())
+            },
             Some(kw::LOG) => |p| {
                 p.bump();
-                Kind::Log {
-                    hint: p.parse_optional_hint(),
-                    subpipeline: p.at(TokenKind::LParen).then(|| p.parse_subpipeline()),
-                }
+                p.parse_optional_hint();
+                let subpipeline = p.at(TokenKind::LParen).then(|| p.parse_subpipeline());
+                not_supported(
+                    "PipeLog",
+                    subpipeline.map(Expr::subquery).into_iter().collect(),
+                )
             },
             Some(kw::FORK) => |p| {
                 p.bump();
@@ -118,21 +124,13 @@ impl Parser<'_> {
                 if hint.is_none() && !p.at(TokenKind::LParen) {
                     p.fail_expected(&["(", "@ for hint"]);
                 }
-                Kind::Fork {
-                    hint,
-                    subpipelines: p.parse_subpipelines(),
-                }
+                not_supported("PipeFork", p.parse_subpipelines())
             },
             Some(kw::TEE) => |p| {
                 p.bump();
-                Kind::Tee {
-                    hint: p.parse_optional_hint(),
-                    subpipelines: if p.at(TokenKind::LParen) {
-                        p.parse_subpipelines()
-                    } else {
-                        Default::default()
-                    },
-                }
+                p.parse_optional_hint();
+                let subpipelines = p.at(TokenKind::LParen).then(|| p.parse_subpipelines());
+                not_supported("PipeTee", subpipelines.unwrap_or_default())
             },
             Some(kw::IF) => Self::parse_pipe_if,
             Some(kw::RECURSIVE) => Self::parse_pipe_recursive_union,
@@ -161,12 +159,12 @@ impl Parser<'_> {
     }
 
     fn parse_pipe_export_data(&mut self) -> PipeOperatorKind {
-        let start = self.bump();
-        let export = self.parse_export_data_without_query(start);
+        self.bump();
+        self.parse_export_data_target();
         if self.at(kw::AS) {
             self.fail(self.span(), "AS query is not allowed on pipe EXPORT DATA");
         }
-        PipeOperatorKind::ExportData(Box::new(export))
+        not_supported("PipeExportData", Vec::new())
     }
 
     fn parse_pipe_create_table(&mut self) -> PipeOperatorKind {
@@ -175,11 +173,11 @@ impl Parser<'_> {
         if self.at(kw::FUNCTION) {
             self.fail(self.span(), "Unexpected \"FUNCTION\"");
         }
-        let create = self.parse_create_table_without_query(head);
+        self.parse_create_table_without_query(head);
         if self.at(kw::AS) {
             self.fail(self.span(), "AS query is not allowed on pipe CREATE TABLE");
         }
-        PipeOperatorKind::CreateTable(Box::new(create))
+        not_supported("PipeCreateTable", Vec::new())
     }
 
     fn parse_window_clause_in_pipe(&mut self, select: &mut Select) {
@@ -292,7 +290,8 @@ impl Parser<'_> {
         }
     }
 
-    fn parse_subpipeline(&mut self) -> Subpipeline {
+    /// Parses `(|> operator |> operator ...)` as a query of the pipe input.
+    fn parse_subpipeline(&mut self) -> Query {
         self.recurse(|p| {
             let (operators, span) = p.parenthesized(|p| {
                 if p.at([kw::SELECT, kw::FROM]) || p.at_with_outside_expression() {
@@ -309,48 +308,41 @@ impl Parser<'_> {
                 }
                 p.parse_pipe_operators()
             });
-            Subpipeline { operators, span }
+            Query {
+                pipe_operators: operators,
+                ..Query::from_table(TableExpr::PipeJoinLhsPlaceholder { span }, span)
+            }
         })
     }
 
-    fn parse_subpipelines(&mut self) -> Vec<Subpipeline> {
-        let (subpipelines, _) = self
-            .comma_separated_with_trailing_comma(Self::parse_subpipeline, |p| {
-                p.at(TokenKind::LParen)
-            });
+    fn parse_subpipelines(&mut self) -> Vec<Expr> {
+        let (subpipelines, _) = self.comma_separated_with_trailing_comma(
+            |p| Expr::subquery(p.parse_subpipeline()),
+            |p| p.at(TokenKind::LParen),
+        );
         subpipelines
     }
 
     fn parse_pipe_if(&mut self) -> PipeOperatorKind {
-        let mut start = self.bump();
-        let hint = self.parse_optional_hint();
-        let mut cases = Vec::new();
+        self.bump();
+        self.parse_optional_hint();
+        let mut operands = Vec::new();
         loop {
-            let condition = self.parse_expr(0);
+            operands.push(self.parse_expr(0));
             self.expect(kw::THEN);
-            let subpipeline = self.parse_subpipeline();
-            cases.push(PipeIfCase {
-                span: start.to(subpipeline.span),
-                condition,
-                subpipeline,
-            });
-            match self.eat_span(kw::ELSEIF) {
-                Some(elseif) => start = elseif,
-                None => break,
+            operands.push(Expr::subquery(self.parse_subpipeline()));
+            if !self.eat(kw::ELSEIF) {
+                break;
             }
         }
-        let else_subpipeline = self.eat_span(kw::ELSE).map(|start| {
+        if let Some(start) = self.eat_span(kw::ELSE) {
             if self.at(kw::IF) {
                 self.fail(start, "Unexpected ELSE IF; Expected ELSEIF");
             }
             self.require_or(TokenKind::LParen, &["IF"]);
-            self.parse_subpipeline()
-        });
-        PipeOperatorKind::If {
-            hint,
-            cases,
-            else_subpipeline,
+            operands.push(Expr::subquery(self.parse_subpipeline()));
         }
+        not_supported("PipeIf", operands)
     }
 
     /// Parses a set operation, whose span leaves out a trailing comma.
@@ -399,7 +391,12 @@ impl Parser<'_> {
             }
             Some(parens) => self.fail_table_after_parens(parens),
         }
-        let input = self.parse_subquery_or_subpipeline();
+        let input = if self.at_nth(1, [TokenKind::PipeOperator, TokenKind::RParen]) {
+            self.parse_subpipeline()
+        } else {
+            *self.parse_parenthesized_query().0
+        };
+        let span = input.span;
         let alias = self.parse_optional_alias_with_required_as();
         if alias.is_none() && self.at_identifier() {
             self.fail(
@@ -407,21 +404,33 @@ impl Parser<'_> {
                 "The keyword \"AS\" is required before the alias for pipe RECURSIVE UNION",
             );
         }
-        PipeOperatorKind::RecursiveUnion {
-            metadata: Box::new(metadata),
-            recursion_depth,
-            input,
-            alias,
-        }
+        // The alias names the rows of the union in `input`, as that of a WITH entry would.
+        let with_clause = alias.map(|Alias { name, span }| {
+            let rows = Query::from_table(TableExpr::PipeJoinLhsPlaceholder { span }, span);
+            let entry = WithClauseEntry::Query(AliasedQuery {
+                name,
+                query: Box::new(rows),
+                modifiers: None,
+                span,
+            });
+            Box::new(WithClause {
+                recursive: false,
+                entries: vec![entry],
+                span,
+            })
+        });
+        let input = ParenthesizedQuery {
+            query: Box::new(input),
+            span,
+        };
+        let query = Query {
+            with_clause,
+            ..Query::bare(QueryBody::Primary(QueryPrimary::Parenthesized(input)), span)
+        };
+        not_supported("PipeRecursiveUnion", vec![Expr::subquery(query)])
     }
+}
 
-    fn parse_subquery_or_subpipeline(&mut self) -> RecursiveUnionInput {
-        let open = self.span();
-        if self.at_nth(1, [TokenKind::PipeOperator, TokenKind::RParen]) {
-            return RecursiveUnionInput::Subpipeline(self.parse_subpipeline());
-        }
-        let (mut query, close) = self.parse_parenthesized_query();
-        query.span = open.to(close);
-        RecursiveUnionInput::Query(query)
-    }
+fn not_supported(name: &'static str, operands: Vec<Expr>) -> PipeOperatorKind {
+    PipeOperatorKind::NotSupported { name, operands }
 }

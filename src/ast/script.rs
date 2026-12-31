@@ -4,8 +4,7 @@ node! {
     /// A multi-statement script, as [`parse_script`](crate::parse_script) returns it.
     Script {
         statements: StatementList,
-        /// The query parameters in the script, those of its
-        /// [`NotSupportedStatement`]s included.
+        /// The query parameters in the script, those that a [`NotSupported`] node leaves out included.
         -parameters: Vec<QueryParameter>,
     },
     /// The statements of a script or of a block or loop body.

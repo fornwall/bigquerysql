@@ -252,10 +252,9 @@ impl Analyzer<'_> {
             ast::TvfArgumentValue::Expr(expr) => {
                 span = expr.span();
                 let value = argument_value(expr);
-                if matches!(
-                    value,
-                    ast::Expr::Lambda { .. } | ast::Expr::FunctionRefArg { .. }
-                ) {
+                if matches!(value, ast::Expr::NotSupported(node)
+                    if ["Lambda", "FunctionRefArg"].contains(&node.name))
+                {
                     reject!(value.span(), "Lambda arguments are not implemented for TVF");
                 }
                 match expected {

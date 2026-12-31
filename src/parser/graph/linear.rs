@@ -54,7 +54,8 @@ impl Parser<'_> {
     fn parse_graph_statement(&mut self, operators: Vec<GqlOperator>) -> GqlOperator {
         let mut operators = self.parse_graph_linear_operators(operators);
         if self.at(DML_OPERATORS) {
-            operators.push(GqlOperator::Dml(Box::new(self.parse_graph_dml_operator())));
+            let operator = Box::new(self.parse_graph_dml_operator());
+            operators.push(GqlOperator::NotSupported(operator));
             if self.at(kw::RETURN) {
                 operators.push(self.parse_graph_return_operator());
             }

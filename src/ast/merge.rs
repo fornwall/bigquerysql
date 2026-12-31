@@ -5,7 +5,7 @@ node! {
     /// `MERGE [INTO] target [AT (...)] [AS alias] USING source ON condition WHEN ...`, of which
     /// BigQuery does not support `AT`.
     MergeStatement {
-        target: PathExpression, at_version: Option<AtVersionClause>, alias: Option<Alias>,
+        target: PathExpression, version: Option<NotSupported>, alias: Option<Alias>,
         source: TableExpr, on: Expr, when_clauses: MergeWhenClauseList,
     },
     /// The `WHEN` clauses of a `MERGE` statement, in source order.

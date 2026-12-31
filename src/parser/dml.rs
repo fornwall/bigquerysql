@@ -4,109 +4,105 @@ use crate::ast::visit::list_span;
 
 impl Parser<'_> {
     pub(super) fn parse_insert_statement(&mut self) -> Statement {
-        self.parse_insert(false).into()
-    }
-
-    /// Parses an `INSERT`, or in a pipe one without a source.
-    pub(super) fn parse_insert(&mut self, in_pipe: bool) -> InsertStatement {
         let insert_at = self.mark();
         let start = self.bump();
-        let insert_mode = self
-            .parse_insert_mode(!in_pipe && self.valid_previous_token_to_sql_statement(insert_at));
+        let insert_mode =
+            self.parse_insert_mode(self.valid_previous_token_to_sql_statement(insert_at));
         self.eat(kw::INTO);
         let target = self.parse_maybe_dashed_generalized_path_expression();
         let hint = self.parse_optional_hint();
         let at_query_named_timestamp = self.at_pair(kw::WITH, kw::TIMESTAMP)
             && self.at_nth(2, kw::AS)
             && !self.identifier_at(3);
-        let at_version = self.parse_at_version_clause().map(VersionAwareClause::At);
-        let version_aware = if at_version.is_some() || !in_pipe && at_query_named_timestamp {
-            at_version
-        } else {
-            self.parse_with_timestamp()
+        let mut lookback = match hint {
+            None => ParenLookback::OpensQuery,
+            Some(_) => ParenLookback::Lookahead,
         };
-
-        let mut source = None;
-        let mut allows_conflict = true;
-        let columns = if in_pipe {
-            if version_aware.is_none() && self.eat(kw::WITH) {
-                self.fail_expected(&["TIMESTAMP"]);
+        let mut version = self.parse_at_version_clause();
+        if version.is_some() {
+            lookback = ParenLookback::Lookahead;
+        } else if !at_query_named_timestamp {
+            version = self.parse_with_timestamp();
+            if version.is_some() {
+                lookback = ParenLookback::ForcesPlain;
             }
-            self.at(TokenKind::LParen)
-                .then(|| self.parse_insert_column_list())
-        } else {
-            let plain_table = self.plain_table_behind_parens(match version_aware {
-                Some(VersionAwareClause::WithTimestamp(_)) => ParenLookback::ForcesPlain,
-                None if hint.is_none() => ParenLookback::OpensQuery,
-                None | Some(VersionAwareClause::At(_)) => ParenLookback::Lookahead,
-            });
-            if let Some(parens) = plain_table.filter(|&parens| parens >= 2) {
-                self.fail_table_after_parens(parens);
-            }
-            let has_columns = self.at(TokenKind::LParen)
-                && if self.at_nth(1, kw::TABLE) {
-                    plain_table == Some(1)
-                } else {
-                    !self.at_query_start(1)
-                };
-            let columns = has_columns.then(|| self.parse_insert_column_list());
-            let is_table = self.at(kw::TABLE) && columns.is_none();
-            let paren_source_end = self
-                .at(TokenKind::LParen)
-                .then(|| self.peek_span(self.past_matching_rparen(0) - 1));
-            let query = self.parse_insert_source();
-            allows_conflict = paren_source_end == Some(self.prev_span())
-                || is_table
-                || matches!(query, InsertSource::Values(_));
-            source = Some(query);
-            columns
-        };
-        let has_conflict = allows_conflict && self.at_pair(kw::ON, kw::CONFLICT);
+        }
+        let plain_table = self.plain_table_behind_parens(lookback);
+        if let Some(parens) = plain_table.filter(|&parens| parens >= 2) {
+            self.fail_table_after_parens(parens);
+        }
+        let has_columns = self.at(TokenKind::LParen)
+            && if self.at_nth(1, kw::TABLE) {
+                plain_table == Some(1)
+            } else {
+                !self.at_query_start(1)
+            };
+        let columns = has_columns.then(|| self.parse_insert_column_list());
+        let is_table = self.at(kw::TABLE) && columns.is_none();
+        let paren_source_end = self
+            .at(TokenKind::LParen)
+            .then(|| self.peek_span(self.past_matching_rparen(0) - 1));
+        let source = self.parse_insert_source();
+        let allows_conflict = paren_source_end == Some(self.prev_span())
+            || is_table
+            || matches!(source, InsertSource::Values(_));
         InsertStatement {
             target,
             hint,
             insert_mode,
-            version_aware,
+            version,
             columns,
             source,
-            on_conflict: has_conflict.then(|| self.parse_on_conflict_clause()),
+            on_conflict: allows_conflict
+                .then(|| self.parse_optional_on_conflict_clause())
+                .flatten(),
             assert_rows_modified: self.parse_assert_rows_modified(),
-            returning: self.at(kw::THEN).then(|| self.parse_returning_clause()),
+            returning: self.parse_optional_returning_clause(),
             span: start.to(self.prev_span()),
         }
+        .into()
     }
 
-    fn parse_on_conflict_clause(&mut self) -> OnConflictClause {
-        let start = self.bump();
+    /// Parses `|> INSERT`, which has no source.
+    pub(super) fn parse_pipe_insert(&mut self) {
         self.bump();
-        let target = if self.at(TokenKind::LParen) {
-            Some(ConflictTarget::Columns(self.parse_column_list()))
+        self.parse_insert_mode(false);
+        self.eat(kw::INTO);
+        self.parse_maybe_dashed_generalized_path_expression();
+        self.parse_optional_hint();
+        let version = self.parse_at_version_clause();
+        if version.or_else(|| self.parse_with_timestamp()).is_none() && self.eat(kw::WITH) {
+            self.fail_expected(&["TIMESTAMP"]);
+        }
+        self.at(TokenKind::LParen)
+            .then(|| self.parse_insert_column_list());
+        self.parse_optional_on_conflict_clause();
+        self.parse_assert_rows_modified();
+        self.parse_optional_returning_clause();
+    }
+
+    /// Parses an optional `ON CONFLICT [target] DO {NOTHING | UPDATE SET ... [WHERE ...]}`.
+    fn parse_optional_on_conflict_clause(&mut self) -> Option<NotSupported> {
+        let start = self.eat_pair(kw::ON, kw::CONFLICT)?;
+        if self.at(TokenKind::LParen) {
+            self.parse_column_list();
         } else if self.eat_all(&[kw::ON, kw::UNIQUE, kw::CONSTRAINT]) {
-            Some(ConflictTarget::Constraint(self.parse_identifier()))
-        } else {
-            None
-        };
-        if target.is_none() && !self.at(kw::DO) {
+            self.parse_identifier();
+        } else if !self.at(kw::DO) {
             self.fail_expected(&["(", "DO", "ON"]);
         }
         self.expect(kw::DO);
-        let action = self.expect_choice(&[
-            (kw::NOTHING, ConflictAction::Nothing),
-            (kw::UPDATE, ConflictAction::Update),
-        ]);
-        let (mut update_items, mut where_expr) = (None, None);
-        if action == ConflictAction::Update {
+        let mut values = Vec::new();
+        if self.expect_choice(&[(kw::NOTHING, false), (kw::UPDATE, true)]) {
             self.expect(kw::SET);
-            update_items = Some(self.parse_update_item_list());
-            where_expr = self.parse_where_expression();
+            for item in self.parse_update_item_list().items {
+                if let UpdateItemValue::SetValue(set) = item.value {
+                    values.push(set.value);
+                }
+            }
+            values.extend(self.parse_where_expression());
         }
-        OnConflictClause {
-            target,
-            action,
-            update_items,
-            where_expr,
-            span: start.to(self.prev_span()),
-        }
+        Some(self.not_supported("OnConflictClause", start, values))
     }
 
     fn parse_insert_mode(&mut self, bare_word: bool) -> InsertMode {
@@ -151,18 +147,16 @@ impl Parser<'_> {
         }
     }
 
-    fn parse_insert_column_using_clause(&mut self) -> InsertColumnUsingClause {
+    /// Parses `USING {FUNCTION function | lambda} [DEFAULT expression]`.
+    fn parse_insert_column_using_clause(&mut self) -> NotSupported {
         let start = self.bump();
         let function = self.parse_argument_value(&[kw::FUNCTION]);
-        if !matches!(function, Expr::FunctionRefArg { .. } | Expr::Lambda { .. }) {
+        if !function.is_only_an_argument() {
             self.fail_expected(&["->"]);
         }
-        let default = self.eat(kw::DEFAULT).then(|| self.parse_expr(0));
-        InsertColumnUsingClause {
-            function,
-            default,
-            span: start.to(self.prev_span()),
-        }
+        let mut operands = vec![function];
+        operands.extend(self.eat(kw::DEFAULT).then(|| self.parse_expr(0)));
+        self.not_supported("InsertColumnUsingClause", start, operands)
     }
 
     pub(super) fn parse_column_list(&mut self) -> ColumnList {
@@ -218,14 +212,13 @@ impl Parser<'_> {
                 if !ends {
                     self.fail_expected(&["JOIN"]);
                 }
-                DeleteUsingClause {
-                    table,
-                    span: start.to(self.prev_span()),
-                }
+                let span = start.to(self.prev_span());
+                let tables = Expr::subquery(Query::from_table(table, span));
+                self.not_supported("DeleteUsingClause", start, vec![tables])
             }),
             where_expr: self.parse_where_expression(),
             assert_rows_modified: self.parse_assert_rows_modified(),
-            returning: self.at(kw::THEN).then(|| self.parse_returning_clause()),
+            returning: self.parse_optional_returning_clause(),
             span: start.to(self.prev_span()),
         }
         .into()
@@ -241,7 +234,7 @@ impl Parser<'_> {
             from: self.at(kw::FROM).then(|| self.parse_from_clause()),
             where_expr: self.parse_where_expression(),
             assert_rows_modified: self.parse_assert_rows_modified(),
-            returning: self.at(kw::THEN).then(|| self.parse_returning_clause()),
+            returning: self.parse_optional_returning_clause(),
             span: start.to(self.prev_span()),
         }
         .into()
@@ -305,13 +298,10 @@ impl Parser<'_> {
     fn parse_dml_target(&mut self) -> DmlTarget {
         let path = self.parse_maybe_dashed_generalized_path_expression();
         let hint = self.parse_optional_hint();
-        let at_version = self.parse_at_version_clause().map(VersionAwareClause::At);
+        let at_version = self.parse_at_version_clause();
         let alias = self.parse_optional_alias();
-        let version_aware = match at_version {
-            None => self.parse_with_timestamp(),
-            at_version => at_version,
-        };
-        if version_aware.is_none() && !self.at_nth(1, kw::OFFSET) && self.eat(kw::WITH) {
+        let version = at_version.or_else(|| self.parse_with_timestamp());
+        if version.is_none() && !self.at_nth(1, kw::OFFSET) && self.eat(kw::WITH) {
             self.fail_expected(&["OFFSET", "TIMESTAMP"]);
         }
         let with_offset = self.parse_with_offset(Self::parse_optional_alias);
@@ -320,7 +310,7 @@ impl Parser<'_> {
             path,
             hint,
             alias,
-            version_aware,
+            version,
             with_offset,
         }
     }
@@ -343,14 +333,13 @@ impl Parser<'_> {
         self.eat(kw::WHERE).then(|| self.parse_expr(0))
     }
 
-    fn parse_with_timestamp(&mut self) -> Option<VersionAwareClause> {
+    /// Parses an optional `WITH TIMESTAMP [AS alias]`.
+    fn parse_with_timestamp(&mut self) -> Option<NotSupported> {
         let start = self.eat_pair(kw::WITH, kw::TIMESTAMP)?;
         if self.at_keyword_path(kw::AS) {
             self.parse_optional_alias();
         }
-        Some(VersionAwareClause::WithTimestamp(WithTimestamp {
-            span: start.to(self.prev_span()),
-        }))
+        Some(self.not_supported("WithTimestamp", start, Vec::new()))
     }
 
     fn parse_assert_rows_modified(&mut self) -> Option<ExprClause> {
@@ -359,24 +348,18 @@ impl Parser<'_> {
         Some(self.expr_clause("AssertRowsModified", start, count))
     }
 
-    /// Parses `THEN RETURN [WITH ACTION [AS alias]] select_list`.
-    fn parse_returning_clause(&mut self) -> ReturningClause {
-        let start = self.bump();
+    /// Parses an optional `THEN RETURN [WITH ACTION [AS alias]] select_list`.
+    fn parse_optional_returning_clause(&mut self) -> Option<NotSupported> {
+        let start = self.eat_span(kw::THEN)?;
         self.expect(kw::RETURN);
-        let action_name = self.eat(kw::WITH).then(|| {
-            let span = self.expect(kw::ACTION);
-            let name = self.eat(kw::AS).then(|| self.parse_identifier());
-            name.unwrap_or_else(|| Identifier {
-                name: "ACTION".into(),
-                span,
-            })
-        });
-        let select_list = self.parse_select_list();
-        let span = start.to(self.prev_span());
-        ReturningClause {
-            select_list,
-            action_alias: action_name.map(|name| Alias { name, span }),
-            span,
+        if self.eat(kw::WITH) {
+            self.expect(kw::ACTION);
+            self.eat(kw::AS).then(|| self.parse_identifier());
         }
+        let list = self.parse_select_list();
+        let span = list.span;
+        let select = QueryPrimary::Select(Box::new(Select::over_list(list, span)));
+        let query = Query::bare(QueryBody::Primary(select), span);
+        Some(self.not_supported("ReturningClause", start, vec![Expr::subquery(query)]))
     }
 }

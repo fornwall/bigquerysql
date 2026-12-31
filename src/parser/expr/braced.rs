@@ -4,12 +4,8 @@ use crate::ascii::AsciiCase as _;
 impl Parser<'_> {
     /// Parses the `{...}` that ends the constructor from `start` on, GoogleSQL's `name`.
     pub(super) fn parse_braced_constructor(&mut self, name: &'static str, start: Span) -> Expr {
-        let (values, braces) = self.parse_braced_fields();
-        Expr::BracedConstructor {
-            name,
-            values,
-            span: start.to(braces),
-        }
+        let (values, _) = self.parse_braced_fields();
+        Expr::NotSupported(self.not_supported(name, start, values))
     }
 
     fn parse_bare_braced_constructor(&mut self) -> Expr {
@@ -131,11 +127,9 @@ impl Parser<'_> {
         let ctor = self.parse_bare_braced_constructor();
         let span = expr.span_with_parentheses().to(ctor.span());
         if is_update_call {
-            return Expr::BracedConstructor {
-                name: "UpdateConstructor",
-                values: vec![expr, ctor],
-                span,
-            };
+            let start = expr.span_with_parentheses();
+            let constructor = self.not_supported("UpdateConstructor", start, vec![expr, ctor]);
+            return Expr::NotSupported(constructor);
         }
         Expr::BracedConstructorExtendedExpr {
             expr: Spine::new(expr),

@@ -198,27 +198,21 @@ impl Parser<'_> {
         }
     }
 
-    fn parse_clamped_between(&mut self) -> ClampedBetweenModifier {
+    fn parse_clamped_between(&mut self) -> NotSupported {
         let start = self.expect(kw::CLAMPED);
         self.expect(kw::BETWEEN);
         let low = self.parse_expr(binding_power::COMPARISON);
         self.expect_unnamed(kw::AND);
-        ClampedBetweenModifier {
-            low,
-            high: self.parse_expr(0),
-            span: start.to(self.prev_span()),
-        }
+        let bounds = vec![low, self.parse_expr(0)];
+        self.not_supported("ClampedBetweenModifier", start, bounds)
     }
 
-    fn parse_with_report(&mut self) -> WithReportModifier {
+    fn parse_with_report(&mut self) -> NotSupported {
         let start = self.expect(kw::WITH);
         self.expect(kw::REPORT);
-        WithReportModifier {
-            options: self
-                .at(TokenKind::LParen)
-                .then(|| self.parse_options_list()),
-            span: start.to(self.prev_span()),
-        }
+        self.at(TokenKind::LParen)
+            .then(|| self.parse_options_list());
+        self.not_supported("WithReportModifier", start, Vec::new())
     }
 
     fn parse_call_argument(&mut self) -> Expr {
@@ -227,13 +221,7 @@ impl Parser<'_> {
             return self.parse_named_argument();
         }
         let expr = self.parse_argument_value(&[kw::MODEL, kw::SEQUENCE, kw::FUNCTION]);
-        if matches!(
-            expr,
-            Expr::Lambda { .. }
-                | Expr::ModelArg { .. }
-                | Expr::SequenceArg { .. }
-                | Expr::FunctionRefArg { .. }
-        ) {
+        if expr.is_only_an_argument() {
             return expr;
         }
         let Some(alias) = self.parse_optional_alias_with_required_as() else {
@@ -285,13 +273,13 @@ impl Parser<'_> {
     pub(crate) fn parse_argument_value(&mut self, keywords: &[Keyword]) -> Expr {
         if let Some(&keyword) = keywords.iter().find(|&&kw| self.at_keyword_path_arg(kw)) {
             let start = self.bump();
-            let path = self.parse_path_expression();
-            let span = start.to(path.span);
-            return match keyword {
-                kw::MODEL => Expr::ModelArg { path, span },
-                kw::SEQUENCE => Expr::SequenceArg { path, span },
-                _ => Expr::FunctionRefArg { path, span },
+            self.parse_path_expression();
+            let name = match keyword {
+                kw::MODEL => "ModelArg",
+                kw::SEQUENCE => "SequenceArg",
+                _ => "FunctionRefArg",
             };
+            return Expr::NotSupported(self.not_supported(name, start, Vec::new()));
         }
         let expr = match self.eat_pair(TokenKind::LParen, TokenKind::RParen) {
             Some(span) => {
@@ -316,14 +304,9 @@ impl Parser<'_> {
             );
         }
         self.bump();
-        let body = self.parse_expr(0);
-        Expr::Lambda {
-            span: expr
-                .span_with_parentheses()
-                .to(body.span_with_parentheses()),
-            params: Box::new(expr),
-            body: Box::new(body),
-        }
+        let start = expr.span_with_parentheses();
+        let operands = vec![expr, self.parse_expr(0)];
+        Expr::NotSupported(self.not_supported("Lambda", start, operands))
     }
 
     pub(crate) fn at_keyword_path_arg(&self, kw: Keyword) -> bool {
@@ -340,10 +323,7 @@ impl Parser<'_> {
             p.expect(kw::AS);
             operands.push(p.parse_replace_fields_target());
         });
-        let close = self.expect_or(TokenKind::RParen, &[","]);
-        Expr::ReplaceFields {
-            operands,
-            span: start.to(close),
-        }
+        self.expect_or(TokenKind::RParen, &[","]);
+        Expr::NotSupported(self.not_supported("ReplaceFieldsExpression", start, operands))
     }
 }

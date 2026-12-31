@@ -3,6 +3,7 @@ use crate::ast;
 use crate::bigquery::ddl_option::OptionTarget;
 use crate::bigquery::deferred_errors::{self, Before};
 use crate::bigquery::post_resolver::StatementUses;
+use crate::bigquery::{not_supported, refuse};
 use crate::catalog::{Catalog, CatalogError, UserDefinedFunction, path_segments};
 use crate::error::{AnalysisKind, Error, Result, Span};
 use crate::function::BuiltinFunction;

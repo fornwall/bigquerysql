@@ -264,12 +264,12 @@ impl Analyzer<'_> {
             }
         };
 
-        if let Some(check) = table_constraints(elements).find_map(|constraint| match constraint {
-            ast::TableConstraint::Check(check) => Some(check),
-            _ => None,
-        }) {
-            reject!(check.span, "CHECK constraints are not supported");
-        }
+        refuse(
+            table_constraints(elements).find_map(|constraint| match constraint {
+                ast::TableConstraint::Check(check) => Some(check),
+                _ => None,
+            }),
+        )?;
 
         let base = r::CreateTableBase {
             name_path: identifier_vector(ast.name),

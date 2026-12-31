@@ -40,7 +40,7 @@ node! {
         NamedCall(Box<GqlNamedCall>),
         InlineSubqueryCall(Box<GqlInlineSubqueryCall>),
         SetOperation(Box<GqlSetOperation>),
-        Dml(Box<GqlDml>),
+        NotSupported(Box<NotSupported>),
     },
     /// `[OPTIONAL] MATCH pattern`.
     GqlMatch {
@@ -81,11 +81,6 @@ node! {
     GqlSample { sample: SampleClause },
     /// Graph operator sequences combined with `UNION`, `INTERSECT` or `EXCEPT`.
     GqlSetOperation { metadata: SetOperationMetadataList, inputs: Vec<GqlOperatorList> },
-    /// `INSERT`, `SET`, `REMOVE` or `DELETE` in a graph query, none of which BigQuery supports:
-    /// the `verb` and the values in the operator.
-    GqlDml { -verb: &'static str, values: Vec<Expr> } as {
-        format!("Gql{}{}", &verb[..1], verb[1..].to_lowercase())
-    },
     /// The comma-separated path patterns of a `MATCH`, with an optional `WHERE`.
     GraphPattern { paths: Vec<GraphPathPattern>, where_clause: Option<Box<WhereClause>> },
     /// A path pattern, `[name =] [search_prefix] [path_mode] element ...`, or a parenthesized

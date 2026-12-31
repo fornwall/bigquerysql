@@ -51,12 +51,8 @@ impl Analyzer<'_> {
         }
         self.look_up_connection(with_connection)?;
 
-        let query = stmt
-            .query
-            .as_ref()
-            .expect("`parse_export_data_statement` gives every EXPORT DATA statement a query");
         self.look_up_tables(&TableLookup::of(Node::ExportDataStatement(stmt)))?;
-        let (scan, scope) = self.resolve_query(query, EXPORT_DATA_PRODUCER)?;
+        let (scan, scope) = self.resolve_query(&stmt.query, EXPORT_DATA_PRODUCER)?;
 
         let option_list =
             self.resolve_options_list(stmt.options.as_ref(), OptionTarget::ExportData)?;

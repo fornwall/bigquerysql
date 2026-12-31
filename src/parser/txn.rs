@@ -23,7 +23,7 @@ impl Parser<'_> {
         if self.parse_transaction_modes().is_none() {
             self.fail_expected(&[",", "="]);
         }
-        self.not_supported("SetTransactionStatement", start)
+        self.statement_not_supported("SetTransactionStatement", start)
     }
 
     pub(super) fn parse_commit_statement(&mut self) -> Statement {

@@ -17,6 +17,10 @@ and what is new. How each answer moved closer to BigQuery's is in the history of
   `CreateMaterializedViewStmt::source` such a body or the source of a replica, in place of fields of
   `CreateViewBase` and `replica_source`. In the parse tree `CreateViewStatement::source` replaces
   `query` and `replica_source`.
+- `ast::NotSupported` is the node of every construct that BigQuery refuses wherever it stands: it
+  holds the name that GoogleSQL gives the construct and the operands that tables are looked up in.
+  The nodes of the refused pipe operators, arguments and clauses are gone, as is
+  `NotSupportedStatement`.
 
 ### Added
 

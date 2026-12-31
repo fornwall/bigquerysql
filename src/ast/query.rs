@@ -25,6 +25,11 @@ impl Query {
         }
     }
 
+    pub(crate) fn from_table(table: TableExpr, span: Span) -> Self {
+        let from_clause = FromClause { table, span };
+        Self::bare(QueryBody::From(FromQuery { from_clause, span }), span)
+    }
+
     /// Whether the query ends in computing a select list: that of its last pipe operator other
     /// than AS, or else of its SELECT.
     pub(crate) fn ends_in_projection(&self) -> bool {
@@ -72,22 +77,11 @@ node! {
         /// `name AS (query)`.
         Query(AliasedQuery),
         /// `name AS GROUP ROWS`.
-        GroupRows(AliasedGroupRows),
+        GroupRows(NotSupported),
     } as "WithClauseEntry",
-    /// `name AS (query)` in a `WITH` clause, with an optional recursion depth modifier.
-    AliasedQuery {
-        name: Identifier, query: Box<Query>, modifiers: Option<Box<AliasedQueryModifiers>>,
-    },
-    /// `name AS GROUP ROWS` in a `WITH` clause.
-    AliasedGroupRows { name: Identifier },
-    /// The modifiers after a recursive `WITH` entry.
-    AliasedQueryModifiers { recursion_depth: RecursionDepthModifier },
-    /// `WITH DEPTH [AS alias] [BETWEEN lower AND upper | MAX upper]` of a recursive query.
-    RecursionDepthModifier {
-        alias: Option<Alias>, lower_bound: IntOrUnbounded, upper_bound: IntOrUnbounded,
-    },
-    /// A recursion depth bound; `value` is `None` when the bound is unbounded or unwritten.
-    IntOrUnbounded { value: Option<Expr> },
+    /// `name AS (query)` in a `WITH` clause, with an optional
+    /// `WITH DEPTH [AS alias] [BETWEEN lower AND upper | MAX upper]`.
+    AliasedQuery { name: Identifier, query: Box<Query>, modifiers: Option<Box<NotSupported>> },
     /// The body of a [`Query`].
     enum QueryBody {
         Primary(QueryPrimary),

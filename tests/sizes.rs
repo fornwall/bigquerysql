@@ -39,7 +39,6 @@ fn types_held_by_value_stay_within_their_limits() {
         ast::TableClause: 72,
         ast::TvfArgument: 144,
         ast::Statement: 40,
-        // A recursion depth modifier is boxed: it is rare and 344 bytes.
         ast::WithClauseEntry: 72,
         ast::TableExpr: 24,
         // Each level of `SELECT x FROM (SELECT x FROM (...))` holds one while parsing.

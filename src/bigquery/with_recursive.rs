@@ -85,12 +85,12 @@ pub(crate) fn top_level_query(statement: &ast::Statement) -> Option<&ast::Query>
     match &statement.unhinted().kind {
         K::Query(query) => Some(&query.query),
         K::CreateTable(create) => create.query.as_ref(),
-        K::ExportData(export) => export.query.as_ref(),
+        K::ExportData(export) => Some(&export.query),
         K::CreateView(view) => view.source.query(),
         K::CreateModel(model) => model.query.as_ref(),
         K::Insert(insert) => match &insert.source {
-            Some(ast::InsertSource::Query(query)) => Some(&**query),
-            _ => None,
+            ast::InsertSource::Query(query) => Some(&**query),
+            ast::InsertSource::Values(_) => None,
         },
         _ => None,
     }

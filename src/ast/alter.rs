@@ -111,14 +111,8 @@ node! {
     /// `ADD COLUMN [IF NOT EXISTS] column_definition [{PRECEDING | FOLLOWING} column]
     /// [FILL USING expression]`.
     AddColumnAction {
-        +is_if_not_exists: bool, definition: ColumnDefinition, position: Option<ColumnPosition>,
+        +is_if_not_exists: bool, definition: ColumnDefinition, position: Option<NotSupported>,
         fill: Option<Expr>,
-    },
-    /// `PRECEDING column` or `FOLLOWING column` of `ADD COLUMN`.
-    ColumnPosition { -is_preceding: bool, name: Identifier } as if *is_preceding {
-        "ColumnPosition(PRECEDING)"
-    } else {
-        "ColumnPosition(FOLLOWING)"
     },
     /// `ALTER COLUMN [IF EXISTS] name change`.
     AlterColumnAction {

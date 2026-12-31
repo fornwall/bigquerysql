@@ -258,13 +258,8 @@ impl Analyzer<'_> {
                 "Estimator functions are not allowed in {}",
                 self.expr_context.error_clause()
             )),
-            E::SequenceArg { span, .. } => Err(invalid!(*span, "Sequence args are not supported")),
-            E::ModelArg { span, .. } => Err(invalid!(*span, "Model args are not supported")),
-            E::FunctionRefArg { span, .. } => {
-                Err(invalid!(*span, "Function references are not supported"))
-            }
+            E::NotSupported(node) => Err(not_supported(node.name, node.span)),
             E::CastOperator { span, .. } => Err(cast_operators_are_not_supported(*span)),
-            E::Lambda { span, .. } => Err(invalid!(*span, "Lambda is not supported")),
             E::Unpack { span, .. } => Err(unpack_is_not_supported(*span)),
             // What takes one of these as an argument or a value resolves it.
             E::DefaultLiteral { .. }
@@ -281,17 +276,11 @@ impl Analyzer<'_> {
                 self.resolve_parameter(r::ParameterBinding::Position(*position), *span)
             }
             E::SystemVariable { path, span } => self.resolve_system_variable(path, *span),
-            E::BracedConstructor { span, .. } => {
-                Err(invalid!(*span, "Braced constructors are not supported"))
-            }
             E::TypedBracedConstructor { ty, .. } => {
                 self.reject_typed_braced_constructor(ty, expr.span())
             }
             E::BracedConstructorExtendedExpr { expr, ctor, .. } => {
                 Err(self.braced_extension_error(expr, ctor.span()))
-            }
-            E::ReplaceFields { .. } => {
-                Err(invalid!(expr.span(), "REPLACE_FIELDS() is not supported"))
             }
             E::NewConstructor { ty, .. } => self.reject_new_constructor(ty),
             E::WithExpression {

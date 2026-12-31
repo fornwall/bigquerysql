@@ -132,9 +132,6 @@ SELECT foo(MODEL a.b)
               PathExpression [7-10] [foo]
                 Identifier(foo) [7-10] [foo]
               ModelArg [11-20] [MODEL a.b]
-                PathExpression [17-20] [a.b]
-                  Identifier(a) [17-18] [a]
-                  Identifier(b) [19-20] [b]
 SELECT f(MODEL m, SEQUENCE s)
   tree: QueryStatement [0-29] [SELECT f(MODEL m, SEQUENCE s)]
     Query [0-29] [SELECT f(MODEL m, SEQUENCE s)]
@@ -145,11 +142,7 @@ SELECT f(MODEL m, SEQUENCE s)
               PathExpression [7-8] [f]
                 Identifier(f) [7-8] [f]
               ModelArg [9-16] [MODEL m]
-                PathExpression [15-16] [m]
-                  Identifier(m) [15-16] [m]
               SequenceArg [18-28] [SEQUENCE s]
-                PathExpression [27-28] [s]
-                  Identifier(s) [27-28] [s]
 SELECT ML.PREDICT(MODEL m, TABLE t)
   Syntax error: Expected ")" but got identifier "t" at [1:34]
 SELECT ML.PREDICT(MODEL m,)

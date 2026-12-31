@@ -156,10 +156,8 @@ impl Parser<'_> {
         self.expect(TokenKind::LParen);
         self.expect(TokenKind::RParen);
         self.expect_all(&[kw::AS, kw::GROUP, kw::ROWS]);
-        WithClauseEntry::GroupRows(AliasedGroupRows {
-            span: name.span.to(self.prev_span()),
-            name,
-        })
+        let entry = self.not_supported("AliasedGroupRows", name.span, Vec::new());
+        WithClauseEntry::GroupRows(entry)
     }
 
     fn parse_with_clause_before_query(&mut self) -> WithClause {
@@ -195,12 +193,7 @@ impl Parser<'_> {
         self.override_lookback_behind_cursor();
         query.span = lparen.to(rparen);
         let modifiers = self.at_with_outside_expression().then(|| {
-            let recursion_depth =
-                self.parse_recursion_depth_modifier(DepthLookback::EndOfWithRecursive);
-            Box::new(AliasedQueryModifiers {
-                span: recursion_depth.span,
-                recursion_depth,
-            })
+            Box::new(self.parse_recursion_depth_modifier(DepthLookback::EndOfWithRecursive))
         });
         AliasedQuery {
             span: name
@@ -216,7 +209,7 @@ impl Parser<'_> {
     pub(super) fn parse_recursion_depth_modifier(
         &mut self,
         lookback: DepthLookback,
-    ) -> RecursionDepthModifier {
+    ) -> NotSupported {
         let mut overriding = lookback == DepthLookback::EndOfWithRecursive;
         let override_if = |p: &mut Self, overriding: bool| {
             if overriding {
@@ -226,32 +219,30 @@ impl Parser<'_> {
         let start = self.bump();
         self.expect(kw::DEPTH);
         override_if(self, overriding);
-        let alias = self.parse_optional_alias_with_required_as();
-        if alias.is_some() {
+        if self.parse_optional_alias_with_required_as().is_some() {
             override_if(self, overriding);
         }
-        let unspecified = self.empty_span_after_prev();
-        let [mut lower_bound, mut upper_bound] =
-            [unspecified; 2].map(|span| IntOrUnbounded { value: None, span });
+        let mut bounds = Vec::new();
         let mut paren_lookback = ParenLookback::ForcesPlain;
         let has_lower = self.at(kw::BETWEEN);
         if self.eat([kw::BETWEEN, kw::MAX]) {
             override_if(self, overriding);
             if has_lower {
-                lower_bound = self.parse_depth_bound(&mut overriding);
+                bounds.extend(self.parse_depth_bound(&mut overriding));
                 override_if(self, overriding);
                 self.expect(kw::AND);
                 override_if(self, overriding);
             }
-            upper_bound = self.parse_depth_bound(&mut overriding);
+            let upper_bound = self.parse_depth_bound(&mut overriding);
             override_if(self, overriding);
             let ends_with_name = matches!(
-                upper_bound.value,
+                upper_bound,
                 Some(Expr::NamedParameter { .. } | Expr::SystemVariable { .. })
             );
             if !ends_with_name {
                 paren_lookback = ParenLookback::Lookahead;
             }
+            bounds.extend(upper_bound);
         }
         if !overriding {
             self.depth_modifier_without_override = Some(DepthModifierWithoutOverride {
@@ -259,12 +250,7 @@ impl Parser<'_> {
                 paren_lookback,
             });
         }
-        RecursionDepthModifier {
-            span: start.to(upper_bound.span),
-            alias,
-            lower_bound,
-            upper_bound,
-        }
+        self.not_supported("AliasedQueryModifiers", start, bounds)
     }
 
     pub(super) fn plain_table_after_depth_modifier(&self) -> Option<usize> {
@@ -277,7 +263,8 @@ impl Parser<'_> {
         self.plain_table_behind_parens(modifier.paren_lookback)
     }
 
-    fn parse_depth_bound(&mut self, overriding: &mut bool) -> IntOrUnbounded {
+    /// Parses a number of iterations, or `UNBOUNDED` for none.
+    fn parse_depth_bound(&mut self, overriding: &mut bool) -> Option<Expr> {
         if !*overriding {
             return self.parse_possibly_unbounded_int();
         }
@@ -294,18 +281,8 @@ impl Parser<'_> {
         bound
     }
 
-    fn parse_possibly_unbounded_int(&mut self) -> IntOrUnbounded {
-        if self.at(kw::UNBOUNDED) {
-            return IntOrUnbounded {
-                value: None,
-                span: self.bump(),
-            };
-        }
-        let value = self.parse_int_literal_or_parameter();
-        IntOrUnbounded {
-            span: value.span_with_parentheses(),
-            value: Some(value),
-        }
+    fn parse_possibly_unbounded_int(&mut self) -> Option<Expr> {
+        (!self.eat(kw::UNBOUNDED)).then(|| self.parse_int_literal_or_parameter())
     }
 
     pub(super) fn parse_limit_offset(&mut self) -> LimitOffset {

@@ -12,7 +12,7 @@ impl Parser<'_> {
         if self.at([TokenKind::NamedParameter, TokenKind::AtSign]) && !self.at_hint() {
             self.parse_named_parameter();
             self.parse_assigned_value();
-            return self.not_supported("ParameterAssignment", start);
+            return self.statement_not_supported("ParameterAssignment", start);
         }
         if self.at([TokenKind::SystemVariable, TokenKind::DoubleAt]) {
             return SystemVariableAssignment {

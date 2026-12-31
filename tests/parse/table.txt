@@ -53,7 +53,7 @@ CREATE TABLE t (x INT64, CHECK(x > 0) NOT ENFORCED, CONSTRAINT c FOREIGN KEY(x) 
         SimpleColumnSchema [18-23] [INT64]
           PathExpression [18-23] [INT64]
             Identifier(INT64) [18-23] [INT64]
-      CheckConstraint(NOT ENFORCED) [25-50] [CHECK(x > 0) NOT ENFORCED]
+      CheckConstraint [25-50] [CHECK(x > 0) NOT ENFORCED]
         BinaryExpression(>) [31-36] [x > 0]
           PathExpression [31-32] [x]
             Identifier(x) [31-32] [x]

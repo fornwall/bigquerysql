@@ -23,7 +23,8 @@ node! {
     enum TableConstraint {
         PrimaryKey(PrimaryKey),
         ForeignKey(ForeignKey),
-        Check(CheckConstraint),
+        /// `[CONSTRAINT name] CHECK (expression) [[NOT] ENFORCED] [OPTIONS (...)]`.
+        Check(NotSupported),
     },
 }
 
@@ -33,7 +34,7 @@ impl TableConstraint {
         match self {
             TableConstraint::PrimaryKey(_) => "PrimaryKey",
             TableConstraint::ForeignKey(_) => "ForeignKey",
-            TableConstraint::Check(_) => "CheckConstraint",
+            TableConstraint::Check(check) => check.name,
         }
     }
 }
@@ -206,9 +207,4 @@ node! {
         columns: ColumnList, reference: ForeignKeyReference, options: Option<OptionsList>,
         constraint_name: Option<Identifier>,
     },
-    /// `[CONSTRAINT name] CHECK (expression) [[NOT] ENFORCED] [OPTIONS (...)]`.
-    CheckConstraint {
-        expr: Expr, options: Option<OptionsList>, constraint_name: Option<Identifier>,
-        -is_enforced: bool,
-    } as format!("CheckConstraint({})", enforcement_label(*is_enforced)),
 }

@@ -102,7 +102,7 @@ impl Parser<'_> {
             }
             .into(),
             Some((SchemaObjectKind::Schema, _)) => {
-                self.not_supported("CreateSnapshotStatement", head.start)
+                self.statement_not_supported("CreateSnapshotStatement", head.start)
             }
             Some((kind, kind_span)) => {
                 let message = format!("CREATE SNAPSHOT {} is not supported", kind.name());

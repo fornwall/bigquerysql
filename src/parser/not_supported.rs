@@ -4,30 +4,43 @@ use super::create::CreateHead;
 use super::*;
 
 impl Parser<'_> {
+    /// What GoogleSQL calls `name`, from `start` up to the cursor.
+    pub(super) fn not_supported(
+        &self,
+        name: &'static str,
+        start: Span,
+        operands: Vec<Expr>,
+    ) -> NotSupported {
+        NotSupported {
+            name,
+            operands,
+            span: start.to(self.prev_span()),
+        }
+    }
+
     /// The statement from `start` up to the cursor, which GoogleSQL calls `name`.
-    pub(super) fn not_supported(&self, name: &'static str, start: Span) -> Statement {
-        let span = start.to(self.prev_span());
-        NotSupportedStatement { name, span }.into()
+    pub(super) fn statement_not_supported(&self, name: &'static str, start: Span) -> Statement {
+        self.not_supported(name, start, Vec::new()).into()
     }
 
     pub(super) fn parse_start_batch(&mut self) -> Statement {
         let start = self.bump();
         self.bump();
         self.at_identifier().then(|| self.parse_identifier());
-        self.not_supported("StartBatchStatement", start)
+        self.statement_not_supported("StartBatchStatement", start)
     }
 
     pub(super) fn parse_abort_batch(&mut self) -> Statement {
         let start = self.bump();
         self.expect(kw::BATCH);
-        self.not_supported("AbortBatchStatement", start)
+        self.statement_not_supported("AbortBatchStatement", start)
     }
 
     /// Parses `RUN BATCH`, or `RUN` of a script or path.
     pub(super) fn parse_run(&mut self) -> Statement {
         let start = self.bump();
         if self.eat(kw::BATCH) {
-            return self.not_supported("RunBatchStatement", start);
+            return self.statement_not_supported("RunBatchStatement", start);
         }
         if self.at(TokenKind::StringLiteral) {
             self.parse_string_literal();
@@ -62,7 +75,7 @@ impl Parser<'_> {
         self.parse_maybe_dashed_path_expression();
         self.eat(kw::FROM)
             .then(|| self.parse_maybe_dashed_path_expression());
-        self.reject_statement_pipe_suffix(self.not_supported("DescribeStatement", start))
+        self.reject_statement_pipe_suffix(self.statement_not_supported("DescribeStatement", start))
     }
 
     pub(super) fn parse_show(&mut self) -> Statement {
@@ -73,7 +86,7 @@ impl Parser<'_> {
         self.eat(kw::FROM)
             .then(|| self.parse_maybe_dashed_path_expression());
         self.eat(kw::LIKE).then(|| self.expect_string_literal());
-        self.reject_statement_pipe_suffix(self.not_supported("ShowStatement", start))
+        self.reject_statement_pipe_suffix(self.statement_not_supported("ShowStatement", start))
     }
 
     pub(super) fn parse_import(&mut self) -> Statement {
@@ -87,14 +100,14 @@ impl Parser<'_> {
         self.eat([kw::AS, kw::INTO])
             .then(|| self.parse_identifier());
         self.parse_optional_options_list();
-        self.not_supported("ImportStatement", start)
+        self.statement_not_supported("ImportStatement", start)
     }
 
     pub(super) fn parse_module(&mut self) -> Statement {
         let start = self.bump();
         self.parse_path_expression();
         self.parse_optional_options_list();
-        self.not_supported("ModuleStatement", start)
+        self.statement_not_supported("ModuleStatement", start)
     }
 
     /// Parses `DEFINE TABLE`, or fails on `DEFINE MACRO`.
@@ -113,7 +126,7 @@ impl Parser<'_> {
         self.parse_path_expression();
         self.require_or(TokenKind::LParen, &["."]);
         self.parse_options_list();
-        self.not_supported("DefineTableStatement", start)
+        self.statement_not_supported("DefineTableStatement", start)
     }
 
     pub(super) fn parse_rename(&mut self) -> Statement {
@@ -122,7 +135,7 @@ impl Parser<'_> {
         self.parse_path_expression();
         self.expect_or(kw::TO, &["."]);
         self.parse_path_expression();
-        self.not_supported("RenameStatement", start)
+        self.statement_not_supported("RenameStatement", start)
     }
 
     pub(super) fn parse_analyze(&mut self) -> Statement {
@@ -134,7 +147,7 @@ impl Parser<'_> {
                 p.at(TokenKind::LParen).then(|| p.parse_column_list())
             })
         });
-        self.not_supported("AnalyzeStatement", start)
+        self.statement_not_supported("AnalyzeStatement", start)
     }
 
     pub(super) fn parse_explain(&mut self) -> Statement {
@@ -146,7 +159,7 @@ impl Parser<'_> {
             self.statement_start_unknown_to_lexer = Some(self.mark());
         }
         self.recurse(Self::parse_statement);
-        self.not_supported("ExplainStatement", start)
+        self.statement_not_supported("ExplainStatement", start)
     }
 
     pub(super) fn parse_clone_data(&mut self) -> Statement {
@@ -158,20 +171,20 @@ impl Parser<'_> {
         while self.eat_all(&[kw::UNION, kw::ALL]) {
             self.parse_table_data_source(false);
         }
-        self.not_supported("CloneDataStatement", start)
+        self.statement_not_supported("CloneDataStatement", start)
     }
 
     pub(super) fn parse_create_database(&mut self, head: CreateHead) -> Statement {
         self.parse_path_expression();
         self.parse_optional_options_list();
-        self.not_supported("CreateDatabaseStatement", head.start)
+        self.statement_not_supported("CreateDatabaseStatement", head.start)
     }
 
     pub(super) fn parse_create_sequence(&mut self, head: CreateHead) -> Statement {
         self.parse_if_not_exists();
         self.parse_path_expression();
         self.parse_optional_options_list();
-        self.not_supported("CreateSequenceStatement", head.start)
+        self.statement_not_supported("CreateSequenceStatement", head.start)
     }
 
     pub(super) fn parse_create_constant(&mut self, head: CreateHead) -> Statement {
@@ -179,7 +192,7 @@ impl Parser<'_> {
         self.parse_path_expression();
         self.expect_or(TokenKind::Eq, &["."]);
         self.parse_expr(0);
-        self.not_supported("CreateConstantStatement", head.start)
+        self.statement_not_supported("CreateConstantStatement", head.start)
     }
 
     pub(super) fn parse_create_live_table(&mut self, head: CreateHead) -> Statement {
@@ -197,7 +210,7 @@ impl Parser<'_> {
                 "TEMP, TEMPORARY, PUBLIC, or PRIVATE modifiers are not supported for LIVE TABLE",
             );
         }
-        self.not_supported("CreateLiveTableStatement", head.start)
+        self.statement_not_supported("CreateLiveTableStatement", head.start)
     }
 
     /// Parses what follows `CREATE PROPERTY GRAPH TYPE`.
@@ -212,7 +225,7 @@ impl Parser<'_> {
             self.parse_graph_element_types();
         });
         self.parse_optional_options_list();
-        self.not_supported("CreatePropertyGraphTypeStatement", head.start)
+        self.statement_not_supported("CreatePropertyGraphTypeStatement", head.start)
     }
 
     fn parse_graph_element_types(&mut self) {
@@ -242,14 +255,14 @@ impl Parser<'_> {
     pub(super) fn parse_alter_row_access_policy(&mut self, start: Span) -> Statement {
         self.parse_existing_row_access_policy();
         self.comma_separated(Self::parse_row_access_policy_alter_action);
-        self.not_supported("AlterRowAccessPolicyStatement", start)
+        self.statement_not_supported("AlterRowAccessPolicyStatement", start)
     }
 
     pub(super) fn parse_alter_all_row_access_policies(&mut self, start: Span) -> Statement {
         self.expect_all(&[kw::ALL, kw::ROW, kw::ACCESS, kw::POLICIES, kw::ON]);
         self.parse_path_expression();
         self.parse_row_access_policy_alter_action();
-        self.not_supported("AlterAllRowAccessPoliciesStatement", start)
+        self.statement_not_supported("AlterAllRowAccessPoliciesStatement", start)
     }
 
     fn parse_row_access_policy_alter_action(&mut self) {
@@ -285,7 +298,7 @@ impl Parser<'_> {
         self.parse_restricted_privileges();
         self.at(kw::RESTRICT)
             .then(|| self.parse_restrict_to_clause());
-        self.not_supported("CreatePrivilegeRestrictionStatement", head.start)
+        self.statement_not_supported("CreatePrivilegeRestrictionStatement", head.start)
     }
 
     pub(super) fn parse_alter_privilege_restriction(&mut self, start: Span) -> Statement {
@@ -294,14 +307,14 @@ impl Parser<'_> {
         self.parse_restricted_privileges();
         self.require_or([kw::ADD, kw::REMOVE, kw::RESTRICT], &["."]);
         self.comma_separated(Self::parse_privilege_restriction_alter_action);
-        self.not_supported("AlterPrivilegeRestrictionStatement", start)
+        self.statement_not_supported("AlterPrivilegeRestrictionStatement", start)
     }
 
     pub(super) fn parse_drop_privilege_restriction(&mut self, start: Span) -> Statement {
         self.expect_all(&[kw::PRIVILEGE, kw::RESTRICTION]);
         self.parse_if_exists();
         self.parse_restricted_privileges();
-        self.not_supported("DropPrivilegeRestrictionStatement", start)
+        self.statement_not_supported("DropPrivilegeRestrictionStatement", start)
     }
 
     /// Parses `ON privileges ON object_type name`.

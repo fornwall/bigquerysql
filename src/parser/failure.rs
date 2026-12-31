@@ -70,7 +70,7 @@ impl Parser<'_> {
 
     /// Stands in for the statement of a production that failed.
     pub(super) fn no_statement(&self) -> Statement {
-        self.not_supported("", self.span())
+        self.statement_not_supported("", self.span())
     }
 
     /// Fails at a token that nothing can start with.

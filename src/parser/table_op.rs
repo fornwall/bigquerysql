@@ -120,19 +120,17 @@ impl Parser<'_> {
     }
 
     /// Parses an optional `AT (name => value, ...)`.
-    pub(super) fn parse_at_version_clause(&mut self) -> Option<AtVersionClause> {
+    pub(super) fn parse_at_version_clause(&mut self) -> Option<NotSupported> {
         if self.at_pair(kw::AT, kw::TIME) {
             return None;
         }
         self.eat_span(kw::AT).map(|start| {
-            let (_, parens) = self.comma_list_in_parens(|p| {
+            self.comma_list_in_parens(|p| {
                 p.parse_identifier();
                 p.expect(TokenKind::FatArrow);
                 p.parse_expr(0)
             });
-            AtVersionClause {
-                span: start.to(parens),
-            }
+            self.not_supported("AtVersionClause", start, Vec::new())
         })
     }
 

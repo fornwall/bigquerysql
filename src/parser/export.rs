@@ -5,11 +5,15 @@ impl Parser<'_> {
         let start = self.bump();
         match self.kind().keyword() {
             Some(kw::DATA) => {
-                let mut export = self.parse_export_data_without_query(start);
+                let (with_connection, options) = self.parse_export_data_target();
                 self.expect(kw::AS);
-                export.query = Some(self.parse_query_after_as());
-                export.span = start.to(self.prev_span());
-                export.into()
+                ExportDataStatement {
+                    with_connection,
+                    options,
+                    query: self.parse_query_after_as(),
+                    span: start.to(self.prev_span()),
+                }
+                .into()
             }
             Some(kw::MODEL) => {
                 self.bump();
@@ -29,14 +33,15 @@ impl Parser<'_> {
         }
     }
 
-    pub(super) fn parse_export_data_without_query(&mut self, start: Span) -> ExportDataStatement {
+    /// Parses what stands between `EXPORT` and the query of an `EXPORT DATA`.
+    pub(super) fn parse_export_data_target(
+        &mut self,
+    ) -> (Option<WithConnectionClause>, Option<OptionsList>) {
         self.expect(kw::DATA);
-        ExportDataStatement {
-            with_connection: self.parse_optional_with_connection_clause(),
-            options: self.parse_optional_options_list(),
-            query: None,
-            span: start.to(self.prev_span()),
-        }
+        (
+            self.parse_optional_with_connection_clause(),
+            self.parse_optional_options_list(),
+        )
     }
 
     fn parse_export_table_metadata(&mut self, start: Span) -> Statement {

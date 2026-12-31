@@ -58,16 +58,8 @@ node! {
         /// `function_call WITHIN (...)`, which BigQuery parses but allows in no clause; `bounds`
         /// holds the expressions of the range.
         EstimatorFunctionCall { function: Box<FunctionCall>, bounds: Vec<Expr> },
-        /// `SEQUENCE name` as a function argument.
-        SequenceArg { path: PathExpression },
-        /// `MODEL name` as a function argument.
-        ModelArg { path: PathExpression },
-        /// `FUNCTION name` as a function argument.
-        FunctionRefArg { path: PathExpression },
         /// `INPUT TABLE` as a table-valued function argument.
         InputTableArgument {},
-        /// `params -> body` as a function argument; `params` is a name or a parenthesized list.
-        Lambda { params: Box<Expr>, body: Box<Expr> },
         /// `expression AS alias` as a function argument.
         ExpressionWithAlias { expr: Box<Expr>, alias: Alias },
         /// `*` as a function argument, as in `COUNT(*)`.
@@ -162,18 +154,12 @@ node! {
         } as "ExtractExpression",
         /// `INTERVAL value part [TO part_to]`.
         IntervalExpr { value: Box<Expr>, part: Identifier, part_to: Option<Identifier> },
-        /// `REPLACE_FIELDS(expression, value AS path, ...)`, with every expression in it.
-        ReplaceFields { operands: Vec<Expr> } as "ReplaceFieldsExpression",
         /// `[element, ...]` or `ARRAY[<type>][element, ...]`.
         ArrayConstructor { ty: Option<Box<Type>>, elements: Vec<Expr> },
         /// `(a, b, ...)`, a struct of two or more fields.
         StructConstructorWithParens { fields: Vec<Expr> },
         /// `STRUCT[<type>](argument, ...)`.
         StructConstructorWithKeyword { ty: Option<Box<Type>>, args: Vec<AliasedExpr> },
-        /// `{field: value, ...}`, alone or after `NEW type`, `STRUCT[<type>]` or
-        /// `UPDATE(expression)`, which GoogleSQL gives another `name` each. `values` has the
-        /// expressions in it.
-        BracedConstructor { -name: &'static str, values: Vec<Expr> } as *name,
         /// `NEW MAP<key, value> {...}`; `values` has the expressions in the braces.
         TypedBracedConstructor { ty: Box<Type>, values: Vec<Expr> },
         /// `expression {field: value, ...}`, a braced constructor applied to an expression.
@@ -190,6 +176,10 @@ node! {
         ColumnListSpec { expr: Box<Expr> },
         /// `@@name`.
         SystemVariable { path: PathExpression } as "SystemVariableExpr",
+        /// An argument `FUNCTION name`, `MODEL name`, `SEQUENCE name` or `params -> body`, a
+        /// `REPLACE_FIELDS(...)`, or a `{field: value, ...}`, alone or after `NEW type`,
+        /// `STRUCT[<type>]` or `UPDATE(expression)`.
+        NotSupported(NotSupported),
     },
     /// The byte range of an operator or punctuation token that errors point to.
     Location {},
@@ -204,6 +194,22 @@ fn cast_label(is_safe: bool) -> &'static str {
 }
 
 impl Expr {
+    /// The scalar subquery `(query)`.
+    pub(crate) fn subquery(query: Query) -> Expr {
+        Expr::ExpressionSubquery {
+            modifier: SubqueryModifier::Scalar,
+            hint: None,
+            span: query.span,
+            query: Box::new(query),
+        }
+    }
+
+    /// Whether this is a lambda, or a reference such as `MODEL name`, which only a call takes.
+    pub(crate) fn is_only_an_argument(&self) -> bool {
+        const ARGUMENTS: [&str; 4] = ["FunctionRefArg", "Lambda", "ModelArg", "SequenceArg"];
+        matches!(self, Expr::NotSupported(node) if ARGUMENTS.contains(&node.name))
+    }
+
     /// The text of a node that the parser fills only with a string literal.
     pub(crate) fn string_literal_text(&self) -> &str {
         match self {

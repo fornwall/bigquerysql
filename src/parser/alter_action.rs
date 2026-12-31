@@ -100,14 +100,9 @@ impl Parser<'_> {
             is_if_not_exists: self.parse_if_not_exists(),
             definition: self.parse_column_definition(true),
             position: self.at([kw::PRECEDING, kw::FOLLOWING]).then(|| {
-                let is_preceding = self.at(kw::PRECEDING);
-                let keyword = self.bump();
-                let name = self.parse_identifier();
-                ColumnPosition {
-                    span: keyword.to(name.span),
-                    is_preceding,
-                    name,
-                }
+                let start = self.bump();
+                self.parse_identifier();
+                self.not_supported("ColumnPosition", start, Vec::new())
             }),
             fill: self.eat(kw::FILL).then(|| {
                 self.expect(kw::USING);

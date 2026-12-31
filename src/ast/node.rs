@@ -323,7 +323,6 @@ modifiers! {
     |_, label| label.to_string() => BoundaryType, CreateScope, FrameUnit, GraphLabelOp,
         GraphNodeReferenceKind, OrderingDirection, SqlSecurity, UnpivotNullFilter;
     |_, label| label.to_lowercase() => LoadInsertionMode;
-    |_, label| format!("conflict_action={label}") => ConflictAction;
     |field, label| format!("{field}={label}") => DropMode, GeneratedMode, InsertMode,
         MergeMatchType, StoredMode;
 }

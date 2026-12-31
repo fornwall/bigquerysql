@@ -4,7 +4,7 @@ node! {
     /// `EXPORT DATA [WITH CONNECTION ...] [OPTIONS (...)] AS query`.
     ExportDataStatement {
         with_connection: Option<WithConnectionClause>, options: Option<OptionsList>,
-        query: Option<Query>,
+        query: Query,
     },
     /// `EXPORT MODEL name [WITH CONNECTION ...] [OPTIONS (...)]`.
     ExportModelStatement {

@@ -18,13 +18,11 @@ impl Parser<'_> {
             });
         }
         if self.eat(kw::CHECK) {
-            return TableConstraint::Check(CheckConstraint {
-                constraint_name,
-                expr: self.parse_expr_in_parens().0,
-                is_enforced: self.parse_optional_constraint_enforcement(),
-                options: self.parse_optional_options_list(),
-                span: start.to(self.prev_span()),
-            });
+            let (condition, _) = self.parse_expr_in_parens();
+            self.parse_optional_constraint_enforcement();
+            self.parse_optional_options_list();
+            let check = self.not_supported("CheckConstraint", start, vec![condition]);
+            return TableConstraint::Check(check);
         }
         self.expect_or(kw::FOREIGN, &["CHECK", "PRIMARY"]);
         self.expect(kw::KEY);

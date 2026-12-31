@@ -32,8 +32,8 @@ pub(crate) mod unicode;
 pub(crate) mod with_recursive;
 
 use crate::ascii::AsciiCase as _;
-use crate::ast::NotSupportedStatement;
-use crate::error::Error;
+use crate::ast::NotSupported;
+use crate::error::{Error, Result, Span};
 use crate::function::BuiltinFunction;
 
 /// The keywords that BigQuery reserves of those that GoogleSQL leaves to each product to reserve.
@@ -67,12 +67,52 @@ pub(crate) fn syntax_error_hint(error: &Error) -> &'static str {
     }
 }
 
-pub(crate) fn statement_not_supported(statement: &NotSupportedStatement) -> Error {
-    invalid!(
-        statement.span,
-        "Statement not supported: {}",
-        statement.name
-    )
+/// The error for the expression, pipe operator, clause or statement at `span` that GoogleSQL calls
+/// `name`, which BigQuery refuses wherever it stands.
+pub(crate) fn not_supported(name: &str, span: Span) -> Error {
+    let message = match name {
+        "BracedConstructor"
+        | "BracedNewConstructor"
+        | "StructBracedConstructor"
+        | "UpdateConstructor" => "Braced constructors are not supported",
+        "FunctionRefArg" => "Function references are not supported",
+        "Lambda" => "Lambda is not supported",
+        "ModelArg" => "Model args are not supported",
+        "ReplaceFieldsExpression" => "REPLACE_FIELDS() is not supported",
+        "SequenceArg" => "Sequence args are not supported",
+        "PipeAssert" => "Pipe ASSERT not supported",
+        "PipeCreateTable" => "Pipe CREATE TABLE not supported",
+        "PipeDescribe" => "Pipe DESCRIBE not supported",
+        "PipeExportData" => "Pipe EXPORT DATA not supported",
+        "PipeFinish" => "Pipe FINISH not supported",
+        "PipeFork" => "Pipe FORK not supported",
+        "PipeIf" => "Pipe IF not supported",
+        "PipeInsert" => "Pipe INSERT not supported",
+        "PipeLog" => "Pipe LOG not supported",
+        "PipeRecursiveUnion" => "Pipe RECURSIVE UNION is not supported",
+        "PipeStaticDescribe" => "Pipe STATIC_DESCRIBE not supported",
+        "PipeTee" => "Pipe TEE not supported",
+        "AliasedGroupRows" => "GROUP ROWS is not supported",
+        "AliasedQueryModifiers" => "Recursion depth modifier is not supported",
+        "CheckConstraint" => "CHECK constraints are not supported",
+        "DeleteUsingClause" => "DELETE with USING clause is not supported",
+        "GqlDelete" => "Graph DELETE is not supported",
+        "GqlInsert" => "Graph INSERT is not supported",
+        "GqlRemove" => "Graph REMOVE is not supported",
+        "GqlSet" => "Graph SET is not supported",
+        "InsertColumnUsingClause" => "USING clause in INSERT column list is not supported",
+        "OnConflictClause" => "ON CONFLICT is not supported",
+        "ReturningClause" => "THEN RETURN is not supported",
+        statement => return invalid!(span, "Statement not supported: {statement}"),
+    };
+    invalid!(span, "{message}")
+}
+
+/// Refuses `clause` if it is written.
+pub(crate) fn refuse(clause: Option<&NotSupported>) -> Result<()> {
+    clause.map_or(Ok(()), |clause| {
+        Err(not_supported(clause.name, clause.span))
+    })
 }
 
 /// The object types BigQuery accepts in the generic `CREATE`, `ALTER` and `DROP`

@@ -18,8 +18,6 @@ select * from f(r => FUNCTION p)
               NamedArgument [16-31] [r => FUNCTION p]
                 Identifier(r) [16-17] [r]
                 FunctionRefArg [21-31] [FUNCTION p]
-                  PathExpression [30-31] [p]
-                    Identifier(p) [30-31] [p]
 
 # A reserved if may name a call
 select * from t join if x

@@ -32,7 +32,9 @@ fn check_operator_order(ops: &[ast::GqlOperator]) -> Result<()> {
 fn reject_operator_after_update(ops: &[ast::GqlOperator]) -> Result<()> {
     for (update, next) in ops.iter().zip(&ops[1..]) {
         let verb = match update {
-            ast::GqlOperator::Dml(update) if update.verb != "INSERT" => update.verb,
+            ast::GqlOperator::NotSupported(update) if update.name != "GqlInsert" => {
+                update.name["Gql".len()..].to_upper()
+            }
             _ => continue,
         };
         let message = match next {
@@ -148,9 +150,7 @@ impl Analyzer<'_> {
                 self.resolve_graph_set_operation(set_op, &input)
             }
             // An error in its turn, after the operators before it resolve.
-            ast::GqlOperator::Dml(dml) => {
-                Err(invalid!(dml.span, "Graph {} is not supported", dml.verb))
-            }
+            ast::GqlOperator::NotSupported(dml) => Err(not_supported(dml.name, dml.span)),
         }
     }
 

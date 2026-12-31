@@ -30,7 +30,7 @@ impl Parser<'_> {
         if self.at(TokenKind::PipeOperator) {
             let start = self.span();
             self.parse_pipe_operators();
-            return self.not_supported("SubpipelineStatement", start);
+            return self.statement_not_supported("SubpipelineStatement", start);
         }
         match self.kind().keyword() {
             Some(kw::GRAPH) => {

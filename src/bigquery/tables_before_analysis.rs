@@ -29,12 +29,12 @@ pub(crate) fn unsupported_table(node: Node<'_>) -> Option<Error> {
         let message = "String literal table references are not supported";
         Some(invalid!(span, "{message}"))
     };
-    let at_version = |version: &ast::AtVersionClause| {
+    let at_version = |version: &ast::NotSupported| {
         let message = "AT versioning clause on tables is not supported";
         Some(invalid!(version.span, "{message}"))
     };
     match node {
-        Node::TablePathExpression(table) => match (&table.base, &table.at_version) {
+        Node::TablePathExpression(table) => match (&table.base, &table.version) {
             (ast::TablePathBase::StringLiteral(name), _) => literal(name.span()),
             (_, Some(version)) => at_version(version),
             _ => unsupported_version(table.for_system_time.as_deref()?),

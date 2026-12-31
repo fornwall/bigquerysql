@@ -73,7 +73,7 @@ impl Parser<'_> {
                 span,
             }
             .into(),
-            Err(name) => self.not_supported(name, start),
+            Err(name) => self.statement_not_supported(name, start),
         }
     }
 }

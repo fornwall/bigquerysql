@@ -1,5 +1,6 @@
 use crate::ascii::AsciiCase as _;
 use crate::ast::{self, StatementKind as S};
+use crate::bigquery::not_supported;
 use crate::bigquery::statement_type::StatementType;
 use crate::error::{AnalysisKind, Error, Result, Span};
 
@@ -249,7 +250,7 @@ fn check_statement_kinds(list: &ast::StatementList) -> Result<()> {
     for statement in list {
         let statement = statement.unhinted();
         if let S::NotSupported(statement) = &statement.kind {
-            return Err(crate::bigquery::statement_not_supported(statement));
+            return Err(not_supported(statement.name, statement.span));
         }
         if matches!(statement.kind, S::CreateProcedure(_)) {
             continue;

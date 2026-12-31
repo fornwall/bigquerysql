@@ -113,11 +113,13 @@ use node::node;
 node! {
     /// One parsed SQL statement.
     Statement { kind: StatementKind } as "",
-    /// A statement that GoogleSQL has and BigQuery lacks, such as `EXPLAIN` or
-    /// `CREATE SEQUENCE`, whose syntax is checked and whose content is not kept.
-    NotSupportedStatement {
-        /// GoogleSQL's name for the statement, such as `"ExplainStatement"`.
+    /// What GoogleSQL has and BigQuery refuses wherever it stands: a statement such as `EXPLAIN`,
+    /// an expression such as a lambda, or a clause such as `ON CONFLICT`. Its syntax is checked. Of
+    /// its content are kept the `operands` that BigQuery looks up tables in before it refuses it.
+    NotSupported {
+        /// GoogleSQL's name for the node, such as `"ExplainStatement"`.
         -name: &'static str,
+        operands: Vec<Expr>,
     } as *name,
 }
 
@@ -208,5 +210,5 @@ statement_kinds! {
     Jump: JumpStatement,
     Return: ReturnStatement,
     Raise: RaiseStatement,
-    NotSupported: NotSupportedStatement,
+    NotSupported: NotSupported,
 }

@@ -65,7 +65,7 @@ impl Analyzer<'_> {
         table_scan.hint_list = self.resolve_hint(stmt.hint.as_ref())?;
 
         let insert_column_list = insert_columns(stmt, path, &table_scan, &scope)?;
-        self.reject_version("INSERT", stmt.span, &stmt.version_aware)?;
+        self.reject_version("INSERT", stmt.span, &stmt.version)?;
         self.defer_inserted_partition_column(&table_scan, &insert_column_list, "statement");
 
         if stmt.insert_mode != ast::InsertMode::Default {
@@ -75,8 +75,8 @@ impl Analyzer<'_> {
             );
         }
 
-        let source = match stmt.source.as_ref() {
-            Some(ast::InsertSource::Values(rows)) => {
+        let source = match &stmt.source {
+            ast::InsertSource::Values(rows) => {
                 let mut row_list = Vec::with_capacity(rows.len());
                 for row in rows {
                     let row =
@@ -85,18 +85,14 @@ impl Analyzer<'_> {
                 }
                 r::InsertSource::Rows(row_list)
             }
-            Some(ast::InsertSource::Query(query)) => {
+            ast::InsertSource::Query(query) => {
                 r::InsertSource::Query(self.resolve_insert_query(query, &insert_column_list)?)
-            }
-            None => {
-                return Err(Error::unsupported(
-                    "pipe `|> INSERT` resolution (the rows come from the pipe input)",
-                ));
             }
         };
 
-        self.check_assert_and_returning("INSERT", &stmt.assert_rows_modified, &stmt.returning)?;
-        reject_on_conflict(&stmt.on_conflict)?;
+        self.check_assert_rows_modified("INSERT", &stmt.assert_rows_modified)?;
+        refuse(stmt.returning.as_ref())?;
+        refuse(stmt.on_conflict.as_ref())?;
 
         Ok(r::Statement::Insert(r::InsertStmt {
             table_scan,
@@ -153,13 +149,13 @@ impl Analyzer<'_> {
     pub(super) fn resolve_delete(&mut self, stmt: &ast::DeleteStatement) -> Result<r::Statement> {
         let (table_scan, scope) = self.resolve_dml_target("DELETE", &stmt.target)?;
         if let Some(using) = &stmt.using {
-            return Err(self.missing_table_error().unwrap_or_else(|| {
-                invalid!(using.span, "DELETE with USING clause is not supported")
-            }));
+            let error = not_supported(using.name, using.span);
+            return Err(self.missing_table_error().unwrap_or(error));
         }
-        self.reject_version("DELETE", stmt.span, &stmt.target.version_aware)?;
+        self.reject_version("DELETE", stmt.span, &stmt.target.version)?;
         let where_expr = self.resolve_dml_where("DELETE", stmt.span, &stmt.where_expr, &scope)?;
-        self.check_assert_and_returning("DELETE", &stmt.assert_rows_modified, &stmt.returning)?;
+        self.check_assert_rows_modified("DELETE", &stmt.assert_rows_modified)?;
+        refuse(stmt.returning.as_ref())?;
 
         Ok(r::Statement::Delete(r::DeleteStmt {
             table_scan,
@@ -171,11 +167,11 @@ impl Analyzer<'_> {
         &self,
         verb: &str,
         statement: Span,
-        version: &Option<ast::VersionAwareClause>,
+        version: &Option<ast::NotSupported>,
     ) -> Result<()> {
         let error = match version {
             None => return Ok(()),
-            Some(ast::VersionAwareClause::At(at)) if verb == "DELETE" => {
+            Some(at) if verb == "DELETE" && at.name == "AtVersionClause" => {
                 invalid!(at.span, "DELETE statement does not support AT clause")
             }
             Some(_) => invalid!(statement, "Version-aware DML is not supported"),
@@ -202,7 +198,7 @@ impl Analyzer<'_> {
 
     pub(super) fn resolve_update(&mut self, stmt: &ast::UpdateStatement) -> Result<r::Statement> {
         let (table_scan, target_scope) = self.resolve_dml_target("UPDATE", &stmt.target)?;
-        self.reject_version("UPDATE", stmt.span, &stmt.target.version_aware)?;
+        self.reject_version("UPDATE", stmt.span, &stmt.target.version)?;
 
         let (from_scan, update_scope) = match &stmt.from {
             None => (None, target_scope.clone()),
@@ -223,7 +219,8 @@ impl Analyzer<'_> {
 
         let where_expr =
             self.resolve_dml_where("UPDATE", stmt.span, &stmt.where_expr, &update_scope)?;
-        self.check_assert_and_returning("UPDATE", &stmt.assert_rows_modified, &stmt.returning)?;
+        self.check_assert_rows_modified("UPDATE", &stmt.assert_rows_modified)?;
+        refuse(stmt.returning.as_ref())?;
         let update_item_list = self.resolve_update_items(
             &stmt.items,
             &table_scan,
@@ -334,7 +331,7 @@ impl Analyzer<'_> {
     pub(super) fn resolve_merge(&mut self, stmt: &ast::MergeStatement) -> Result<r::Statement> {
         let (table_scan, target_scope) =
             self.scan_table_operand(&stmt.target, stmt.alias.as_ref())?;
-        if let Some(at) = &stmt.at_version {
+        if let Some(at) = &stmt.version {
             let error = invalid!(at.span, "MERGE statement does not support AT clause");
             return Err(self.missing_table_error().unwrap_or(error));
         }
@@ -553,13 +550,11 @@ impl Analyzer<'_> {
             .map(r::DmlValue::Value)
     }
 
-    /// Resolves the `ASSERT_ROWS_MODIFIED` clause, which BigQuery rejects after resolution, and
-    /// rejects `THEN RETURN`.
-    fn check_assert_and_returning(
+    /// Resolves the `ASSERT_ROWS_MODIFIED` clause, which BigQuery rejects after resolution.
+    fn check_assert_rows_modified(
         &mut self,
         statement: &str,
         assert: &Option<ast::ExprClause>,
-        returning: &Option<ast::ReturningClause>,
     ) -> Result<()> {
         if let Some(clause) = assert {
             self.deferred_errors.defer(
@@ -568,10 +563,7 @@ impl Analyzer<'_> {
             );
             self.resolve_limit_operand(&clause.expr, &Scope::default(), "ASSERT_ROWS_MODIFIED")?;
         }
-        match returning {
-            Some(returning) => Err(invalid!(returning.span, "THEN RETURN is not supported")),
-            None => Ok(()),
-        }
+        Ok(())
     }
 }
 
@@ -592,12 +584,7 @@ fn insert_columns(
     };
     let names = list.items.iter().map(|item| &item.identifier);
     let columns = listed_columns(names, Some(path), table_scan, scope)?;
-    if let Some(using) = list.iter().find_map(|item| item.using.as_ref()) {
-        reject!(
-            using.span,
-            "USING clause in INSERT column list is not supported"
-        );
-    }
+    refuse(list.iter().find_map(|item| item.using.as_deref()))?;
     Ok(columns)
 }
 
@@ -646,13 +633,6 @@ fn listed_columns<'a>(
         listed.push(named.column.clone());
     }
     Ok(listed)
-}
-
-fn reject_on_conflict(clause: &Option<ast::OnConflictClause>) -> Result<()> {
-    match clause {
-        Some(clause) => Err(invalid!(clause.span, "ON CONFLICT is not supported")),
-        None => Ok(()),
-    }
 }
 
 fn non_nested_target<'a>(

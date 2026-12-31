@@ -117,16 +117,14 @@ impl Analyzer<'_> {
                     } else if !queries.is_empty() {
                         "GROUP ROWS must be the first entry in a WITH clause"
                     } else {
-                        group_rows = Some(entry.span);
+                        group_rows = Some(entry);
                         continue;
                     };
                     reject!(entry.span, "{message}");
                 }
             }
         }
-        if let Some(at) = group_rows {
-            reject!(at, "GROUP ROWS is not supported");
-        }
+        refuse(group_rows)?;
         Ok(queries)
     }
 
@@ -151,12 +149,7 @@ impl Analyzer<'_> {
         };
         let mut entries = Vec::with_capacity(queries.len());
         for (entry, self_recursive) in order {
-            if let Some(modifiers) = &entry.modifiers {
-                reject!(
-                    modifiers.recursion_depth.span,
-                    "Recursion depth modifier is not supported"
-                );
-            }
+            refuse(entry.modifiers.as_deref())?;
             let unique_alias = self.with_clauses.unique_alias(&entry.name.name);
             let (scan, namelist) = if self_recursive {
                 let inner = entry.query.with_clause.as_deref();

@@ -35,8 +35,6 @@ impl Analyzer<'_> {
         pending_with: &mut Vec<(&'a ast::WithClause, Vec<r::WithEntry>)>,
     ) -> Result<(r::Scan, Scope)> {
         let at = operator.span;
-        let not_enabled =
-            |message: &'static str| -> Result<(r::Scan, Scope)> { Err(invalid!(at, "{message}")) };
         match &operator.kind {
             ast::PipeOperatorKind::Where(clause) => self.resolve_pipe_where(scan, scope, clause),
             ast::PipeOperatorKind::LimitOffset(limit_offset) => {
@@ -68,22 +66,7 @@ impl Analyzer<'_> {
             ast::PipeOperatorKind::Extend(select) => {
                 self.resolve_pipe_select_list(scan, scope, select, SelectKind::PipeExtend)
             }
-            ast::PipeOperatorKind::Assert(_) => not_enabled("Pipe ASSERT not supported"),
-            ast::PipeOperatorKind::Describe => not_enabled("Pipe DESCRIBE not supported"),
-            ast::PipeOperatorKind::StaticDescribe => {
-                not_enabled("Pipe STATIC_DESCRIBE not supported")
-            }
-            ast::PipeOperatorKind::Log { .. } => not_enabled("Pipe LOG not supported"),
-            ast::PipeOperatorKind::If { .. } => not_enabled("Pipe IF not supported"),
-            ast::PipeOperatorKind::Fork { .. } => not_enabled("Pipe FORK not supported"),
-            ast::PipeOperatorKind::Tee { .. } => not_enabled("Pipe TEE not supported"),
-            ast::PipeOperatorKind::Finish(_) => not_enabled("Pipe FINISH not supported"),
-            ast::PipeOperatorKind::ExportData(_) => not_enabled("Pipe EXPORT DATA not supported"),
-            ast::PipeOperatorKind::CreateTable(_) => not_enabled("Pipe CREATE TABLE not supported"),
-            ast::PipeOperatorKind::Insert(_) => not_enabled("Pipe INSERT not supported"),
-            ast::PipeOperatorKind::RecursiveUnion { .. } => {
-                not_enabled("Pipe RECURSIVE UNION is not supported")
-            }
+            ast::PipeOperatorKind::NotSupported { name, .. } => Err(not_supported(name, at)),
             ast::PipeOperatorKind::Aggregate {
                 with_modifier,
                 select,

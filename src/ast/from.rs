@@ -61,9 +61,9 @@ node! {
     },
     /// A table name or `UNNEST(...)` in `FROM`, with its hint, alias, `WITH OFFSET`,
     /// `FOR SYSTEM_TIME AS OF`, `PIVOT` or `UNPIVOT`, and postfix operators such as
-    /// `TABLESAMPLE`.
+    /// `TABLESAMPLE`. A `version` is `AT (name => value, ...)`.
     TablePathExpression {
-        base: TablePathBase, hint: Option<Box<Hint>>, at_version: Option<AtVersionClause>,
+        base: TablePathBase, hint: Option<Box<Hint>>, version: Option<NotSupported>,
         alias: Option<Alias>, with_offset: Option<Box<WithOffset>>,
         for_system_time: Option<Box<ForVersionClause>>, pivot: Option<Box<PivotOrUnpivot>>,
         postfix: Vec<PostfixTableOperator>,
@@ -72,8 +72,6 @@ node! {
     ForVersionClause { expr: Expr, -version_type: VersionType } as format!(
         "ForVersionClause(version_type={})", version_type.label(),
     ),
-    /// `AT (name => value, ...)` after a table, which BigQuery parses but does not support.
-    AtVersionClause {},
     /// `[LATERAL] (query) [AS alias]` in `FROM`, with optional `PIVOT` or `UNPIVOT` and postfix
     /// operators.
     TableSubquery {

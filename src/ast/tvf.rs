@@ -35,7 +35,7 @@ node! {
         Query(Box<Query>),
     },
     /// `path AT (name => value, ...)`.
-    PathExpressionWithVersion { path: PathExpression, version: AtVersionClause },
+    PathExpressionWithVersion { path: PathExpression, version: NotSupported },
     /// `MODEL path` as a function argument.
     ModelClause { path: PathExpression },
     /// `GRAPH path` as a function argument.
