@@ -184,6 +184,7 @@ fn column_name(column: &ast::SelectColumn) -> Option<&str> {
 /// Whether a TRANSFORM clause may call the function: one that computes from a single row, or a
 /// preprocessing function of `ML`. Each function of the registry was measured.
 fn is_transform(path: &ast::PathExpression) -> bool {
+    use BuiltinFunction as B;
     let names = path.name_strs();
     let names = match &names[..] {
         [safe, function @ ..] if !function.is_empty() && safe.eq_ignore_case("SAFE") => function,
@@ -192,34 +193,28 @@ fn is_transform(path: &ast::PathExpression) -> bool {
     let Some(function) = BuiltinFunction::lookup(names) else {
         return false;
     };
-    let name = names.join(".").to_ascii_lowercase();
-    match name.split_once('.') {
-        Some(("ml", name)) => !matches!(
-            name,
-            "convert_color_space"
-                | "convert_image_type"
-                | "decode_image"
-                | "distance"
-                | "lp_norm"
-                | "normalizer"
-                | "resize_image"
-                | "tfdv_validate"
-        ),
-        Some(("ai", name)) => name == "if",
-        Some(("obj", _)) => false,
-        _ => {
-            function.kind() == FunctionKind::Scalar
-                && !matches!(
-                    name.as_str(),
-                    "bag_of_words"
-                        | "contains_substr"
-                        | "dlp_deterministic_decrypt"
-                        | "dlp_deterministic_encrypt"
-                        | "dlp_key_chain"
-                        | "search"
-                        | "st_regionstats"
-                )
-        }
+    match function {
+        B::AiIf => true,
+        B::BagOfWords
+        | B::ContainsSubstr
+        | B::DlpDeterministicDecrypt
+        | B::DlpDeterministicEncrypt
+        | B::DlpKeyChain
+        | B::MlConvertColorSpace
+        | B::MlConvertImageType
+        | B::MlDecodeImage
+        | B::MlDistance
+        | B::MlLpNorm
+        | B::MlNormalizer
+        | B::MlResizeImage
+        | B::MlTfdvValidate
+        | B::Search
+        | B::StRegionstats => false,
+        _ => match function.name().split_once('.') {
+            Some(("ml", _)) => true,
+            Some(("ai" | "obj", _)) => false,
+            _ => function.kind() == FunctionKind::Scalar,
+        },
     }
 }
 
