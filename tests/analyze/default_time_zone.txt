@@ -58,3 +58,206 @@ America/Los_Angeles with offsets: LOAD DATA INTO ds.t FROM FILES (uris = ['gs://
   tree: $col2#2 STRING expr=Literal(String("2012-02-29 01:23:45.000001-08"), STRING, has_explicit_type)
   tree: $col3#3 STRING expr=Literal(String("2012-02-29 01:23:45.001-08"), STRING, has_explicit_type)
   tree: $col4#4 STRING expr=Literal(String("2012-02-29 01:23:45-08"), STRING, has_explicit_type)
+
+# Temporal types convert in the default zone
++00: SELECT CAST(DATE '2020-01-01' AS TIMESTAMP), CAST(TIMESTAMP '2020-01-01 00:00:00+00' AS DATE), CAST(TIMESTAMP '2020-01-01 00:00:00+00' AS DATETIME), CAST(TIMESTAMP '2020-01-01 00:00:00+00' AS TIME), CAST(DATETIME '2006-01-02 03:04:05.123456' AS TIMESTAMP)
+  tree: $col1#1 TIMESTAMP expr=Literal(Timestamp(1577836800000000), TIMESTAMP
+  tree: $col2#2 DATE expr=Literal(Date(18262), DATE
+  tree: $col3#3 DATETIME expr=Literal(Datetime(1577836800000000), DATETIME
+  tree: $col4#4 TIME expr=Literal(Time(0), TIME
+  tree: $col5#5 TIMESTAMP expr=Literal(Timestamp(1136171045123456), TIMESTAMP
+-08:00: SELECT CAST(DATE '2020-01-01' AS TIMESTAMP), CAST(TIMESTAMP '2020-01-01 00:00:00+00' AS DATE), CAST(TIMESTAMP '2020-01-01 00:00:00+00' AS DATETIME), CAST(TIMESTAMP '2020-01-01 00:00:00+00' AS TIME), CAST(DATETIME '2006-01-02 03:04:05.123456' AS TIMESTAMP)
+  tree: $col1#1 TIMESTAMP expr=Literal(Timestamp(1577865600000000), TIMESTAMP
+  tree: $col2#2 DATE expr=Literal(Date(18261), DATE
+  tree: $col3#3 DATETIME expr=Literal(Datetime(1577808000000000), DATETIME
+  tree: $col4#4 TIME expr=Literal(Time(57600000000), TIME
+  tree: $col5#5 TIMESTAMP expr=Literal(Timestamp(1136199845123456), TIMESTAMP
++05:30: SELECT CAST(DATE '2020-01-01' AS TIMESTAMP), CAST(TIMESTAMP '2020-01-01 00:00:00+00' AS DATE), CAST(TIMESTAMP '2020-01-01 00:00:00+00' AS DATETIME), CAST(TIMESTAMP '2020-01-01 00:00:00+00' AS TIME), CAST(DATETIME '2006-01-02 03:04:05.123456' AS TIMESTAMP)
+  tree: $col1#1 TIMESTAMP expr=Literal(Timestamp(1577817000000000), TIMESTAMP
+  tree: $col2#2 DATE expr=Literal(Date(18262), DATE
+  tree: $col3#3 DATETIME expr=Literal(Datetime(1577856600000000), DATETIME
+  tree: $col4#4 TIME expr=Literal(Time(19800000000), TIME
+  tree: $col5#5 TIMESTAMP expr=Literal(Timestamp(1136151245123456), TIMESTAMP
++14:00: SELECT CAST(DATE '2020-01-01' AS TIMESTAMP), CAST(TIMESTAMP '2020-01-01 00:00:00+00' AS DATE), CAST(TIMESTAMP '2020-01-01 00:00:00+00' AS DATETIME), CAST(TIMESTAMP '2020-01-01 00:00:00+00' AS TIME), CAST(DATETIME '2006-01-02 03:04:05.123456' AS TIMESTAMP)
+  tree: $col1#1 TIMESTAMP expr=Literal(Timestamp(1577786400000000), TIMESTAMP
+  tree: $col2#2 DATE expr=Literal(Date(18262), DATE
+  tree: $col3#3 DATETIME expr=Literal(Datetime(1577887200000000), DATETIME
+  tree: $col4#4 TIME expr=Literal(Time(50400000000), TIME
+  tree: $col5#5 TIMESTAMP expr=Literal(Timestamp(1136120645123456), TIMESTAMP
+-12:00: SELECT CAST(DATE '2020-01-01' AS TIMESTAMP), CAST(TIMESTAMP '2020-01-01 00:00:00+00' AS DATE), CAST(TIMESTAMP '2020-01-01 00:00:00+00' AS DATETIME), CAST(TIMESTAMP '2020-01-01 00:00:00+00' AS TIME), CAST(DATETIME '2006-01-02 03:04:05.123456' AS TIMESTAMP)
+  tree: $col1#1 TIMESTAMP expr=Literal(Timestamp(1577880000000000), TIMESTAMP
+  tree: $col2#2 DATE expr=Literal(Date(18261), DATE
+  tree: $col3#3 DATETIME expr=Literal(Datetime(1577793600000000), DATETIME
+  tree: $col4#4 TIME expr=Literal(Time(43200000000), TIME
+  tree: $col5#5 TIMESTAMP expr=Literal(Timestamp(1136214245123456), TIMESTAMP
+America/Los_Angeles: SELECT CAST(DATE '2020-01-01' AS TIMESTAMP)
+  unsupported: a constant `CAST` to TIMESTAMP in the time zone `America/Los_Angeles`…
+America/Los_Angeles: SELECT CAST(TIMESTAMP '2020-01-01 00:00:00+00' AS DATE)
+  unsupported: a constant `CAST` to DATE in the time zone `America/Los_Angeles`…
+America/Los_Angeles: SELECT CAST(TIMESTAMP '2020-01-01 00:00:00+00' AS DATETIME)
+  unsupported: a constant `CAST` to DATETIME in the time zone `America/Los_Angeles`…
+America/Los_Angeles: SELECT CAST(TIMESTAMP '2020-01-01 00:00:00+00' AS TIME)
+  unsupported: a constant `CAST` to TIME in the time zone `America/Los_Angeles`…
+America/Los_Angeles: SELECT CAST(DATETIME '2006-01-02 03:04:05.123456' AS TIMESTAMP)
+  unsupported: a constant `CAST` to TIMESTAMP in the time zone `America/Los_Angeles`…
++05:30: SELECT CAST('2020-01-01 00:00:00 Europe/Berlin' AS TIMESTAMP)
+  unsupported: a constant `CAST` to TIMESTAMP in the time zone `Europe/Berlin`…
++05:30: SELECT CAST('2020-01-01 00:00:00 utc' AS TIMESTAMP)
+  unsupported: a constant `CAST` to TIMESTAMP in the time zone `utc`…
+
+# These conversions read no zone
+America/Los_Angeles: SELECT CAST(DATETIME '2006-01-02 03:04:05.123456' AS DATE), CAST(DATETIME '2006-01-02 03:04:05.123456' AS TIME), CAST(DATE '2020-01-01' AS DATETIME), CAST(DATETIME '2006-01-02 03:04:05.123456' AS STRING), CAST(TIME '00:00:00' AS STRING), CAST('2020-01-01 00:00:00' AS DATETIME), CAST('2020-01-01 00:00:00Z' AS TIMESTAMP), SAFE_CAST('garbage' AS TIMESTAMP), SAFE_CAST('2020-01-01 00:00:00 Europe/Berlin' AS DATETIME), SAFE_CAST('12:34:56 Europe/Berlin' AS TIME)
+  tree: $col1#1 DATE expr=Literal(Date(13150), DATE
+  tree: $col2#2 TIME expr=Literal(Time(11045123456), TIME
+  tree: $col3#3 DATETIME expr=Literal(Datetime(1577836800000000), DATETIME
+  tree: $col4#4 STRING expr=Literal(String("2006-01-02 03:04:05.123456"), STRING
+  tree: $col5#5 STRING expr=Literal(String("00:00:00"), STRING
+  tree: $col6#6 DATETIME expr=Literal(Datetime(1577836800000000), DATETIME
+  tree: $col7#7 TIMESTAMP expr=Literal(Timestamp(1577836800000000), TIMESTAMP
+  tree: $col8#8 TIMESTAMP expr=Literal(Null, TIMESTAMP
+  tree: $col9#9 DATETIME expr=Literal(Null, DATETIME
+  tree: $col10#10 TIME expr=Literal(Null, TIME
+
+# An instant before the epoch is on the earlier day
++00: SELECT CAST(TIMESTAMP '1969-12-31 23:59:59.999999+00' AS DATE), CAST(TIMESTAMP '1969-12-31 23:59:59.999999+00' AS DATETIME), CAST(TIMESTAMP '1969-12-31 23:59:59.999999+00' AS TIME), CAST(DATETIME '1969-12-31 23:59:59.999999' AS TIMESTAMP), CAST(DATETIME '1969-12-31 23:59:59.999999' AS DATE)
+  tree: $col1#1 DATE expr=Literal(Date(-1), DATE
+  tree: $col2#2 DATETIME expr=Literal(Datetime(-1), DATETIME
+  tree: $col3#3 TIME expr=Literal(Time(86399999999), TIME
+  tree: $col4#4 TIMESTAMP expr=Literal(Timestamp(-1), TIMESTAMP
+  tree: $col5#5 DATE expr=Literal(Date(-1), DATE
++05:30: SELECT CAST(TIMESTAMP '1969-12-31 23:59:59.999999+00' AS DATE), CAST(TIMESTAMP '1969-12-31 23:59:59.999999+00' AS DATETIME)
+  tree: $col1#1 DATE expr=Literal(Date(0), DATE
+  tree: $col2#2 DATETIME expr=Literal(Datetime(19799999999), DATETIME
+
+# A conversion past the supported years is invalid
++00: SELECT CAST(DATE '9999-12-31' AS TIMESTAMP), CAST(DATETIME '9999-12-31 23:59:59.999999' AS TIMESTAMP)
+  tree: $col1#1 TIMESTAMP expr=Literal(Timestamp(253402214400000000), TIMESTAMP
+  tree: $col2#2 TIMESTAMP expr=Literal(Timestamp(253402300799999999), TIMESTAMP
++05:30: SELECT SAFE_CAST(DATE '0001-01-01' AS TIMESTAMP), SAFE_CAST(TIMESTAMP '9999-12-31 23:59:59.999999+00' AS DATE), SAFE_CAST(TIMESTAMP '9999-12-31 23:59:59.999999+00' AS DATETIME), SAFE_CAST(DATETIME '0001-01-01 00:00:00' AS TIMESTAMP), CAST(TIMESTAMP '9999-12-31 23:59:59.999999+00' AS TIME)
+  tree: $col1#1 TIMESTAMP expr=Literal(Null, TIMESTAMP
+  tree: $col2#2 DATE expr=Literal(Null, DATE
+  tree: $col3#3 DATETIME expr=Literal(Null, DATETIME
+  tree: $col4#4 TIMESTAMP expr=Literal(Null, TIMESTAMP
+  tree: $col5#5 TIME expr=Literal(Time(19799999999), TIME
++14:00: SELECT SAFE_CAST(DATE '0001-01-01' AS TIMESTAMP), SAFE_CAST(TIMESTAMP '9999-12-31 23:59:59.999999+00' AS DATE), SAFE_CAST(TIMESTAMP '9999-12-31 23:59:59.999999+00' AS DATETIME), SAFE_CAST(DATETIME '0001-01-01 00:00:00' AS TIMESTAMP), CAST(TIMESTAMP '9999-12-31 23:59:59.999999+00' AS TIME), CAST(DATE '9999-12-31' AS TIMESTAMP), CAST(DATETIME '0001-01-01 00:00:00' AS DATE), CAST(DATETIME '0001-01-01 00:00:00' AS TIME), CAST(DATETIME '9999-12-31 23:59:59.999999' AS DATE), CAST(DATETIME '9999-12-31 23:59:59.999999' AS TIME), CAST(DATE '0001-01-01' AS DATETIME), CAST(DATE '9999-12-31' AS DATETIME)
+  tree: $col1#1 TIMESTAMP expr=Literal(Null, TIMESTAMP
+  tree: $col2#2 DATE expr=Literal(Null, DATE
+  tree: $col3#3 DATETIME expr=Literal(Null, DATETIME
+  tree: $col4#4 TIMESTAMP expr=Literal(Null, TIMESTAMP
+  tree: $col5#5 TIME expr=Literal(Time(50399999999), TIME
+  tree: $col6#6 TIMESTAMP expr=Literal(Timestamp(253402164000000000), TIMESTAMP
+  tree: $col7#7 DATE expr=Literal(Date(-719162), DATE
+  tree: $col8#8 TIME expr=Literal(Time(0), TIME
+  tree: $col9#9 DATE expr=Literal(Date(2932896), DATE
+  tree: $col10#10 TIME expr=Literal(Time(86399999999), TIME
+  tree: $col11#11 DATETIME expr=Literal(Datetime(-62135596800000000), DATETIME
+  tree: $col12#12 DATETIME expr=Literal(Datetime(253402214400000000), DATETIME
+-08:00: SELECT SAFE_CAST(TIMESTAMP '0001-01-01 00:00:00+00' AS DATE), SAFE_CAST(TIMESTAMP '0001-01-01 00:00:00+00' AS DATETIME), SAFE_CAST(DATETIME '9999-12-31 23:59:59.999999' AS TIMESTAMP), CAST(DATE '9999-12-31' AS TIMESTAMP), CAST(TIMESTAMP '0001-01-01 00:00:00+00' AS TIME)
+  tree: $col1#1 DATE expr=Literal(Null, DATE
+  tree: $col2#2 DATETIME expr=Literal(Null, DATETIME
+  tree: $col3#3 TIMESTAMP expr=Literal(Null, TIMESTAMP
+  tree: $col4#4 TIMESTAMP expr=Literal(Timestamp(253402243200000000), TIMESTAMP
+  tree: $col5#5 TIME expr=Literal(Time(57600000000), TIME
+-12:00: SELECT SAFE_CAST(TIMESTAMP '0001-01-01 00:00:00+00' AS DATE), SAFE_CAST(TIMESTAMP '0001-01-01 00:00:00+00' AS DATETIME), SAFE_CAST(DATETIME '9999-12-31 23:59:59.999999' AS TIMESTAMP), CAST(DATE '9999-12-31' AS TIMESTAMP), CAST(TIMESTAMP '0001-01-01 00:00:00+00' AS TIME)
+  tree: $col1#1 DATE expr=Literal(Null, DATE
+  tree: $col2#2 DATETIME expr=Literal(Null, DATETIME
+  tree: $col3#3 TIMESTAMP expr=Literal(Null, TIMESTAMP
+  tree: $col4#4 TIMESTAMP expr=Literal(Timestamp(253402257600000000), TIMESTAMP
+  tree: $col5#5 TIME expr=Literal(Time(43200000000), TIME
+
+# Each temporal type renders as text
++00: SELECT CAST(DATE '2020-01-01' AS STRING), CAST(DATE '0001-01-01' AS STRING), CAST(DATE '9999-12-31' AS STRING), CAST(TIME '12:34:56' AS STRING), CAST(TIME '12:34:56.123' AS STRING), CAST(TIME '12:34:56.123456' AS STRING), CAST(TIME '23:59:59.999999' AS STRING), CAST(DATETIME '2020-01-01 12:34:56' AS STRING), CAST(DATETIME '2020-01-01 12:34:56.123' AS STRING), CAST(DATETIME '2020-01-01 00:00:00' AS STRING), CAST(DATETIME '0001-01-01 00:00:00' AS STRING), CAST(TIMESTAMP '2020-01-01 00:00:00+00' AS STRING), CAST(TIMESTAMP '2020-01-01 00:00:00.123+00' AS STRING), CAST(TIMESTAMP '2020-01-01 00:00:00.123456+00' AS STRING), CAST(TIMESTAMP '1969-12-31 23:59:59.999999+00' AS STRING), CAST(TIMESTAMP '0001-01-01 00:00:00+00' AS STRING), CAST(TIMESTAMP '9999-12-31 23:59:59.999999+00' AS STRING)
+  tree: $col1#1 STRING expr=Literal(String("2020-01-01"), STRING
+  tree: $col2#2 STRING expr=Literal(String("0001-01-01"), STRING
+  tree: $col3#3 STRING expr=Literal(String("9999-12-31"), STRING
+  tree: $col4#4 STRING expr=Literal(String("12:34:56"), STRING
+  tree: $col5#5 STRING expr=Literal(String("12:34:56.123"), STRING
+  tree: $col6#6 STRING expr=Literal(String("12:34:56.123456"), STRING
+  tree: $col7#7 STRING expr=Literal(String("23:59:59.999999"), STRING
+  tree: $col8#8 STRING expr=Literal(String("2020-01-01 12:34:56"), STRING
+  tree: $col9#9 STRING expr=Literal(String("2020-01-01 12:34:56.123"), STRING
+  tree: $col10#10 STRING expr=Literal(String("2020-01-01 00:00:00"), STRING
+  tree: $col11#11 STRING expr=Literal(String("0001-01-01 00:00:00"), STRING
+  tree: $col12#12 STRING expr=Literal(String("2020-01-01 00:00:00+00"), STRING
+  tree: $col13#13 STRING expr=Literal(String("2020-01-01 00:00:00.123+00"), STRING
+  tree: $col14#14 STRING expr=Literal(String("2020-01-01 00:00:00.123456+00"), STRING
+  tree: $col15#15 STRING expr=Literal(String("1969-12-31 23:59:59.999999+00"), STRING
+  tree: $col16#16 STRING expr=Literal(String("0001-01-01 00:00:00+00"), STRING
+  tree: $col17#17 STRING expr=Literal(String("9999-12-31 23:59:59.999999+00"), STRING
+-07:52: SELECT CAST(TIMESTAMP '0001-01-01 00:00:00+00' AS STRING)
+  tree: $col1#1 STRING expr=Literal(String("0000-12-31 16:08:00-07:52"), STRING
++14:00: SELECT CAST(TIMESTAMP '9999-12-31 23:59:59.999999+00' AS STRING)
+  tree: $col1#1 STRING expr=Literal(String("10000-01-01 13:59:59.999999+14"), STRING
++05:30: SELECT CAST(TIMESTAMP '2020-01-01 00:00:00+00' AS STRING)
+  tree: $col1#1 STRING expr=Literal(String("2020-01-01 05:30:00+05:30"), STRING
+-08:00: SELECT CAST(TIMESTAMP '2020-01-01 00:00:00+00' AS STRING)
+  tree: $col1#1 STRING expr=Literal(String("2019-12-31 16:00:00-08"), STRING
+
+# BigQuery reads no more than microseconds
++00: SELECT CAST('2020-01-01 00:00:00.123456+00' AS TIMESTAMP), CAST('2020-01-01 00:00:00.123456' AS TIMESTAMP), CAST('2020-01-01 00:00:00.123456' AS DATETIME), CAST('00:00:00.123456' AS TIME), CAST('00:00:00.1' AS TIME), SAFE_CAST('2020-01-01 00:00:00.1234567+00' AS TIMESTAMP), SAFE_CAST('2020-01-01 00:00:00.1234567' AS TIMESTAMP), SAFE_CAST('2020-01-01 00:00:00.1234567' AS DATETIME), SAFE_CAST('00:00:00.1234567' AS TIME), SAFE_CAST('00:00:00.' AS TIME)
+  tree: $col1#1 TIMESTAMP expr=Literal(Timestamp(1577836800123456), TIMESTAMP
+  tree: $col2#2 TIMESTAMP expr=Literal(Timestamp(1577836800123456), TIMESTAMP
+  tree: $col3#3 DATETIME expr=Literal(Datetime(1577836800123456), DATETIME
+  tree: $col4#4 TIME expr=Literal(Time(123456), TIME
+  tree: $col5#5 TIME expr=Literal(Time(100000), TIME
+  tree: $col6#6 TIMESTAMP expr=Literal(Null, TIMESTAMP
+  tree: $col7#7 TIMESTAMP expr=Literal(Null, TIMESTAMP
+  tree: $col8#8 DATETIME expr=Literal(Null, DATETIME
+  tree: $col9#9 TIME expr=Literal(Null, TIME
+  tree: $col10#10 TIME expr=Literal(Null, TIME
++00: SELECT SAFE_CAST('abc' AS TIMESTAMP), SAFE_CAST('abc' AS DATETIME), SAFE_CAST('abc' AS TIME), SAFE_CAST('10000-01-01 00:00:00+00' AS TIMESTAMP), SAFE_CAST('2020-13-01' AS TIMESTAMP)
+  tree: $col1#1 TIMESTAMP expr=Literal(Null, TIMESTAMP
+  tree: $col2#2 DATETIME expr=Literal(Null, DATETIME
+  tree: $col3#3 TIME expr=Literal(Null, TIME
+  tree: $col4#4 TIMESTAMP expr=Literal(Null, TIMESTAMP
+  tree: $col5#5 TIMESTAMP expr=Literal(Null, TIMESTAMP
+
+# Supplied offsets are those at the instant
+America/Los_Angeles with offsets: SELECT CAST(TIMESTAMP '2024-01-05 17:30:00+00' AS STRING), CAST(TIMESTAMP '2024-01-05 17:30:00+00' AS DATE), CAST(TIMESTAMP '2024-01-05 17:30:00+00' AS DATETIME), CAST(TIMESTAMP '2024-01-05 17:30:00+00' AS TIME), CAST(TIMESTAMP '2024-07-01 19:00:00+00' AS DATE), CAST(TIMESTAMP '2024-07-01 19:00:00+00' AS DATETIME), CAST(TIMESTAMP '2024-07-01 19:00:00+00' AS TIME)
+  tree: $col1#1 STRING expr=Literal(String("2024-01-05 09:30:00-08"), STRING
+  tree: $col2#2 DATE expr=Literal(Date(19727), DATE
+  tree: $col3#3 DATETIME expr=Literal(Datetime(1704447000000000), DATETIME
+  tree: $col4#4 TIME expr=Literal(Time(34200000000), TIME
+  tree: $col5#5 DATE expr=Literal(Date(19905), DATE
+  tree: $col6#6 DATETIME expr=Literal(Datetime(1719835200000000), DATETIME
+  tree: $col7#7 TIME expr=Literal(Time(43200000000), TIME
+# A transition is less than an offset away from these.
+America/Los_Angeles with offsets: SELECT CAST(TIMESTAMP '2024-03-10 10:30:00+00' AS STRING), CAST(TIMESTAMP '2024-03-10 10:30:00+00' AS DATE), CAST(TIMESTAMP '2024-03-10 10:30:00+00' AS DATETIME), CAST(TIMESTAMP '2024-03-10 10:30:00+00' AS TIME)
+  tree: $col1#1 STRING expr=Literal(String("2024-03-10 03:30:00-07"), STRING
+  tree: $col2#2 DATE expr=Literal(Date(19792), DATE
+  tree: $col3#3 DATETIME expr=Literal(Datetime(1710041400000000), DATETIME
+  tree: $col4#4 TIME expr=Literal(Time(12600000000), TIME
+# Text writes the offset -07:52:58 as -07:52 and reads the time through that; the other types use the
+# exact offset. BigQuery gave these four results on 2026-08-05.
+America/Los_Angeles with offsets: SELECT CAST(TIMESTAMP '1883-11-18 19:00:00+00' AS STRING), CAST(TIMESTAMP '1883-11-18 19:00:00+00' AS DATETIME), CAST(TIMESTAMP '1883-11-18 19:00:00+00' AS TIME), CAST(TIMESTAMP '1883-11-18 19:00:00+00' AS DATE)
+  tree: $col1#1 STRING expr=Literal(String("1883-11-18 11:08:00-07:52"), STRING
+  tree: $col2#2 DATETIME expr=Literal(Datetime(-2717671978000000), DATETIME
+  tree: $col3#3 TIME expr=Literal(Time(40022000000), TIME
+  tree: $col4#4 DATE expr=Literal(Date(-31455), DATE
+
+# Supplied offsets are those of the civil time
+America/Los_Angeles with offsets: SELECT CAST(DATE '2024-01-05' AS TIMESTAMP), CAST(DATE '2024-07-01' AS TIMESTAMP), CAST(DATETIME '2024-01-05 09:30:00' AS TIMESTAMP)
+  tree: $col1#1 TIMESTAMP expr=Literal(Timestamp(1704441600000000), TIMESTAMP
+  tree: $col2#2 TIMESTAMP expr=Literal(Timestamp(1719817200000000), TIMESTAMP
+  tree: $col3#3 TIMESTAMP expr=Literal(Timestamp(1704475800000000), TIMESTAMP
+# 02:30 is skipped, so it is read with the offset before the transition, and is the instant of 03:30.
+America/Los_Angeles with offsets: SELECT CAST(DATETIME '2024-03-10 02:30:00' AS TIMESTAMP), CAST(DATETIME '2024-03-10 03:30:00' AS TIMESTAMP), CAST('2024-03-10 03:30:00' AS TIMESTAMP)
+  tree: $col1#1 TIMESTAMP expr=Literal(Timestamp(1710066600000000), TIMESTAMP
+  tree: $col2#2 TIMESTAMP expr=Literal(Timestamp(1710066600000000), TIMESTAMP
+  tree: $col3#3 TIMESTAMP expr=Literal(Timestamp(1710066600000000), TIMESTAMP
+# 01:30 happens twice, and the first is meant.
+America/Los_Angeles with offsets: SELECT CAST(DATETIME '2024-11-03 01:30:00' AS TIMESTAMP), CAST(DATETIME '2024-11-03 02:30:00' AS TIMESTAMP)
+  tree: $col1#1 TIMESTAMP expr=Literal(Timestamp(1730622600000000), TIMESTAMP
+  tree: $col2#2 TIMESTAMP expr=Literal(Timestamp(1730629800000000), TIMESTAMP
+
+# The zone in a text goes ahead of the default zone
+UTC with offsets: SELECT CAST('2024-07-01 12:00:00 America/Los_Angeles' AS TIMESTAMP)
+  tree: $col1#1 TIMESTAMP expr=Literal(Timestamp(1719860400000000), TIMESTAMP
+UTC: SELECT CAST('2024-07-01 12:00:00 America/Los_Angeles' AS TIMESTAMP)
+  unsupported: a constant `CAST` to TIMESTAMP in the time zone `America/Los_Angeles`…
+
+# Nothing converts in a zone that the caller does not know
+Bogus/Zone with offsets: SELECT SAFE_CAST('2020-01-01' AS TIMESTAMP), SAFE_CAST(TIMESTAMP '1970-01-01 00:00:00+00' AS STRING), SAFE_CAST(DATE '2024-01-05' AS TIMESTAMP)
+  tree: $col1#1 TIMESTAMP expr=Literal(Null, TIMESTAMP
+  tree: $col2#2 STRING expr=Literal(Null, STRING
+  tree: $col3#3 TIMESTAMP expr=Literal(Null, TIMESTAMP

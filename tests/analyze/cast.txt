@@ -499,3 +499,38 @@ SELECT CAST((1, (x, ERROR('e'))) AS STRUCT<INT64, STRUCT<INT64, ARRAY<DATE>>>) F
 SELECT CAST(ERROR('e') AS ARRAY<DATE>), SAFE_CAST((1, ERROR('e')) AS STRUCT<INT64, DATE>)
 SELECT CAST((1, IF(TRUE, ERROR('e'), 1)) AS STRUCT<INT64, ARRAY<DATE>>)
   Invalid cast from STRUCT<INT64, INT64> to STRUCT<INT64, ARRAY<DATE>> at [1:13]
+
+# A constant converts as its column would, and one that cannot is left to fail at run time
+SELECT CAST(2.5 AS INT64), CAST(3.5 AS INT64), CAST(-2.5 AS INT64), CAST(-0.5 AS INT64), CAST(0.4 AS INT64)
+  tree: $col1#1 INT64 expr=Literal(Int64(3), INT64
+  tree: $col2#2 INT64 expr=Literal(Int64(4), INT64
+  tree: $col3#3 INT64 expr=Literal(Int64(-3), INT64
+  tree: $col4#4 INT64 expr=Literal(Int64(-1), INT64
+  tree: $col5#5 INT64 expr=Literal(Int64(0), INT64
+SELECT CAST(CAST('nan' AS FLOAT64) AS INT64), CAST(CAST('inf' AS FLOAT64) AS INT64), CAST(1e300 AS INT64), CAST(-1e300 AS INT64)
+  tree: $col1#1 INT64 expr=Cast(
+  tree: $col2#2 INT64 expr=Cast(
+  tree: $col3#3 INT64 expr=Cast(
+  tree: $col4#4 INT64 expr=Cast(
+SELECT CAST('  12' AS INT64), CAST('0x10' AS INT64), CAST('-0X1f' AS INT64), CAST('+7' AS INT64), CAST('1.5' AS INT64), CAST('\t0x10' AS INT64)
+  tree: $col1#1 INT64 expr=Literal(Int64(12), INT64
+  tree: $col2#2 INT64 expr=Literal(Int64(16), INT64
+  tree: $col3#3 INT64 expr=Literal(Int64(-31), INT64
+  tree: $col4#4 INT64 expr=Literal(Int64(7), INT64
+  tree: $col5#5 INT64 expr=Cast(
+  tree: $col6#6 INT64 expr=Cast(
+SELECT CAST('1.5555555555' AS NUMERIC), CAST(NUMERIC '0.5' AS FLOAT64), CAST(NULL AS TIMESTAMP)
+  tree: $col1#1 NUMERIC expr=Literal(Decimal("1.555555556"), NUMERIC
+  tree: $col2#2 FLOAT64 expr=Literal(Float64(0.5), FLOAT64
+  tree: $col3#3 TIMESTAMP expr=Literal(Null, TIMESTAMP
+SELECT CAST(0.0 AS STRING), CAST(5e-324 AS STRING), CAST(CAST('-inf' AS FLOAT64) AS STRING), CAST(CAST('nan' AS FLOAT64) AS STRING)
+  tree: $col1#1 STRING expr=Literal(String("0"), STRING
+  tree: $col2#2 STRING expr=Literal(String("4.94065645841247e-324"), STRING
+  tree: $col3#3 STRING expr=Literal(String("-inf"), STRING
+  tree: $col4#4 STRING expr=Literal(String("nan"), STRING
+SELECT CAST('1-2 3 4:5:6.789' AS INTERVAL), CAST(CAST('P1Y2M3DT4H5M6.789S' AS INTERVAL) AS STRING), CAST('10' AS INTERVAL)
+  tree: $col1#1 INTERVAL expr=Literal(Interval(
+  tree: $col2#2 STRING expr=Literal(String("1-2 3 4:5:6.789"), STRING
+  tree: $col3#3 INTERVAL expr=Cast(
+SELECT CAST(b'' AS INT64)
+  Invalid cast from BYTES to INT64 at [1:13]

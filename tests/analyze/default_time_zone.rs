@@ -21,42 +21,33 @@ pub(crate) fn tree(case: &str) -> Result<String, Error> {
 #[derive(Debug)]
 struct LosAngeles;
 
-const PACIFIC_STANDARD: i32 = -8 * 3600;
-const PACIFIC_DAYLIGHT: i32 = -7 * 3600;
-const DAYLIGHT_BEGAN_2024: i64 = 1_710_064_800;
-const DAYLIGHT_ENDED_2024: i64 = 1_730_624_400;
+impl LosAngeles {
+    /// The offset at `seconds`, `is_civil` if those are of the time that clocks in `zone` show.
+    fn offset(zone: &str, seconds: i64, is_civil: bool) -> Option<i32> {
+        const STANDARD: i32 = -8 * 3600;
+        const DAYLIGHT: i32 = -7 * 3600;
+        let mut offset = -(7 * 3600 + 52 * 60 + 58);
+        for (began, next) in [
+            (-2_717_640_000, STANDARD),
+            (1_710_064_800, DAYLIGHT),
+            (1_730_624_400, STANDARD),
+        ] {
+            // A skipped or repeated civil second takes the offset before the transition.
+            let shown_past = if is_civil { offset.max(next) } else { 0 };
+            if seconds >= began + i64::from(shown_past) {
+                offset = next;
+            }
+        }
+        (zone == "America/Los_Angeles").then_some(offset)
+    }
+}
 
 impl bigquerysql::TimeZoneOffsets for LosAngeles {
     fn offset_at_instant(&self, zone: &str, seconds_since_epoch: i64) -> Option<i32> {
-        if zone != "America/Los_Angeles" {
-            return None;
-        }
-        Some(
-            if (DAYLIGHT_BEGAN_2024..DAYLIGHT_ENDED_2024).contains(&seconds_since_epoch) {
-                PACIFIC_DAYLIGHT
-            } else {
-                PACIFIC_STANDARD
-            },
-        )
+        Self::offset(zone, seconds_since_epoch, false)
     }
 
-    fn pre_transition_offset_at_civil_second(
-        &self,
-        zone: &str,
-        civil_seconds_since_epoch: i64,
-    ) -> Option<i32> {
-        if zone != "America/Los_Angeles" {
-            return None;
-        }
-        let daylight_side = i64::from(PACIFIC_DAYLIGHT);
-        Some(
-            if ((DAYLIGHT_BEGAN_2024 + daylight_side)..(DAYLIGHT_ENDED_2024 + daylight_side))
-                .contains(&civil_seconds_since_epoch)
-            {
-                PACIFIC_DAYLIGHT
-            } else {
-                PACIFIC_STANDARD
-            },
-        )
+    fn pre_transition_offset_at_civil_second(&self, zone: &str, civil: i64) -> Option<i32> {
+        Self::offset(zone, civil, true)
     }
 }
