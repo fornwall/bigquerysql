@@ -133,6 +133,70 @@ SELECT * FROM AI.DETECT_ANOMALIES((SELECT DATE '2020-01-01' AS ts, 1 AS v, 'a' A
 SELECT * FROM AI.DETECT_ANOMALIES((SELECT DATE '2020-01-01' AS ts, 1 AS v, 'a' AS id), timestamp_col => 'ts', data_col => 'v', target_start_timestamp => CURRENT_TIMESTAMP())
   tree: time_series_timestamp TIMESTAMP, time_series_data FLOAT64, is_anomaly BOOL, lower_bound FLOAT64, upper_bound FLOAT64, anomaly_probability FLOAT64, ai_detect_anomalies_status STRING
 
+# The series that AI.FORECAST forecasts at once or reads, with what BigQuery refuses first of two
+SELECT * FROM AI.FORECAST((SELECT DATE '2020-01-01' AS ts, 1 AS v, 2 AS w, 1.5 AS p, 'a' AS id), timestamp_col => 'TS', target_cols => ['v'], model => 'TimesFM 3.0')
+  tree: TS TIMESTAMP, v STRUCT<value FLOAT64, prediction_interval_lower_bound FLOAT64, prediction_interval_upper_bound FLOAT64>, time_series_type STRING, confidence_level FLOAT64, forecast_timestamp TIMESTAMP, forecast_value FLOAT64, prediction_interval_lower_bound FLOAT64, prediction_interval_upper_bound FLOAT64, ai_forecast_status STRING
+SELECT * FROM AI.FORECAST((SELECT DATE '2020-01-01' AS ts, 1 AS v, 2 AS w, 1.5 AS p, 'a' AS id), timestamp_col => 'ts', target_cols => ['v'], output_historical_time_series => TRUE, model => 'TimesFM 3.0')
+  tree: ts TIMESTAMP, v STRUCT<value FLOAT64, prediction_interval_lower_bound FLOAT64, prediction_interval_upper_bound FLOAT64>, time_series_type STRING, confidence_level FLOAT64, time_series_timestamp TIMESTAMP, time_series_data FLOAT64, prediction_interval_lower_bound FLOAT64, prediction_interval_upper_bound FLOAT64, ai_forecast_status STRING
+SELECT * FROM AI.FORECAST((SELECT DATE '2020-01-01' AS ts, 1 AS v, 2 AS w, 1.5 AS p, 'a' AS id), timestamp_col => 'ts', target_cols => ['V', 'p'], id_cols => ['id'], output_historical_time_series => TRUE, model => 'TimesFM 3.0')
+  tree: id STRING, ts TIMESTAMP, V STRUCT<value FLOAT64, prediction_interval_lower_bound FLOAT64, prediction_interval_upper_bound FLOAT64>, p STRUCT<value FLOAT64, prediction_interval_lower_bound FLOAT64, prediction_interval_upper_bound FLOAT64>, time_series_type STRING, confidence_level FLOAT64, ai_forecast_status STRING
+SELECT * FROM AI.FORECAST((SELECT DATE '2020-01-01' AS ts, 1 AS v, 2 AS w, 1.5 AS p, 'a' AS id), timestamp_col => 'ts', target_cols => ['v'], past_covariate_cols => ['w'], model => 'TimesFM 3.0')
+  tree: ts TIMESTAMP, v STRUCT<value FLOAT64, prediction_interval_lower_bound FLOAT64, prediction_interval_upper_bound FLOAT64>, time_series_type STRING, confidence_level FLOAT64, ai_forecast_status STRING
+SELECT * FROM AI.FORECAST((SELECT DATE '2020-01-01' AS ts, 1 AS v, 2 AS w, 1.5 AS p, 'a' AS id), timestamp_col => 'ts', target_cols => ['v'], future_covariate_cols => ['w'], id_cols => ['w'], horizon => 10000, context_window => 64, model => 'TimesFM 3.0')
+  tree: w INT64, ts TIMESTAMP, v STRUCT<value FLOAT64, prediction_interval_lower_bound FLOAT64, prediction_interval_upper_bound FLOAT64>, time_series_type STRING, confidence_level FLOAT64, ai_forecast_status STRING
+SELECT v.value, forecast_value FROM AI.FORECAST((SELECT DATE '2020-01-01' AS ts, 1 AS v, 2 AS w, 1.5 AS p, 'a' AS id), timestamp_col => 'ts', target_cols => ['v'], model => 'TimesFM 3.0')
+  tree: value FLOAT64, forecast_value FLOAT64
+SELECT * FROM AI.FORECAST((SELECT DATE '2020-01-01' AS ts, 1 AS v, 2 AS w, 1.5 AS p, 'a' AS id), timestamp_col => 'ts', data_col => 'v', past_covariate_cols => NULL, model => 'TimesFM 3.0')
+  tree: forecast_timestamp TIMESTAMP, forecast_value FLOAT64, confidence_level FLOAT64, prediction_interval_lower_bound FLOAT64, prediction_interval_upper_bound FLOAT64, ai_forecast_status STRING
+SELECT * FROM AI.FORECAST((SELECT DATE '2020-01-01' AS ts, 1 AS v, 2 AS w, 1.5 AS p, 'a' AS id), timestamp_col => 'ts', data_col => 'v', future_covariate_cols => [], model => 'TimesFM 3.0')
+  Invalid table-valued function AI.FORECAST⏎future_covariate_cols can only be specified when `target_cols` is specified. at [1:15]
+SELECT * FROM AI.FORECAST((SELECT DATE '2020-01-01' AS ts, 1 AS v, 2 AS w, 1.5 AS p, 'a' AS id), timestamp_col => 'ts', target_cols => [], id_cols => [], model => 'TimesFM 3.0')
+  Invalid table-valued function AI.FORECAST⏎target_cols of AI.FORECAST is expected to be a ARRAY<STRING> literal with at least one element, but empty array was passed. at [1:15]
+SELECT * FROM AI.FORECAST((SELECT DATE '2020-01-01' AS ts, 1 AS v, 2 AS v, 3 AS w), timestamp_col => 'ts', target_cols => [], model => 'TimesFM 3.0')
+  Invalid table-valued function AI.FORECAST⏎target_cols of AI.FORECAST is expected to be a ARRAY<STRING> literal with at least one element, but empty array was passed. at [1:15]
+SELECT * FROM AI.FORECAST((SELECT DATE '2020-01-01' AS ts, 1 AS v, 2 AS v, 3 AS w), timestamp_col => 'ts', target_cols => ['w'], model => 'TimesFM 3.0')
+  Invalid table-valued function AI.FORECAST⏎Duplicate columns are not allowed in the input data to AI.FORECAST: v at [1:15]
+SELECT * FROM AI.FORECAST((SELECT DATE '2020-01-01' AS ts, 1 AS v, 2 AS w, 1.5 AS p, 'a' AS id), timestamp_col => 'ts', target_cols => ['v'], past_covariate_cols => [LOWER('w')], model => 'TimesFM 3.0')
+  Invalid table-valued function AI.FORECAST⏎past_covariate_cols of AI.FORECAST is expected to be a ARRAY<STRING> literal, but ARRAY<STRING> was passed. at [1:15]
+SELECT * FROM AI.FORECAST((SELECT DATE '2020-01-01' AS ts, 1 AS v, 2 AS w, 1.5 AS p, 'a' AS id), timestamp_col => 'ts', target_cols => ['v'], future_covariate_cols => ['w', NULL], model => 'TimesFM 3.0')
+  Invalid table-valued function AI.FORECAST⏎future_covariate_cols of AI.FORECAST is expected to be a ARRAY<STRING> literal with no null elements, but null element was passed. at [1:15]
+SELECT * FROM AI.FORECAST((SELECT DATE '2020-01-01' AS ts, 1 AS v, 2 AS w, 1.5 AS p, 'a' AS id), timestamp_col => 'ts', target_cols => ['v', 'V'], past_covariate_cols => ['v'], model => 'TimesFM 3.0')
+  Invalid table-valued function AI.FORECAST⏎Found duplicated item 'V' in target_cols of AI.FORECAST. Duplicate values are not allowed. at [1:15]
+SELECT * FROM AI.FORECAST((SELECT DATE '2020-01-01' AS ts, 1 AS v, 2 AS w, 1.5 AS p, 'a' AS id), timestamp_col => 'ts', target_cols => ['v'], past_covariate_cols => ['v'], future_covariate_cols => [], model => 'TimesFM 3.0')
+  Invalid table-valued function AI.FORECAST⏎future_covariate_cols of AI.FORECAST is expected to be a ARRAY<STRING> literal with at least one element, but empty array was passed. at [1:15]
+SELECT * FROM AI.FORECAST((SELECT DATE '2020-01-01' AS ts, 1 AS v, 2 AS w, 1.5 AS p, 'a' AS id), timestamp_col => 'ts', target_cols => ['v'], past_covariate_cols => ['w'], future_covariate_cols => ['w', 'v'], model => 'TimesFM 3.0')
+  Invalid table-valued function AI.FORECAST⏎Column 'w' is specified in both past_covariate_cols and future_covariate_cols. at [1:15]
+SELECT * FROM AI.FORECAST((SELECT DATE '2020-01-01' AS ts, 1 AS v, 2 AS w, 1.5 AS p, 'a' AS id), timestamp_col => 'ts', target_cols => ['v'], future_covariate_cols => ['V'], context_window => LENGTH('x'), model => 'TimesFM 3.0')
+  Invalid table-valued function AI.FORECAST⏎Column 'V' is specified in both target_cols and future_covariate_cols. at [1:15]
+SELECT * FROM AI.FORECAST((SELECT DATE '2020-01-01' AS ts, 1 AS v, 2 AS w, 1.5 AS p, 'a' AS id), timestamp_col => LOWER('ts'), target_cols => ['v'], horizon => LENGTH('x'), model => 'TimesFM 3.0')
+  Invalid table-valued function AI.FORECAST⏎AI.FORECAST expects the Named Argument `horizon`, `confidence_level`, `forecast_end_timestamp` to be a literal value. at [1:15]
+SELECT * FROM AI.FORECAST((SELECT DATE '2020-01-01' AS ts, 1 AS v, 2 AS w, 1.5 AS p, 'a' AS id), timestamp_col => LOWER('ts'), target_cols => ['v'], horizon => 3, forecast_end_timestamp => TIMESTAMP '2020-02-01', model => 'TimesFM 3.0')
+  Invalid table-valued function AI.FORECAST⏎AI.FORECAST expects the Named Argument `timestamp_col` to be a literal value. at [1:15]
+SELECT * FROM AI.FORECAST((SELECT DATE '2020-01-01' AS ts, 1 AS v, 2 AS w, 1.5 AS p, 'a' AS id), timestamp_col => 'ts', data_col => LOWER('v'), horizon => 3, forecast_end_timestamp => TIMESTAMP '2020-02-01', model => 'TimesFM 3.0')
+  Invalid table-valued function AI.FORECAST⏎AI.FORECAST expects the Named Argument `data_col` to be a literal value. at [1:15]
+SELECT * FROM AI.FORECAST((SELECT DATE '2020-01-01' AS ts, 1 AS v, 2 AS w, 1.5 AS p, 'a' AS id), timestamp_col => '', target_cols => ['v'], confidence_level => 2.0, model => 'TimesFM 3.0')
+  timestamp_col argument of AI.FORECAST cannot be empty.
+SELECT * FROM AI.FORECAST((SELECT DATE '2020-01-01' AS ts, 1 AS v, 2 AS w, 1.5 AS p, 'a' AS id), timestamp_col => 'ts', data_col => 'v', confidence_level => 2.0, context_window => 5, model => 'TimesFM 3.0')
+  `confidence_level` must be within [0, 1), but was 2 for AI.FORECAST.
+SELECT * FROM AI.FORECAST((SELECT DATE '2020-01-01' AS ts, 1 AS v, 2 AS w, 1.5 AS p, 'a' AS id), timestamp_col => 'ts', data_col => 'v', context_window => 5, horizon => 0, model => 'TimesFM 3.0')
+  context_window of AI.FORECAST is expected to be an Int64 literal between 64 and 14336 for model TimesFM 3.0, but number 5 was passed.
+SELECT * FROM AI.FORECAST((SELECT DATE '2020-01-01' AS ts, 1 AS v, 2 AS w, 1.5 AS p, 'a' AS id), timestamp_col => 'nope', target_cols => ['v'], horizon => 10001, model => 'TimesFM 3.0')
+  horizon of AI.FORECAST is expected to be an Int64 literal between 1 and 10000 for model TimesFM 3.0, but number 10001 was passed.
+SELECT * FROM AI.EVALUATE((SELECT DATE '2020-01-01' AS ts, 1 AS v, 2 AS w, 1.5 AS p, 'a' AS id), (SELECT DATE '2020-01-01' AS ts, 1 AS v, 2 AS w, 1.5 AS p, 'a' AS id), timestamp_col => 'ts', data_col => 'nope', horizon => 0, model => 'TimesFM 3.0')
+  horizon of AI.EVALUATE is expected to be an Int64 literal between 1 and 10000 for model TimesFM 3.0, but number 0 was passed.
+SELECT * FROM AI.FORECAST((SELECT DATE '2020-01-01' AS ts, 1 AS v, 2 AS w, 1.5 AS p, 'a' AS id), timestamp_col => 'v', target_cols => ['nope'], model => 'TimesFM 3.0')
+  The 'v' column needs to be timestamp, datetime or date type, but the type is INT64
+SELECT * FROM AI.FORECAST((SELECT DATE '2020-01-01' AS ts, 1 AS v, 2 AS w, 1.5 AS p, 'a' AS id), timestamp_col => 'ts', target_cols => [''], model => 'TimesFM 3.0')
+  column  is not found in the input of AI.FORECAST
+SELECT * FROM AI.FORECAST((SELECT DATE '2020-01-01' AS ts, 1 AS v, 2 AS w, 1.5 AS p, 'a' AS id), timestamp_col => 'ts', target_cols => ['id'], past_covariate_cols => ['nope'], model => 'TimesFM 3.0')
+  The 'id' column needs to be INT64, FLOAT64, NUMERIC or BIGNUMERIC, but the type is STRING
+SELECT * FROM AI.FORECAST((SELECT DATE '2020-01-01' AS ts, 1 AS v, 2 AS w, 1.5 AS p, 'a' AS id), timestamp_col => 'ts', target_cols => ['v'], past_covariate_cols => ['nope'], future_covariate_cols => ['id'], model => 'TimesFM 3.0')
+  column nope is not found in the input of AI.FORECAST
+SELECT * FROM AI.FORECAST((SELECT DATE '2020-01-01' AS ts, 1 AS v, 2 AS w, 1.5 AS p, 'a' AS id), timestamp_col => 'ts', target_cols => ['v'], future_covariate_cols => ['ts'], id_cols => ['p'], model => 'TimesFM 3.0')
+  The 'ts' column needs to be INT64, FLOAT64, NUMERIC or BIGNUMERIC, but the type is DATE
+SELECT * FROM AI.FORECAST((SELECT DATE '2020-01-01' AS ts, 1 AS v, 2 AS w, 1.5 AS p, 'a' AS id), timestamp_col => 'ts', target_cols => ['v'], id_cols => ['p'], model => 'TimesFM 3.0')
+  The 'p' column needs to be STRING, INT64, ARRAY<STRING>, or ARRAY<INT64> type, but the type is FLOAT64
+
 SELECT * FROM AI.RANK()
   No matching signature for AI.RANK with no arguments
     Signature: AI.RANK(TABLE, STRING, STRING, [model => STRING], [top_n => INT64])
@@ -538,9 +602,6 @@ SELECT * FROM AI.PREDICT((SELECT 1 AS f, 2 AS v), (SELECT 1 AS f))
   Invalid table-valued function AI.PREDICT⏎Incompatible table schemas for AI.PREDICT: Column(s) in training table not found in inference table: v; Label column "label" not found in training table. at [1:15]
 
 # Known to BigQuery, and not yet to analysis
-SELECT * FROM AI.FORECAST((SELECT DATE '2020-01-01' AS ts, 1 AS v, 2 AS w), timestamp_col => 'ts', target_cols => ['v'], model => 'TimesFM 3.0')
-  unsupported: table function AI.FORECAST with more than one target or covariate
-  BigQuery: accepted
 SELECT * FROM ML.TREND((SELECT DATE '2020-01-01' AS ts, 1 AS v), timestamp_col => 'ts', data_col => 'v')
   unsupported: table function ML.TREND
   BigQuery: accepted

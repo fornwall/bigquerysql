@@ -12,6 +12,9 @@ AI.EVALUATE(TABLE, TABLE, [timestamp_col => STRING], [data_col => STRING], [id_c
 
 AI.FORECAST(TABLE, timestamp_col => STRING, [data_col => STRING], [id_cols => ARRAY<STRING>], [output_historical_time_series => BOOL], [model => STRING], [context_window => INT64], [horizon => INT64], [confidence_level => FLOAT64], [forecast_end_timestamp => TIMESTAMP], [target_cols => ARRAY<STRING>], [past_covariate_cols => ARRAY<STRING>], [future_covariate_cols => ARRAY<STRING>])
   history: $ids; time_series_type STRING, time_series_timestamp TIMESTAMP, time_series_data FLOAT64, confidence_level FLOAT64, prediction_interval_lower_bound FLOAT64, prediction_interval_upper_bound FLOAT64, ai_forecast_status STRING
+  target: $ids; $targets; time_series_type STRING, confidence_level FLOAT64, forecast_timestamp TIMESTAMP, forecast_value FLOAT64, prediction_interval_lower_bound FLOAT64, prediction_interval_upper_bound FLOAT64, ai_forecast_status STRING
+  target+history: $ids; $targets; time_series_type STRING, confidence_level FLOAT64, time_series_timestamp TIMESTAMP, time_series_data FLOAT64, prediction_interval_lower_bound FLOAT64, prediction_interval_upper_bound FLOAT64, ai_forecast_status STRING
+  targets: $ids; $targets; time_series_type STRING, confidence_level FLOAT64, ai_forecast_status STRING
   *: $ids; forecast_timestamp TIMESTAMP, forecast_value FLOAT64, confidence_level FLOAT64, prediction_interval_lower_bound FLOAT64, prediction_interval_upper_bound FLOAT64, ai_forecast_status STRING
 
 AI.GENERATE_EMBEDDING(MODEL, [TABLE], [STRUCT])
