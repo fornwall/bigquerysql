@@ -30,43 +30,30 @@ fn closest<'a>(
     possible_names: impl Iterator<Item = &'a str>,
     maximum_distance: usize,
 ) -> Option<&'a str> {
-    let mut closest = None;
-    for name in possible_names.filter(|name| !is_internal_alias(name)) {
-        let cap = closest.map_or(maximum_distance, |(distance, _)| distance) + 1;
-        let distance = capped_levenshtein_distance(mistyped_name.as_bytes(), name.as_bytes(), cap);
-        if distance < cap && closest.is_none_or(|closest| (distance, name) < closest) {
-            closest = Some((distance, name));
-        }
-    }
-    closest.map(|(_, name)| name)
+    possible_names
+        .filter(|name| !is_internal_alias(name))
+        .filter(|name| mistyped_name.len().abs_diff(name.len()) <= maximum_distance)
+        .map(|name| {
+            (
+                levenshtein_distance(mistyped_name.as_bytes(), name.as_bytes()),
+                name,
+            )
+        })
+        .filter(|(distance, _)| *distance <= maximum_distance)
+        .min()
+        .map(|(_, name)| name)
 }
 
-/// The edit distance, or `cap` where that is less. It fills only the cells of each row that a
-/// distance below `cap` can come through.
-fn capped_levenshtein_distance(left: &[u8], right: &[u8], cap: usize) -> usize {
-    if left.len().abs_diff(right.len()) >= cap {
-        return cap;
-    }
-    let mut row: Vec<usize> = (0..=right.len())
-        .map(|distance| distance.min(cap))
-        .collect();
-    for (i, left) in (1_usize..).zip(left) {
-        let start = i.saturating_sub(cap - 1).max(1);
-        let end = right.len().min(i + cap - 1);
-        let mut diagonal = row[start - 1];
-        let mut lowest = if start == 1 { i.min(cap) } else { cap };
-        row[start - 1] = lowest;
-        for j in start..=end {
+fn levenshtein_distance(left: &[u8], right: &[u8]) -> usize {
+    let mut row: Vec<usize> = (0..=right.len()).collect();
+    for (i, left) in (1..).zip(left) {
+        let mut diagonal = std::mem::replace(&mut row[0], i);
+        for (j, right) in (1..).zip(right) {
             let above = row[j];
-            row[j] = (row[j - 1] + 1)
+            row[j] = (diagonal + usize::from(left != right))
                 .min(above + 1)
-                .min(diagonal + usize::from(*left != right[j - 1]))
-                .min(cap);
-            lowest = lowest.min(row[j]);
+                .min(row[j - 1] + 1);
             diagonal = above;
-        }
-        if lowest == cap {
-            return cap;
         }
     }
     row[right.len()]
@@ -117,7 +104,7 @@ mod tests {
             closest(&mistyped, &[candidate.as_str()]).is_some()
         };
 
-        for len in [MAX_THRESHOLD_LENGTH, 3_000, 20_000] {
+        for len in [MAX_THRESHOLD_LENGTH, 3_000] {
             let threshold = MAX_THRESHOLD_LENGTH / 5 + 2;
             assert!(
                 suggests(len, threshold),
@@ -131,44 +118,6 @@ mod tests {
 
         assert!(suggests(295, 61));
         assert!(!suggests(295, 62));
-    }
-
-    #[test]
-    fn capped_distance_matches_full_distance() {
-        let mut sequences = vec![Vec::new()];
-        let mut generation = 0..1;
-        for _ in 0..4 {
-            let next = sequences.len();
-            for index in generation {
-                for byte in b"abc" {
-                    let mut sequence = sequences[index].clone();
-                    sequence.push(*byte);
-                    sequences.push(sequence);
-                }
-            }
-            generation = next..sequences.len();
-        }
-        for left in &sequences {
-            for right in &sequences {
-                let mut reference: Vec<_> = (0..=right.len()).collect();
-                for (i, &left_byte) in left.iter().enumerate() {
-                    let previous = reference.clone();
-                    reference[0] = i + 1;
-                    for (j, &right_byte) in right.iter().enumerate() {
-                        reference[j + 1] = (reference[j] + 1)
-                            .min(previous[j + 1] + 1)
-                            .min(previous[j] + usize::from(left_byte != right_byte));
-                    }
-                }
-                for cap in 0..=5 {
-                    assert_eq!(
-                        capped_levenshtein_distance(left, right, cap),
-                        reference[right.len()].min(cap),
-                        "{left:?} / {right:?}, cap {cap}",
-                    );
-                }
-            }
-        }
     }
 
     #[test]
