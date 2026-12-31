@@ -1,5 +1,4 @@
 use super::*;
-use crate::hash::HashIndex;
 
 pub(super) struct OrderByPlan {
     pub(super) hints: Vec<r::ResolvedOption>,
@@ -134,8 +133,6 @@ impl Analyzer<'_> {
             items: Vec::with_capacity(order_by.items.len()),
             computed: Vec::new(),
         };
-        // The computed expressions by hash.
-        let mut index = HashIndex::default();
         for (idx, (item, key)) in order_by.items.iter().zip(keys).enumerate() {
             let column = match key {
                 SortKey::Ordinal(n) => {
@@ -156,19 +153,16 @@ impl Analyzer<'_> {
                     named.column.clone()
                 }
                 SortKey::Expr(expr) => {
-                    let hash = aggregate::group_key_hash(&expr);
-                    let equal = |&at: &usize| {
-                        aggregate::same_expression_for_group_by(&plan.computed[at].expr, &expr)
-                    };
-                    if let Some(at) = hash.and_then(|hash| index.positions(hash).find(equal)) {
-                        plan.computed[at].column.clone()
+                    let mut earlier = plan.computed.iter();
+                    let equal = earlier.find(|computed| {
+                        aggregate::same_expression_for_group_by(&computed.expr, &expr)
+                    });
+                    if let Some(computed) = equal {
+                        computed.column.clone()
                     } else {
                         let name = numbered_name("$orderbycol", idx + 1);
                         let (column, computed) =
                             self.passthrough_or_compute(expr, ORDER_BY_PRODUCER, name);
-                        if let (Some(hash), Some(_)) = (hash, &computed) {
-                            index.insert(hash, plan.computed.len());
-                        }
                         plan.computed.extend(computed);
                         column
                     }
