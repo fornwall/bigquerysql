@@ -17,13 +17,10 @@ pub(super) fn resolve(call: Call<'_>) -> Result<Vec<Column>> {
                 TableKind::View | TableKind::MaterializedView | TableKind::Snapshot
                     if is_table_clause =>
                 {
-                    return Err(Error::analysis(
-                        AnalysisKind::InvalidValue,
-                        format!(
-                            "Change history are not supported on {}",
-                            scan.table.full_name()
-                        ),
-                    ));
+                    return Err(Error::invalid_value(format!(
+                        "Change history are not supported on {}",
+                        scan.table.full_name()
+                    )));
                 }
                 TableKind::View | TableKind::MaterializedView => {
                     return Err(Error::unsupported(
@@ -85,14 +82,11 @@ fn check_change_history(scan: &r::TableScan) -> Result<()> {
     let numbered = (scan.table.dataset.as_ref())
         .map(|dataset| numbered_table(&dataset.project, &dataset.dataset, &scan.table.name));
     let table = numbered.unwrap_or_else(|| scan.path.to_string());
-    Err(Error::analysis(
-        AnalysisKind::InvalidValue,
-        format!(
-            "Change history is not enabled for table {table}. Please refer to \
+    Err(Error::invalid_value(format!(
+        "Change history is not enabled for table {table}. Please refer to \
              https://cloud.google.com/bigquery/docs/change-history#change_history_functions \
              for more details."
-        ),
-    ))
+    )))
 }
 
 pub(super) fn check(call: Call<'_>, options: &AnalyzeOptions) -> Result<()> {

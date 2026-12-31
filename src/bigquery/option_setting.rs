@@ -1,6 +1,6 @@
 use crate::ascii::AsciiCase as _;
 use crate::catalog::ConstantEvaluator;
-use crate::error::{AnalysisKind, Error, Result};
+use crate::error::{Error, Result};
 use crate::function::Function;
 use crate::hash::HashSet;
 use crate::resolved as r;
@@ -142,10 +142,9 @@ pub(crate) fn option_of_unpartitioned_table<'o>(
     let names = PARTITION_OPTIONS.iter();
     let name = (options.into_iter())
         .find_map(|option| names.clone().find(|name| option.name.eq_ignore_case(name)))?;
-    Some(Error::analysis(
-        AnalysisKind::InvalidValue,
-        format!("Cannot set the {name} option for table {table}, which is not partitioned"),
-    ))
+    Some(Error::invalid_value(format!(
+        "Cannot set the {name} option for table {table}, which is not partitioned"
+    )))
 }
 
 /// The error of the first of `options` that only the creation of a table sets, or only a column of
@@ -168,10 +167,9 @@ pub(crate) fn option_of_another_entity(
             .any(|option| option.name.eq_ignore_case(name))
     };
     let name = NAMES.into_iter().find(is_set)?;
-    Some(Error::analysis(
-        AnalysisKind::InvalidValue,
-        format!("Setting {name} is not supported for entity {table} of type TABLE"),
-    ))
+    Some(Error::invalid_value(format!(
+        "Setting {name} is not supported for entity {table} of type TABLE"
+    )))
 }
 
 pub(crate) const NOT_A_CONSTANT_EXPRESSION: &str =

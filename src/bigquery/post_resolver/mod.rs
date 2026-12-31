@@ -517,16 +517,15 @@ fn created_table(stmt: &r::Statement) -> Option<&r::CreateTableBase> {
     }
 }
 
-/// Refuses what BigQuery reports as an invalid value.
 fn reject_value<T>(message: impl Into<String>) -> Result<T> {
-    Err(Error::analysis(AnalysisKind::InvalidValue, message))
+    Err(Error::invalid_value(message))
 }
 
 fn reject_if(message: Option<impl std::fmt::Display>) -> Result<()> {
     message.map_or(Ok(()), |message| reject!("{message}"))
 }
 
-fn reject_value_if(message: Option<impl Into<String>>) -> Result<()> {
+pub(crate) fn reject_value_if(message: Option<impl Into<String>>) -> Result<()> {
     message.map_or(Ok(()), reject_value)
 }
 

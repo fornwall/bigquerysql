@@ -143,5 +143,5 @@ pub(super) fn check_name(name: &str) -> Result<()> {
              projects/{project_id=*}/locations/{location_id=*}/connections/{connection_id=*}"
         }
     };
-    Err(Error::analysis(AnalysisKind::InvalidValue, message))
+    Err(Error::invalid_value(message))
 }

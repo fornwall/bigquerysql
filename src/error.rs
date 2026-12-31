@@ -395,6 +395,11 @@ impl Error {
         Error::analysis_of(kind, None, message)
     }
 
+    #[cold]
+    pub(crate) fn invalid_value(message: impl Into<String>) -> Error {
+        Error::analysis(AnalysisKind::InvalidValue, message)
+    }
+
     /// An error for valid SQL that a program cannot handle yet, described by `feature`.
     #[cold]
     #[must_use]

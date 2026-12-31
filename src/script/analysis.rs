@@ -230,7 +230,7 @@ impl CatalogAnalyzer<'_> {
 
     fn check_project(&self) -> Result<()> {
         match &self.invalid_project {
-            Some(message) => Err(Error::analysis(AnalysisKind::InvalidValue, message)),
+            Some(message) => Err(Error::invalid_value(message)),
             None => Ok(()),
         }
     }

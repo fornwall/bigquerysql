@@ -111,10 +111,8 @@ impl Analyzer<'_> {
     }
 
     pub(super) fn defer_field_name_error(&mut self, error: Option<String>) {
-        self.deferred_errors.defer(
-            Before::Names,
-            error.map(|message| Error::analysis(AnalysisKind::InvalidValue, message)),
-        );
+        self.deferred_errors
+            .defer(Before::Names, error.map(Error::invalid_value));
     }
 
     pub(super) fn resolve_alter_column(

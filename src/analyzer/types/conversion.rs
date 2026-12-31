@@ -201,8 +201,5 @@ fn enum_literal_coercion_failure(name: &str, enum_type: &EnumType, mut error: Er
 }
 
 fn no_decimal_value(text: &str, target: &Type) -> Error {
-    Error::analysis(
-        AnalysisKind::InvalidValue,
-        format!("Invalid {target} value: {text}"),
-    )
+    Error::invalid_value(format!("Invalid {target} value: {text}"))
 }

@@ -12,6 +12,7 @@ use crate::bigquery::option_setting::{
     OptionValues, failed_to_evaluate, not_constant, specified_more_than_once,
 };
 use crate::bigquery::path::{SESSION_NOT_ALLOWED, is_session_path};
+use crate::bigquery::post_resolver::reject_value_if;
 use crate::bigquery::routine_language::{self, SQL, is_spark_language};
 use crate::catalog::{
     ConstantEvaluation, ConstantEvaluator, ProcedureBody, checked, evaluated_constant,
@@ -62,7 +63,7 @@ impl Analyzer<'_> {
             }
             self.resolve_procedure(stmt, strict_modes, true)
         } else {
-            invalid_value(in_session)
+            reject_value_if(in_session)
                 .and_then(|()| self.resolve_procedure(stmt, strict_modes, false))
                 .map_err(in_step)
         }
@@ -150,8 +151,7 @@ impl Analyzer<'_> {
             let language = stmt.language.as_ref();
             let language = language.expect("a procedure has a body or a language");
             let Some(connection) = connection else {
-                return Err(Error::analysis(
-                    AnalysisKind::InvalidValue,
+                return Err(Error::invalid_value(
                     "Connection is required to create a spark procedure",
                 ));
             };
@@ -241,16 +241,16 @@ impl Analyzer<'_> {
         options: &mut [r::ResolvedOption],
     ) -> Result<()> {
         let name = stmt.name.name_strs();
-        invalid_value(qualifier_error(ObjectKind::Routine, &name))?;
+        reject_value_if(qualifier_error(ObjectKind::Routine, &name))?;
         checked(self.catalog.check_dataset_of_created(&name))?;
         let values = self
             .set_procedure_options(stmt, options)
             .map_err(|error| error.reclassified_as(AnalysisKind::ScriptStepRestriction))?;
-        invalid_value(created_routine_error(&name))?;
+        reject_value_if(created_routine_error(&name))?;
         let Some(language) = &stmt.language else {
             return Ok(());
         };
-        invalid_value(routine_language::spark_procedure_error(
+        reject_value_if(routine_language::spark_procedure_error(
             &language.name,
             !code_of(stmt).is_empty(),
             &values,
@@ -373,12 +373,6 @@ fn reject_unsupported_parameter(stmt: &ast::CreateProcedureStatement) -> Result<
 const ENGINE: &str = "engine";
 
 const PROCEDURE_OPTIONS: &str = "procedure OPTIONS";
-
-fn invalid_value(message: Option<String>) -> Result<()> {
-    message.map_or(Ok(()), |message| {
-        Err(Error::analysis(AnalysisKind::InvalidValue, message))
-    })
-}
 
 /// BigQuery's error for the value of `option`, which is a constant. A SQL procedure's lower-case
 /// `strict_mode` is a literal the resolver has already checked.

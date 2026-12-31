@@ -403,8 +403,7 @@ fn validate_kms_keys(statement: &ast::Statement, values: &[r::Value]) -> Result<
         S::LoadData(load) if !load.is_temp => "LOAD DATA",
         _ => return Ok(()),
     };
-    validate_kms_key_name(name)
-        .map_err(|message| Error::analysis(AnalysisKind::InvalidValue, message))?;
+    validate_kms_key_name(name).map_err(Error::invalid_value)?;
     Err(Error::unsupported(format!(
         "a well-formed Cloud KMS key name on {job}: BigQuery next checks the \
          key's location against the dataset's and then looks the key up in Cloud KMS",

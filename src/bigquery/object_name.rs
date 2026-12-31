@@ -14,7 +14,7 @@ use crate::ast::{
     AlterObject, CreateScope, Identifier, IndexType, PathExpression, SchemaObjectKind, Statement,
     StatementKind, TableClauseSource, TablePathBase, ViewKind, ViewSource,
 };
-use crate::error::{AnalysisKind, Error};
+use crate::error::Error;
 
 /// The kind of object that an [`ObjectPath`] names.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -237,8 +237,7 @@ pub fn name_error(node: Node<'_>, in_script_or_session: bool) -> Option<Error> {
     if let Node::Statement(statement) = node {
         let is_project_qualified = |(_, path)| path == SessionPath::ProjectQualified;
         if in_script_or_session && session_paths(statement).any(is_project_qualified) {
-            let kind = AnalysisKind::InvalidValue;
-            return Some(Error::analysis(kind, SESSION_NOT_ALLOWED));
+            return Some(Error::invalid_value(SESSION_NOT_ALLOWED));
         }
         if let Some(error) = target_error(statement, in_script_or_session) {
             return Some(error);
@@ -291,7 +290,7 @@ pub fn name_error(node: Node<'_>, in_script_or_session: bool) -> Option<Error> {
     let local = node.local_table_paths();
     refused.retain(|(_, _, path, _)| !local.iter().any(|local| std::ptr::eq(*local, *path)));
     let (.., message) = refused.into_iter().min()?;
-    Some(Error::analysis(AnalysisKind::InvalidValue, message))
+    Some(Error::invalid_value(message))
 }
 
 /// Whether BigQuery reads the name of a called function as that of a stored routine at all.
@@ -314,10 +313,7 @@ pub fn target_error(statement: &Statement, in_script_or_session: bool) -> Option
     }
     // The dataset of a table or a model is looked up, or refused by analysis if that creates it.
     if matches!(kind, ObjectKind::Routine | ObjectKind::PropertyGraph) && is_session_path(path) {
-        return Some(Error::analysis(
-            AnalysisKind::InvalidValue,
-            SESSION_NOT_ALLOWED,
-        ));
+        return Some(Error::invalid_value(SESSION_NOT_ALLOWED));
     }
     let names = path.name_strs();
     let checks_name = matches!(kind, ObjectKind::Table | ObjectKind::Model);
@@ -330,7 +326,7 @@ pub fn target_error(statement: &Statement, in_script_or_session: bool) -> Option
             _ => None,
         }),
     }?;
-    Some(Error::analysis(AnalysisKind::InvalidValue, message))
+    Some(Error::invalid_value(message))
 }
 
 /// Whether BigQuery reports what is wrong with `statement` itself before any name in it.

@@ -85,10 +85,8 @@ impl Analyzer<'_> {
         self.defer_primary_key_error(pk.enforced, !options.is_empty());
         if pk.constraint_name.is_some() {
             let message = "Named primary key constraint is not supported.";
-            self.deferred_errors.defer(
-                Before::Names,
-                Error::analysis(AnalysisKind::InvalidValue, message),
-            );
+            self.deferred_errors
+                .defer(Before::Names, Error::invalid_value(message));
         }
         Ok(r::PrimaryKey {
             column_offset_list,

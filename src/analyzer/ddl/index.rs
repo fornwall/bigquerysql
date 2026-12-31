@@ -60,10 +60,9 @@ impl Analyzer<'_> {
         };
         if let Some(table) = unindexed {
             let index = kind.label().to_ascii_lowercase();
-            return Err(Error::analysis(
-                AnalysisKind::InvalidValue,
-                format!("Cannot create {index} index on table of type {table}"),
-            ));
+            return Err(Error::invalid_value(format!(
+                "Cannot create {index} index on table of type {table}"
+            )));
         }
         if options_come_first && let Some(message) = option_of_another_vector_index(&option_list) {
             reject!("{message}");
