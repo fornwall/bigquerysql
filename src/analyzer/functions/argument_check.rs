@@ -208,18 +208,6 @@ fn comparable(call: &Arguments<'_>, is_supported: fn(&Type) -> bool) -> Result<(
     }
 }
 
-pub(super) fn greatest_least(call: &Arguments<'_>) -> Result<()> {
-    ordering(call)?;
-    if (call.args.iter()).any(|arg| matches!(arg.ty(), Type::Array(_))) {
-        reject!(
-            call.span,
-            "{}() on arrays require the FEATURE_ARRAY_GREATEST_LEAST flag",
-            call.function.sql_name()
-        );
-    }
-    Ok(())
-}
-
 /// What the message for operands that cannot be compared calls the function.
 fn comparison_name(b: BuiltinFunction) -> String {
     use BuiltinFunction as F;

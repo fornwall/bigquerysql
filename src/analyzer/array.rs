@@ -139,11 +139,6 @@ impl Analyzer<'_> {
             let ty = array.ty().short_type_name();
             return Err(mismatch!(at, "Values referenced in {problem} type {ty}"));
         };
-        if matches!(*element_type, Type::Array(_)) {
-            return Err(Error::unsupported(
-                "UNNEST of an array whose elements are arrays",
-            ));
-        }
 
         let (element_alias, element_at) = match (&tp.alias, path) {
             (Some(alias), _) => (alias.name.name.clone(), alias.span),

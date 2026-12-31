@@ -172,12 +172,6 @@ impl Analyzer<'_> {
         filler: &ast::GraphElementPatternFiller,
         element: &NamedColumn,
     ) -> Result<Option<r::Expr>> {
-        if let (Some(_), Some(where_clause)) = (&filler.properties, &filler.where_clause) {
-            reject!(
-                where_clause.span,
-                "WHERE clause cannot be used together with property specification"
-            );
-        }
         let element_names = std::slice::from_ref(element);
         let scope = &self.graph_pattern_filter_scope(element_names, context.working_names);
         if let Some(properties) = &filler.properties {

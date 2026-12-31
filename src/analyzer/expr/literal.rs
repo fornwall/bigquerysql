@@ -222,10 +222,7 @@ impl Analyzer<'_> {
             }
             ast::Expr::FloatLiteral { span: digits } => {
                 let text = digits.text(self.src);
-                let value: f64 = text.parse().map_err(|_| {
-                    let sign = if negated { "-" } else { "" };
-                    invalid!(span, "Invalid floating point literal: {sign}{text}")
-                })?;
+                let value: f64 = text.parse().expect("a number as Rust writes it too");
                 Some(r::Expr::Literal {
                     value: r::Value::Float64(if negated { -value } else { value }),
                     ty: Type::Float64,

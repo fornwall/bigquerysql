@@ -138,13 +138,6 @@ impl Analyzer<'_> {
         unpivot: &ast::UnpivotClause,
     ) -> Result<(r::Scan, Scope)> {
         reject_value_table(input_scope, "UNPIVOT", unpivot.span)?;
-        if unpivot.in_items.is_empty() {
-            reject!(
-                unpivot.in_items.span,
-                "UNPIVOT IN clause must have at least one column group"
-            );
-        }
-
         let input_ids: ColumnIdSet = input.column_list().iter().collect();
         let mut referenced = ColumnIdSet::default();
         let group_width = unpivot.in_items[0].columns.len();

@@ -19,14 +19,8 @@ impl Analyzer<'_> {
             );
         }
         let ast::GroupByKind::Items(items) = &group_by.kind else {
-            reject!(
-                group_by.span,
-                "GROUP BY ALL is not supported inside an aggregate function."
-            );
+            unreachable!("only the GROUP BY of a SELECT may be GROUP BY ALL");
         };
-        if items.is_empty() {
-            reject!(group_by.span, "GROUP BY modifiers list cannot be empty.");
-        }
         for item in items {
             let unsupported = match &item.kind {
                 ast::GroupingItemKind::Empty => Some((item.span, "()")),
@@ -40,24 +34,6 @@ impl Analyzer<'_> {
                     "GROUP BY {kind} is not supported inside an aggregate function."
                 );
             }
-            if let Some(order) = &item.order {
-                reject!(
-                    order.span,
-                    "GROUP BY does not support order specification outside pipe AGGREGATE"
-                );
-            }
-            if let Some(alias) = &item.alias {
-                reject!(
-                    alias.span,
-                    "GROUP BY expressions in an aggregate function cannot have aliases."
-                );
-            }
-        }
-        if group_by.and_order_by {
-            reject!(
-                group_by.span,
-                "GROUP AND ORDER BY is not supported outside pipe AGGREGATE."
-            );
         }
         if !self.expr_context.allows_aggregation {
             reject!(

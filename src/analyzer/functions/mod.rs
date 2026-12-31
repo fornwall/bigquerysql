@@ -303,7 +303,7 @@ pub(super) fn resolve_call(call: Call<'_>, distinct: bool) -> Result<ResolvedCal
     let arg_span: &dyn Fn(usize) -> Option<Span> = &|index| arg_spans.at(index);
     let (coerced, signature) = apply(&matched, args, arg_span, env)?;
     let sql_name: &dyn Fn() -> String = &|| b.sql_name_as(source_name);
-    check_matched_argument_constraints(&matched, &coerced, arg_span, span, sql_name, env, &input)?;
+    check_matched_argument_constraints(&matched, &coerced, arg_span, span, sql_name, &input)?;
     let call = Arguments {
         function: b,
         args: &coerced,
@@ -332,7 +332,6 @@ fn check_matched_argument_constraints(
     arg_span: &dyn Fn(usize) -> Option<Span>,
     span: Span,
     sql_name: &dyn Fn() -> String,
-    env: FoldEnv<'_>,
     input: &CallInput<'_>,
 ) -> Result<()> {
     let given_name = |i| input.name(matched.input_index(i)?);
@@ -354,7 +353,7 @@ fn check_matched_argument_constraints(
         constraint.check_form(arg, &|| name(*i), at(*i))?;
     }
     for (i, arg, constraint) in constrained {
-        constraint.check_value(arg, &|| name(i), at(i), env)?;
+        constraint.check_value(arg, &|| name(i), at(i))?;
     }
     Ok(())
 }

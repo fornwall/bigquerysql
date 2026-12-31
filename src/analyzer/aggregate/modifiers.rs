@@ -71,12 +71,6 @@ impl Analyzer<'_> {
         if !aggregate.supports_order_by_arguments() {
             return Err(aggregate.modifier_in_arguments("ORDER BY", order_by.span));
         }
-        if resolved.args.is_empty() {
-            reject!(
-                order_by.span,
-                "ORDER BY in aggregate function call with no arguments is not allowed"
-            );
-        }
         let mut resolved_order = Vec::with_capacity(order_by.items.len());
         let mut any_ordinal = false;
         for item in &order_by.items {

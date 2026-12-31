@@ -230,7 +230,6 @@ impl Analyzer<'_> {
                 Err(CastFailure::InvalidFields(value)) if is_safe => Some(value),
                 Err(CastFailure::Invalid) if is_safe => Some(r::Value::Null),
                 Err(CastFailure::InvalidFields(_) | CastFailure::Invalid) => None,
-                Err(CastFailure::Unfoldable) => return Ok(None),
                 Err(CastFailure::NeedsZoneOffsets(zone)) => {
                     return Err(value::cast_needs_zone_offsets(&zone, target));
                 }

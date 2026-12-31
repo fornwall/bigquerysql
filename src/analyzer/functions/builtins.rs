@@ -1102,7 +1102,7 @@ builtin_functions! {
     },
     Greatest => "greatest" = SCALAR([rep(Any1)] -> Any1) {
         constant_expression: RejectedWhenCollated,
-        argument_check: Some(check::greatest_least),
+        argument_check: Some(check::ordering),
         collation: Operates,
         null_for_null: Known,
     },
@@ -1237,7 +1237,7 @@ builtin_functions! {
     Lead => "lead" = ANALYTIC(OFFSET_WITH_DEFAULT) { window: Some(ORDERED_WINDOW) },
     Least => "least" = SCALAR([rep(Any1)] -> Any1) {
         constant_expression: RejectedWhenCollated,
-        argument_check: Some(check::greatest_least),
+        argument_check: Some(check::ordering),
         collation: Operates,
         null_for_null: Known,
     },

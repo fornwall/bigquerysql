@@ -32,10 +32,6 @@ impl Analyzer<'_> {
         shape: &ast::Select,
         pattern_names: SharedNames,
     ) -> Result<(Vec<r::ComputedColumn>, SharedNames)> {
-        if shape.select_list.is_empty() {
-            reject!(shape.select_list.span, "COLUMNS cannot be empty");
-        }
-
         let scope = self.scope_of(pattern_names);
         let context = ExprContext {
             clause: "graph table shape",

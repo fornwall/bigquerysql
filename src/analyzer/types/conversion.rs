@@ -166,9 +166,7 @@ fn folded_cast_value(
 ) -> Result<r::Value> {
     fold_cast(e, target, env).map_err(|failure| match failure {
         CastFailure::NeedsZoneOffsets(zone) => cast_needs_zone_offsets(&zone, target),
-        CastFailure::Invalid | CastFailure::InvalidFields(_) | CastFailure::Unfoldable => {
-            on_failure()
-        }
+        CastFailure::Invalid | CastFailure::InvalidFields(_) => on_failure(),
     })
 }
 

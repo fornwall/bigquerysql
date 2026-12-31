@@ -187,8 +187,6 @@ pub(super) enum CastFailure {
     /// `CAST` fails, and `SAFE_CAST` gives this `STRUCT`, with NULL for each field that does
     /// not convert.
     InvalidFields(r::Value),
-    /// This crate does not evaluate the conversion.
-    Unfoldable,
     /// The conversion needs this named time zone's offsets, which the caller did not supply.
     NeedsZoneOffsets(String),
 }
@@ -224,7 +222,7 @@ fn fold_value(
     to: &Type,
     env: FoldEnv<'_>,
 ) -> Result<r::Value, CastFailure> {
-    use CastFailure::{Invalid, Unfoldable};
+    use CastFailure::Invalid;
 
     if matches!(value, V::Null) || from.equivalent(to) {
         return Ok(value.clone());
@@ -273,7 +271,7 @@ fn fold_value(
                 _ => V::Datetime(local),
             }
         }
-        _ => return Err(Unfoldable),
+        _ => return Err(Invalid),
     })
 }
 
@@ -333,7 +331,7 @@ fn to_text(value: &r::Value, env: FoldEnv<'_>) -> Result<String, CastFailure> {
             };
             value.sql_text(offset(value.start)?, offset(value.end)?)
         }
-        _ => return Err(CastFailure::Unfoldable),
+        _ => return Err(CastFailure::Invalid),
     })
 }
 
@@ -353,10 +351,10 @@ fn parse_text(text: &str, to: &Type, env: FoldEnv<'_>) -> Result<r::Value, CastF
         Type::Timestamp => Some(V::Timestamp(parse_timestamp(text, env)?)),
         Type::Interval => interval::parse(text).ok().map(V::Interval),
         Type::Range(element) => {
-            let element = types::range_element(element).ok_or(CastFailure::Unfoldable)?;
+            let element = types::range_element(element).ok_or(CastFailure::Invalid)?;
             Some(V::Range(parse_range(text, element, env)?))
         }
-        _ => return Err(CastFailure::Unfoldable),
+        _ => None,
     };
     value.ok_or(CastFailure::Invalid)
 }
@@ -384,53 +382,6 @@ fn decimal_kind(ty: &Type) -> decimal::DecimalKind {
 /// The `NUMERIC` or `BIGNUMERIC` that `text` denotes.
 pub(super) fn decimal_value(text: &str, to: &Type) -> Option<r::Value> {
     decimal::from_string(text, decimal_kind(to)).map(V::Decimal)
-}
-
-/// A chain of casts over a literal that this crate cannot fold into a literal.
-pub(super) struct UnfoldableCast {
-    /// Whether the cast that cannot be folded, or one enclosing it, is a `SAFE_CAST`, so the
-    /// value may be NULL.
-    pub(super) null_possible: bool,
-}
-
-/// Whether `arg` is a chain of casts over a literal that this crate cannot fold. A chain whose
-/// fold fails is not: it errors, or gives NULL, as BigQuery's does.
-pub(super) fn unfoldable_cast_over_literal(
-    arg: &r::Expr,
-    env: FoldEnv<'_>,
-) -> crate::error::Result<Option<UnfoldableCast>> {
-    let mut casts: Vec<(&Type, bool)> = Vec::new();
-    let mut expr = arg;
-    while let r::Expr::Cast {
-        expr: inner,
-        ty,
-        return_null_on_error,
-        ..
-    } = expr
-    {
-        casts.push((ty, *return_null_on_error));
-        expr = inner;
-    }
-    let r::Expr::Literal { value, ty, .. } = expr else {
-        return Ok(None);
-    };
-    let (mut value, mut from) = (value.clone(), ty);
-    while let Some(&(to, _)) = casts.last() {
-        match fold_value(&value, from, to, env) {
-            Ok(folded) => (value, from) = (folded, to),
-            Err(CastFailure::Invalid | CastFailure::InvalidFields(_)) => return Ok(None),
-            Err(CastFailure::Unfoldable) => {
-                return Ok(Some(UnfoldableCast {
-                    null_possible: casts.iter().any(|&(_, safe)| safe),
-                }));
-            }
-            Err(CastFailure::NeedsZoneOffsets(zone)) => {
-                return Err(cast_needs_zone_offsets(&zone, to));
-            }
-        }
-        casts.pop();
-    }
-    Ok(None)
 }
 
 pub(super) fn parse_date(text: &str) -> Option<i32> {

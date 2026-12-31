@@ -1,5 +1,4 @@
 use super::*;
-use crate::analyzer::value::{UnfoldableCast, unfoldable_cast_over_literal};
 use std::cmp::Ordering;
 
 /// What a signature requires of an argument besides its type.
@@ -97,19 +96,9 @@ impl ArgConstraint {
         arg: &r::Expr,
         name: &dyn Fn() -> String,
         at: Span,
-        env: FoldEnv<'_>,
     ) -> Result<()> {
         let reject = |what: &str| Err(invalid!(at, "{} must be {what}", name()));
         let r::Expr::Literal { value, .. } = arg else {
-            if let Some(UnfoldableCast { null_possible }) = unfoldable_cast_over_literal(arg, env)?
-                && (self.min.is_some() || self.max.is_some() || (self.is_non_null && null_possible))
-            {
-                return Err(Error::unsupported(format!(
-                    "{} is a CAST bigquerysql cannot constant-fold, so its value cannot be \
-                     checked against the constraint GoogleSQL applies to the folded literal",
-                    name()
-                )));
-            }
             return Ok(());
         };
         if matches!(value, r::Value::Null) {
