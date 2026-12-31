@@ -36,10 +36,8 @@ impl Analyzer<'_> {
         // of others, and those in the body of another procedure, are of the step.
         let in_step = |error: Error| error.in_a_script_step_at(stmt.span);
         let is_nested = self.analyze_options.in_procedure_body;
-        let strict_modes = match self.resolve_strict_modes(stmt) {
-            Err(error) if is_nested => return Err(in_step(error)),
-            strict_modes => strict_modes?,
-        };
+        self.check_strict_modes(stmt)
+            .map_err(|error| if is_nested { in_step(error) } else { error })?;
         let language = stmt.language.as_ref();
         let is_sql = language.is_none_or(|language| language.name.eq_ignore_case(SQL));
         if let Some(language) = language
@@ -59,10 +57,10 @@ impl Analyzer<'_> {
             if let Some(message) = in_session.or_else(undivided) {
                 return Err(Error::analysis(AnalysisKind::Invalid, message));
             }
-            self.resolve_procedure(stmt, strict_modes, true)
+            self.resolve_procedure(stmt, true)
         } else {
             reject_value_if(in_session)
-                .and_then(|()| self.resolve_procedure(stmt, strict_modes, false))
+                .and_then(|()| self.resolve_procedure(stmt, false))
                 .map_err(in_step)
         }
     }
@@ -70,7 +68,6 @@ impl Analyzer<'_> {
     fn resolve_procedure(
         &mut self,
         stmt: &ast::CreateProcedureStatement,
-        strict_modes: Vec<Option<r::Expr>>,
         is_checked: bool,
     ) -> Result<r::Statement> {
         let create_mode = create_mode(stmt.span, stmt.head, "CREATE PROCEDURE")?;
@@ -117,8 +114,7 @@ impl Analyzer<'_> {
                  not known)",
             ));
         }
-        let mut option_list =
-            self.resolve_procedure_options(stmt.options.as_ref(), strict_modes, is_checked)?;
+        let mut option_list = self.resolve_procedure_options(stmt.options.as_ref(), is_checked)?;
         if let Some(body) = &stmt.body
             && is_checked
         {
@@ -170,64 +166,44 @@ impl Analyzer<'_> {
         }))
     }
 
-    /// The value of each option of a procedure that is its `strict_mode`, and `None` for the
-    /// others. BigQuery reads it before the rest of the statement.
-    fn resolve_strict_modes(
-        &mut self,
-        stmt: &ast::CreateProcedureStatement,
-    ) -> Result<Vec<Option<r::Expr>>> {
-        let mut not_literal = strict_mode_that_is_no_literal(stmt);
-        let mut values = Vec::new();
+    /// Checks each `strict_mode` of a procedure, which BigQuery reads before the rest of the
+    /// statement.
+    fn check_strict_modes(&mut self, stmt: &ast::CreateProcedureStatement) -> Result<()> {
         for entry in option_entries(stmt.options.as_ref()) {
             if !entry.name.name.eq_ignore_case(STRICT_MODE) {
-                values.push(None);
                 continue;
             }
             let option = ddl_option::lookup(OptionTarget::Procedure, STRICT_MODE)
                 .expect("a procedure has strict_mode");
-            let (value, _) = self.set_option(entry, &option)?;
-            if entry.name.as_str() == STRICT_MODE
-                && let Some(error) = not_literal.take()
-            {
-                return Err(error);
+            self.set_option(entry, &option)?;
+            if entry.name.as_str() == STRICT_MODE {
+                check_strict_mode_is_literal(stmt)?;
             }
             if stmt.body.is_some() {
                 reject_call_or_parameter(entry.value.unparenthesized())?;
             }
-            values.push(Some(value));
         }
-        Ok(values)
+        Ok(())
     }
 
-    /// Resolves a procedure's option values, with those of
-    /// [`resolve_strict_modes`](Self::resolve_strict_modes).
     fn resolve_procedure_options(
         &mut self,
         list: Option<&ast::OptionsList>,
-        strict_modes: Vec<Option<r::Expr>>,
         is_checked: bool,
     ) -> Result<Vec<r::ResolvedOption>> {
-        let entries = option_entries(list);
-        entries
-            .iter()
-            .zip(strict_modes)
-            .map(|(entry, strict_mode)| {
-                let value = if let Some(value) = strict_mode {
-                    value
-                } else {
-                    if is_checked {
-                        reject_call_or_parameter(&entry.value)?;
-                    }
-                    self.resolve_option_value(&entry.value, OPTION_CLAUSE)?
-                };
-                Ok(r::ResolvedOption {
-                    qualifier: None,
-                    name: entry.name.name.to_string(),
-                    value,
-                    assignment_op: entry.op,
-                })
+        let entries = option_entries(list).iter();
+        let options = entries.map(|entry| {
+            if is_checked {
+                reject_call_or_parameter(&entry.value)?;
+            }
+            Ok(r::ResolvedOption {
+                qualifier: None,
+                name: entry.name.name.to_string(),
+                value: self.resolve_option_value(&entry.value, OPTION_CLAUSE)?,
+                assignment_op: entry.op,
             })
-            .collect()
+        });
+        options.collect()
     }
 
     /// Rejects `stmt`'s name and options as BigQuery does once it has checked its body: it checks
@@ -271,14 +247,12 @@ impl Analyzer<'_> {
             else {
                 reject!(entry.name.span, "{}", unknown_option_message(&entry.name));
             };
-            if declared.name != STRICT_MODE {
-                option.value = self.coerce_option_value(
-                    option.value.clone(),
-                    &entry.name,
-                    &entry.value,
-                    &declared,
-                )?;
-            }
+            option.value = self.coerce_option_value(
+                option.value.clone(),
+                &entry.name,
+                &entry.value,
+                &declared,
+            )?;
             declared_options.push(declared);
         }
         reject_unsupported_parameter(stmt)?;
@@ -306,7 +280,7 @@ impl Analyzer<'_> {
                     ConstantEvaluation::NotEvaluated => {}
                 }
             }
-            if let Some(message) = option_value_error(stmt, declared, option)? {
+            if let Some(message) = option_value_error(declared, option)? {
                 reject!(stmt.span, "{message}");
             }
             values.push(declared.name, option.value.as_literal().map(Cow::Borrowed));
@@ -372,17 +346,9 @@ const ENGINE: &str = "engine";
 
 const PROCEDURE_OPTIONS: &str = "procedure OPTIONS";
 
-/// BigQuery's error for the value of `option`, which is a constant. A SQL procedure's lower-case
-/// `strict_mode` is a literal the resolver has already checked.
-fn option_value_error(
-    stmt: &ast::CreateProcedureStatement,
-    declared: &DdlOption,
-    option: &r::ResolvedOption,
-) -> Result<Option<String>> {
+/// BigQuery's error for the value of `option`, which is a constant.
+fn option_value_error(declared: &DdlOption, option: &r::ResolvedOption) -> Result<Option<String>> {
     let name = &option.name;
-    if stmt.body.is_some() && name == STRICT_MODE {
-        return Ok(None);
-    }
     match option.value.as_literal() {
         None if [STRICT_MODE, ENGINE].contains(&declared.name) => Err(Error::unsupported(
             "a procedure's strict_mode or engine option set to a value other than a literal, which \
@@ -415,13 +381,14 @@ fn strict_mode_is_off(stmt: &ast::CreateProcedureStatement) -> bool {
     )
 }
 
-/// The error of a SQL procedure whose first lower-case `strict_mode` is not written as `TRUE` or
+/// Refuses a SQL procedure whose first lower-case `strict_mode` is not written as `TRUE` or
 /// `FALSE`.
-fn strict_mode_that_is_no_literal(stmt: &ast::CreateProcedureStatement) -> Option<Error> {
-    stmt.body.as_ref()?;
-    let written = strict_mode(stmt)?;
-    let is_literal = matches!(written, ast::Expr::BoolLiteral { .. });
-    (!is_literal).then(|| invalid!(written.span(), "strict_mode must be literal true or false"))
+fn check_strict_mode_is_literal(stmt: &ast::CreateProcedureStatement) -> Result<()> {
+    match strict_mode(stmt) {
+        None | Some(ast::Expr::BoolLiteral { .. }) => Ok(()),
+        Some(_) if stmt.body.is_none() => Ok(()),
+        Some(written) => reject!(written.span(), "strict_mode must be literal true or false"),
+    }
 }
 
 /// Checks a statement of a script before it is analyzed, as BigQuery does for the `strict_mode` of
@@ -431,7 +398,7 @@ pub fn check_script_step(statement: &ast::Statement, sql: &str) -> Result<()> {
     let ast::StatementKind::CreateProcedure(create) = &statement.unhinted().kind else {
         return Ok(());
     };
-    strict_mode_that_is_no_literal(create).map_or(Ok(()), |error| Err(error.with_source(sql)))
+    check_strict_mode_is_literal(create).map_err(|error| error.with_source(sql))
 }
 
 /// Rejects a value that calls a function or reads a parameter, neither of which BigQuery resolves
