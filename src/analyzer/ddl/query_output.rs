@@ -19,34 +19,11 @@ impl Analyzer<'_> {
         &mut self,
         query: &ast::Query,
         object_type: &str,
-        producer: QueryProducer<'_>,
-        names_columns: bool,
+        producer: &str,
     ) -> Result<r::QueryStmt> {
-        let (scan, columns) = match producer {
-            QueryProducer::RecursiveView(path) => {
-                self.resolve_recursive_query(path, query, "$view".to_owned(), true)?
-            }
-            QueryProducer::Named(producer) => {
-                let (scan, scope) = self.resolve_query(query, producer)?;
-                (scan, scope.columns)
-            }
-        };
-        if names_columns && !columns.is_value_table() {
-            let mut seen = NameSet::default();
-            for (i, column) in columns.iter().enumerate() {
-                if is_internal_alias(&column.name) {
-                    reject!(
-                        query.span,
-                        "CREATE {object_type} columns must be named, but column {} has no name",
-                        i + 1
-                    );
-                }
-                if !seen.insert(&column.name) {
-                    return Err(duplicate_column(object_type, &column.name, query.span));
-                }
-            }
-        }
-        Ok(query_stmt(scan, &columns))
+        let (scan, scope) = self.resolve_query(query, producer)?;
+        reject_unnamed_columns(&scope.columns, object_type, query.span)?;
+        Ok(query_stmt(scan, &scope.columns))
     }
 
     /// The columns of the table or view `table_name` that stores the result of `query`.
@@ -58,12 +35,9 @@ impl Analyzer<'_> {
         let outputs = query.output_columns.iter();
         outputs
             .map(|r::OutputColumn { name, column }| {
-                let column = self.new_column_with_collation(
-                    table_name,
-                    Arc::clone(name),
-                    column.ty.clone(),
-                    column.collation.clone(),
-                );
+                let (ty, collation) = (column.ty.clone(), column.collation.clone());
+                let column =
+                    self.new_column_with_collation(table_name, name.clone(), ty, collation);
                 r::ColumnDefinition::plain(name.to_string(), column)
             })
             .collect()
@@ -79,15 +53,11 @@ impl Analyzer<'_> {
         let (scan, scope) = self.resolve_query(query, CREATE_AS_PRODUCER)?;
         let (span, columns) = match declared {
             DeclaredColumns::LikeTable(path) => (path.span, "LIKE table"),
-            DeclaredColumns::List { span, .. } => {
-                if scope.columns.is_value_table() {
-                    reject!(
-                        span,
-                        "Column definition list cannot be specified when creating a value table"
-                    );
-                }
-                (span, "column definition list")
-            }
+            DeclaredColumns::List { span, .. } if scope.columns.is_value_table() => reject!(
+                span,
+                "Column definition list cannot be specified when creating a value table"
+            ),
+            DeclaredColumns::List { span, .. } => (span, "column definition list"),
         };
         if scope.columns.len() != definitions.len() {
             reject!(
@@ -97,9 +67,8 @@ impl Analyzer<'_> {
             );
         }
         let output = columns_of(&scope.columns);
-        let targets = definitions
-            .iter()
-            .map(|definition| (&definition.column, definition.collation()));
+        let targets = definitions.iter();
+        let targets = targets.map(|definition| (&definition.column, definition.collation()));
         self.assign_query(scan, &output, CREATE_AS_CAST_PRODUCER, targets, |i, from, to| {
             let (span, column) = match declared {
                 DeclaredColumns::LikeTable(path) => {
@@ -132,7 +101,9 @@ impl Analyzer<'_> {
         for (i, (from, (to, _))) in assignments.clone().enumerate() {
             if !from.ty.equals(&to.ty)
                 && !types::type_is_assignable(&from.ty, &to.ty)
-                && !produces_untyped_literal(&scan, from)
+                && !column_producing_expr(&scan, from).is_some_and(|expr| {
+                    is_untyped_null(expr) || types::is_untyped_empty_array(expr)
+                })
             {
                 return Err(mismatch(i, &from.ty, to));
             }
@@ -207,6 +178,29 @@ impl Analyzer<'_> {
     }
 }
 
+pub(super) fn reject_unnamed_columns(
+    columns: &NameList,
+    object_type: &str,
+    query: Span,
+) -> Result<()> {
+    let mut seen = NameSet::default();
+    for (column, number) in columns.iter().zip(1..) {
+        if columns.is_value_table() {
+            break;
+        }
+        if is_internal_alias(&column.name) {
+            reject!(
+                query,
+                "CREATE {object_type} columns must be named, but column {number} has no name"
+            );
+        }
+        if !seen.insert(&column.name) {
+            return Err(duplicate_column(object_type, &column.name, query));
+        }
+    }
+    Ok(())
+}
+
 pub(super) fn duplicate_column(object_type: &str, name: &str, span: Span) -> Error {
     let name = to_identifier_literal(name);
     invalid!(
@@ -231,10 +225,4 @@ pub(super) enum DeclaredColumns<'a> {
         columns: &'a [&'a ast::ColumnDefinition],
         span: Span,
     },
-}
-
-pub(crate) enum QueryProducer<'a> {
-    Named(&'a str),
-    /// The path of the view.
-    RecursiveView(Vec<String>),
 }

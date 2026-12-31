@@ -20,12 +20,12 @@ impl Analyzer<'_> {
         let mut pivot_expr_list = Vec::with_capacity(pivot.exprs.len());
         let mut pre_aggregate = Vec::new();
         for item in &pivot.exprs {
-            let (expr, mut before_aggregate) =
-                self.resolve_pivot_aggregate(&item.expr, input_scope)?;
-            pre_aggregate.append(&mut before_aggregate);
+            let (expr, before_aggregate) = self.resolve_pivot_aggregate(&item.expr, input_scope)?;
+            pre_aggregate.extend(before_aggregate);
+            let parse_location = item.span;
             pivot_expr_list.push(r::PivotExpr {
                 expr,
-                parse_location: item.span,
+                parse_location,
             });
         }
         input = wrap_in_project(input, pre_aggregate);
@@ -68,10 +68,9 @@ impl Analyzer<'_> {
         }
 
         let mut referenced = ColumnIdSet::default();
-        for pivot_expr in &pivot_expr_list {
+        for pivot_expr in pivot_expr_list.iter().chain([&for_expr]) {
             referenced_column_ids(Node::Expr(&pivot_expr.expr), &mut referenced);
         }
-        referenced_column_ids(Node::Expr(&for_expr.expr), &mut referenced);
 
         for (position, named) in input_scope.columns.iter().enumerate() {
             if referenced.contains(named.column.id) {
@@ -111,11 +110,8 @@ impl Analyzer<'_> {
             }
         }
 
-        let column_list: Vec<_> = group_by_list
-            .iter()
-            .map(|key| key.column.clone())
-            .chain(pivot_column_list.iter().map(|pivot| pivot.column.clone()))
-            .collect();
+        let mut column_list = Vec::from_iter(group_by_list.iter().map(|key| key.column.clone()));
+        column_list.extend(pivot_column_list.iter().map(|pivot| pivot.column.clone()));
         let output_scope = self.table_op_scope(pivot.alias.as_ref(), &column_list);
         Ok((
             r::Scan::Pivot(Box::new(r::PivotScan {
@@ -220,11 +216,8 @@ impl Analyzer<'_> {
             unpivot_arg_list.push(r::UnpivotArg { label, column_list });
         }
 
-        let value_names = unpivot
-            .value_columns
-            .iter()
-            .map(unpivot_value_name)
-            .collect::<Result<Vec<_>>>()?;
+        let value_names = unpivot.value_columns.iter().map(unpivot_value_name);
+        let value_names = value_names.collect::<Result<Vec<_>>>()?;
         if value_names.len() != group_width {
             reject!(
                 unpivot.value_columns.span,
@@ -233,11 +226,8 @@ impl Analyzer<'_> {
             );
         }
         let mut value_column_list = Vec::with_capacity(value_names.len());
-        for (name, column) in value_names
-            .into_iter()
-            .zip(&unpivot_arg_list[0].column_list)
-        {
-            value_column_list.push(self.new_column(UNPIVOT_PRODUCER, name, column.ty().clone()));
+        for (name, column) in value_names.iter().zip(&unpivot_arg_list[0].column_list) {
+            value_column_list.push(self.new_column(UNPIVOT_PRODUCER, *name, column.ty().clone()));
         }
         let label_name = only_name(
             &unpivot.for_expr,
@@ -373,38 +363,32 @@ fn append_pivot_value_name(expr: &r::Expr, at: Span, out: &mut String) -> Result
             }
             Ok(())
         }
-        r::Expr::Constant { constant } => {
-            let Some(value) = &constant.value else {
-                return implicit_alias_error(at);
-            };
+        r::Expr::Constant { constant } if let Some(value) = &constant.value => {
             append_value_name(value, &constant.ty, at, out)
         }
-        _ => implicit_alias_error(at),
+        _ => reject!(
+            at,
+            "Generating an implicit alias for this PIVOT value is not supported; please provide \
+             an explicit alias"
+        ),
     }
 }
 
 fn append_value_name(value: &r::Value, ty: &Type, at: Span, out: &mut String) -> Result<()> {
     match (value, ty) {
         (r::Value::Null, _) => out.push_str("NULL"),
-        (r::Value::Int64(value), Type::Int64) => {
-            append_numeric_name(&value.to_string(), out);
-        }
+        (r::Value::Int64(value), Type::Int64) => append_numeric_name(&value.to_string(), out),
         (r::Value::Decimal(value), Type::Numeric | Type::BigNumeric) => {
             append_numeric_name(value, out);
         }
-        (r::Value::Bool(value), Type::Bool) => {
-            out.push_str(if *value { "true" } else { "false" });
-        }
-        (r::Value::String(value), Type::String) => {
-            if value.is_empty() {
-                if !out.is_empty() {
-                    out.push('_');
-                }
-                out.push_str("empty_string_value");
-            } else {
-                out.push_str(value);
+        (r::Value::Bool(value), Type::Bool) => out.push_str(&value.to_string()),
+        (r::Value::String(value), Type::String) if value.is_empty() => {
+            if !out.is_empty() {
+                out.push('_');
             }
+            out.push_str("empty_string_value");
         }
+        (r::Value::String(value), Type::String) => out.push_str(value),
         (r::Value::Date(days), Type::Date) => {
             let (year, month, day) = civil_from_days(i64::from(*days));
             if out.is_empty() {
@@ -418,16 +402,12 @@ fn append_value_name(value: &r::Value, ty: &Type, at: Span, out: &mut String) ->
                 append_value_name(value, &field.ty, at, out)?;
             }
         }
-        (r::Value::DatePart(part), Type::DatePart) => {
-            out.push_str(part.name());
-        }
-        _ => {
-            reject!(
-                at,
-                "PIVOT values of type {} must specify an alias",
-                ty.short_type_name()
-            );
-        }
+        (r::Value::DatePart(part), Type::DatePart) => out.push_str(part.name()),
+        _ => reject!(
+            at,
+            "PIVOT values of type {} must specify an alias",
+            ty.short_type_name()
+        ),
     }
     Ok(())
 }
@@ -453,12 +433,4 @@ fn append_numeric_name(raw: &str, out: &mut String) {
             _ => out.push(c),
         }
     }
-}
-
-fn implicit_alias_error(at: Span) -> Result<()> {
-    Err(invalid!(
-        at,
-        "Generating an implicit alias for this PIVOT value is not supported; please provide an \
-         explicit alias"
-    ))
 }

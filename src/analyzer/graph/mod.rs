@@ -30,17 +30,10 @@ pub(super) use functions::{property_exists_arity, result_type};
 
 impl Analyzer<'_> {
     fn reject_graph_capture_redeclaration(&self, name: &str, span: Span) -> Result<()> {
-        if self
-            .graph
-            .call_captures
-            .iter()
-            .any(|captured| captured.name.eq_ignore_case(name))
-        {
-            reject!(
-                span,
-                "Variable name: {} already exists",
-                to_identifier_literal(name)
-            );
+        let mut captured = self.graph.call_captures.iter();
+        if captured.any(|captured| captured.name.eq_ignore_case(name)) {
+            let name = to_identifier_literal(name);
+            reject!(span, "Variable name: {name} already exists");
         }
         Ok(())
     }
@@ -50,10 +43,8 @@ impl Analyzer<'_> {
         names: &[NamedColumn],
         span: Span,
     ) -> Result<()> {
-        for named in names {
-            self.reject_graph_capture_redeclaration(&named.name, span)?;
-        }
-        Ok(())
+        let mut names = names.iter();
+        names.try_for_each(|named| self.reject_graph_capture_redeclaration(&named.name, span))
     }
 
     /// Resolves a query of the graph that `explicit` names, or else of the graph around it.

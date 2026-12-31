@@ -33,9 +33,7 @@ impl Analyzer<'_> {
             Some(limit) => self.resolve_limit_operand(&limit.expr, &scope, "LIMIT")?,
             None => r::Expr::literal(r::Value::Int64(i64::MAX / 2), Type::Int64),
         };
-        let offset = page
-            .offset
-            .as_ref()
+        let offset = (page.offset.as_ref())
             .map(|offset| self.resolve_limit_operand(&offset.expr, &scope, "OFFSET"))
             .transpose()?;
         Ok(WorkingTable {

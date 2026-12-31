@@ -77,9 +77,7 @@ pub(super) fn resolve(analyzer: &mut Analyzer, stmt: &ast::Statement) -> Result<
         return Ok(resolved);
     }
 
-    if let Some(error) = clause_error(stmt) {
-        return Err(error);
-    }
+    clause_error(stmt).map_or(Ok(()), Err)?;
     let in_script_or_session = analyzer.analyze_options.in_script_or_session;
     let recursion_error =
         crate::bigquery::with_recursive::check_placement(stmt, analyzer.src, in_script_or_session)
@@ -143,7 +141,10 @@ pub(super) fn resolve(analyzer: &mut Analyzer, stmt: &ast::Statement) -> Result<
         S::Delete(d) => analyzer.resolve_delete(d),
         S::Update(u) => analyzer.resolve_update(u),
         S::Merge(m) => analyzer.resolve_merge(m),
-        S::Truncate(t) => analyzer.resolve_truncate(t),
+        S::Truncate(t) => {
+            let (table_scan, _) = analyzer.scan_table(&t.target, None)?;
+            Ok(r::Statement::Truncate(r::TruncateStmt { table_scan }))
+        }
         S::Begin(b) if b.modes.is_some() => {
             Err(invalid!(b.span, "Transaction modes are not supported."))
         }

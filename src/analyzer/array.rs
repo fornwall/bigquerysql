@@ -130,26 +130,25 @@ impl Analyzer<'_> {
             }
             ast::TablePathBase::StringLiteral(_) => unreachable!("an unsupported table"),
         };
-        let Type::Array(element_type) = array.ty().clone() else {
+        if !matches!(array.ty(), Type::Array(_)) {
             let problem = match path {
                 Some(path) => format!("FROM clause must be arrays. {} has", path.to_sql()),
                 None => "UNNEST must be arrays. UNNEST contains expression of".to_owned(),
             };
             let ty = array.ty().short_type_name();
             return Err(mismatch!(at, "Values referenced in {problem} type {ty}"));
-        };
+        }
 
         let (element_alias, element_at) = match (&tp.alias, path) {
             (Some(alias), _) => (alias.name.name.clone(), alias.span),
             (None, Some(path)) => (path.names[path.names.len() - 1].name.clone(), tp.span),
-            (None, None) => (self.new_unnest_alias(), tp.span),
+            (None, None) => {
+                self.num_unnest_aliases += 1;
+                (numbered_name("$unnest", self.num_unnest_aliases), tp.span)
+            }
         };
-        let element = self.new_column_with_collation(
-            "$array",
-            element_alias,
-            (*element_type).clone(),
-            array.value_collation().child(0).clone(),
-        );
+        let element = self.new_element_column("$array", element_alias, &array);
+        let element = element.expect("an array");
 
         let offset = tp.with_offset.as_ref().map(|wo| {
             let (name, at) = match &wo.alias {

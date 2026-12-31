@@ -99,12 +99,9 @@ impl Analyzer<'_> {
         for entry in &with.entries {
             match entry {
                 ast::WithClauseEntry::Query(query) => {
-                    if !aliases.insert(&query.name.name) {
-                        reject!(
-                            query.name.span,
-                            "Duplicate alias {} for WITH subquery",
-                            query.name.name
-                        );
+                    let ast::Identifier { name, span } = &query.name;
+                    if !aliases.insert(name) {
+                        reject!(*span, "Duplicate alias {name} for WITH subquery");
                     }
                     queries.push(query);
                 }
@@ -247,12 +244,8 @@ impl Analyzer<'_> {
         }));
 
         let scan = if subquery.state == SubqueryState::RecursiveTerm {
-            let first_column_id = columns
-                .first()
-                .expect("a recursive query has at least one output column")
-                .id;
             self.with_clauses.recursive_refs.push(RecursiveRefInfo {
-                first_column_id,
+                first_column_id: columns[0].id,
                 span: path.span,
                 path: path.to_sql(),
                 subquery: index,
@@ -270,10 +263,8 @@ impl Analyzer<'_> {
                 node_source: None,
             })
         };
-        Ok((
-            scan,
-            self.operand_scope(Some(range_var), self.scope_of(namelist)),
-        ))
+        let scope = self.operand_scope(Some(range_var), self.scope_of(namelist));
+        Ok((scan, scope))
     }
 }
 
@@ -294,8 +285,8 @@ fn sort_recursive_entries<'a>(
     entries: &[&'a ast::AliasedQuery],
     span: Span,
 ) -> Result<Vec<(&'a ast::AliasedQuery, bool)>> {
-    let references: Vec<Vec<usize>> = entries
-        .iter()
+    let references = entries.iter();
+    let references: Vec<Vec<usize>> = references
         .map(|entry| entry_references(&entry.query, entries))
         .collect();
     let mut is_sorted = vec![false; entries.len()];
@@ -312,12 +303,9 @@ fn sort_recursive_entries<'a>(
             let is_cycle = chain.contains(&index);
             chain.push(index);
             if is_cycle {
-                let names: Vec<_> = chain.iter().map(|&at| entries[at].name.as_str()).collect();
-                reject!(
-                    span,
-                    "Unsupported WITH entry dependency cycle: {}",
-                    names.join(" => ")
-                );
+                let names = Vec::from_iter(chain.iter().map(|&at| entries[at].name.as_str()));
+                let cycle = names.join(" => ");
+                reject!(span, "Unsupported WITH entry dependency cycle: {cycle}");
             }
             stack.extend(references[index].iter().filter(|&&read| read != index));
             continue;

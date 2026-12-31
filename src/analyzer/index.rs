@@ -1,4 +1,3 @@
-
 use super::*;
 use crate::ascii::CaseInsensitiveName;
 use crate::hash::{HashIndex, hash_of};

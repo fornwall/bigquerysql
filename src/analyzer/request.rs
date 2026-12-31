@@ -67,7 +67,7 @@ impl<'a> Request<'a> {
     }
 
     /// The error that BigQuery reports before it analyzes the statement, or else `failure`.
-    /// 
+    ///
     /// BigQuery first extracts the tables that a statement reads, which one that is
     /// [not supported](Node::first_unsupported_table) ends, then evaluates the snapshot times,
     /// sets some options, and checks the clauses and the names. The analysis rejects each too.
@@ -178,13 +178,11 @@ impl<'a> Request<'a> {
                 ddl::reject_malformed_model(create)?;
             }
             S::CreateSnapshotTable(create) => {
-                ddl::reject_replacing_a_snapshot(create)?;
+                ddl::reject_or_replace(create.span, create.head, "CREATE SNAPSHOT TABLE")?;
             }
             _ => {}
         }
-        if let Some(error) = unnamed_connection(self.statement) {
-            return Err(error);
-        }
+        unnamed_connection(self.statement).map_or(Ok(()), Err)?;
         evaluate_snapshot_times(
             &mut self.analyzer(),
             Node::Statement(self.statement),

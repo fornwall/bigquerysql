@@ -32,9 +32,7 @@ impl Analyzer<'_> {
 
     /// Resolves the time of a table as BigQuery does, by itself and before the statement.
     fn resolve_snapshot_expression(&mut self, clause: &ast::ForVersionClause) -> Result<r::Expr> {
-        if let Some(error) = unsupported_version(clause) {
-            return Err(error);
-        }
+        unsupported_version(clause).map_or(Ok(()), Err)?;
         let function_arguments = std::mem::take(&mut self.function_arguments);
         let with_clauses = std::mem::take(&mut self.with_clauses);
         let expression = self.enclosed(

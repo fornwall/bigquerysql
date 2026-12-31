@@ -124,14 +124,13 @@ impl Analyzer<'_> {
     fn resolve_tvf_operand(&mut self, tvf: &ast::Tvf) -> Result<(r::Scan, Scope)> {
         let scope = self.scope_of(no_columns());
         let (scan, names) = self.resolve_tvf(tvf, &scope, None)?;
-        if let Some(sample) = tvf.postfix.iter().find_map(|operator| match operator {
-            ast::PostfixTableOperator::Sample(sample) => Some(sample),
-            ast::PostfixTableOperator::MatchRecognize(_) => None,
-        }) {
-            reject!(
-                sample.span,
-                "TABLESAMPLE from table-valued function calls is not supported"
-            );
+        for operator in &tvf.postfix {
+            if let ast::PostfixTableOperator::Sample(sample) = operator {
+                reject!(
+                    sample.span,
+                    "TABLESAMPLE from table-valued function calls is not supported"
+                );
+            }
         }
         let alias = tvf.alias.as_ref().map(|alias| alias.name.name.clone());
         Ok((scan, self.operand_scope(alias, self.scope_of(names))))

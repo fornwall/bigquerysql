@@ -39,23 +39,15 @@ impl<'a> NamedLabels<'a> {
     fn joined(labels: Vec<(&'a str, r::GraphLabelExpr)>) -> Self {
         let mut joined: Vec<(&str, Vec<r::GraphLabelExpr>)> = Vec::new();
         for (name, label) in labels {
-            match joined
-                .iter_mut()
-                .find(|(seen, _)| seen.eq_ignore_case(name))
-            {
+            match (joined.iter_mut()).find(|(seen, _)| seen.eq_ignore_case(name)) {
                 Some((_, labels)) => labels.push(label),
                 None => joined.push((name, vec![label])),
             }
         }
         let joined = joined.into_iter().map(|(name, mut labels)| {
-            let label = if labels.len() == 1 {
-                labels.pop().expect("one label expression")
-            } else {
-                r::GraphLabelExpr::Nary {
-                    op: ast::GraphLabelOp::And,
-                    operand_list: labels,
-                    parse_location: None,
-                }
+            let label = match labels.len() {
+                1 => labels.remove(0),
+                _ => element::unwritten_label_expr(ast::GraphLabelOp::And, labels),
             };
             (name, label)
         });

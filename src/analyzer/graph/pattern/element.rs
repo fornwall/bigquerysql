@@ -19,11 +19,8 @@ impl Analyzer<'_> {
         let PatternContext { graph, labels, .. } = context;
         let label_expr = labels.resolve(graph, filler, GraphElementKind::Node)?;
         let tables = matching_tables(&graph.node_tables, |table| table, &label_expr);
-        let ty = element_type(
-            graph,
-            GraphElementKind::Node,
-            tables.iter().map(|table| &**table),
-        );
+        let elements = tables.iter().map(|table| &**table);
+        let ty = element_type(graph, GraphElementKind::Node, elements);
         let (named, filter_expr) = self.bind_graph_element(context, filler, ty)?;
         if let Some(cost) = filler.and_then(|filler| filler.cost.as_ref()) {
             reject!(
@@ -51,11 +48,8 @@ impl Analyzer<'_> {
         let filler = edge.filler.as_ref();
         let label_expr = labels.resolve(graph, filler, GraphElementKind::Edge)?;
         let tables = matching_tables(&graph.edge_tables, |table| &table.element, &label_expr);
-        let ty = element_type(
-            graph,
-            GraphElementKind::Edge,
-            tables.iter().map(|table| &table.element),
-        );
+        let elements = tables.iter().map(|table| &table.element);
+        let ty = element_type(graph, GraphElementKind::Edge, elements);
         let (named, filter_expr) = self.bind_graph_element(context, filler, ty)?;
         let cost_expr = self.resolve_graph_edge_cost(
             filler.and_then(|filler| filler.cost.as_deref()),
@@ -100,20 +94,16 @@ impl Analyzer<'_> {
         filler: &ast::GraphElementPatternFiller,
         working_names: &[NamedColumn],
     ) -> Result<()> {
-        let Some(name) = &filler.name else {
+        let Some(ast::Identifier { name, .. }) = &filler.name else {
             return Ok(());
         };
-        if working_names
-            .iter()
-            .chain(&self.graph.call_captures)
-            .any(|existing| existing.name.eq_ignore_case(&name.name))
-        {
-            return Ok(());
-        }
+        let mut existing = working_names.iter().chain(&self.graph.call_captures);
         let outer = self.correlation.as_deref();
-        let outer = outer.and_then(|scope| scope.lookup(&name.name).column());
-        if outer.is_some_and(|named| matches!(named.column.ty, Type::GraphElement(_))) {
-            let name = crate::encoding::literal::to_single_quoted_string_literal(&name.name);
+        let outer = outer.and_then(|scope| scope.lookup(name).column());
+        if outer.is_some_and(|named| matches!(named.column.ty, Type::GraphElement(_)))
+            && !existing.any(|existing| existing.name.eq_ignore_case(name))
+        {
+            let name = crate::encoding::literal::to_single_quoted_string_literal(name);
             reject!(
                 filler.span,
                 "The name {name} is already defined; redefining graph element variables in a \
@@ -190,25 +180,27 @@ pub(super) fn resolve_label_expr(
     filter: Option<&ast::GraphLabelFilter>,
     kind: GraphElementKind,
 ) -> Result<r::GraphLabelExpr> {
-    let Some(filter) = filter else {
-        return Ok(r::GraphLabelExpr::Nary {
-            op: ast::GraphLabelOp::Or,
-            operand_list: vec![
-                r::GraphLabelExpr::Wildcard {
-                    parse_location: None,
-                },
-                r::GraphLabelExpr::Nary {
-                    op: ast::GraphLabelOp::Not,
-                    operand_list: vec![r::GraphLabelExpr::Wildcard {
-                        parse_location: None,
-                    }],
-                    parse_location: None,
-                },
-            ],
-            parse_location: None,
-        });
-    };
-    label_expr(graph, &filter.expr, kind)
+    if let Some(filter) = filter {
+        return label_expr(graph, &filter.expr, kind);
+    }
+    let parse_location = None;
+    let labeled = r::GraphLabelExpr::Wildcard { parse_location };
+    let unlabeled = unwritten_label_expr(ast::GraphLabelOp::Not, vec![labeled.clone()]);
+    Ok(unwritten_label_expr(
+        ast::GraphLabelOp::Or,
+        vec![labeled, unlabeled],
+    ))
+}
+
+pub(super) fn unwritten_label_expr(
+    op: ast::GraphLabelOp,
+    operand_list: Vec<r::GraphLabelExpr>,
+) -> r::GraphLabelExpr {
+    r::GraphLabelExpr::Nary {
+        op,
+        operand_list,
+        parse_location: None,
+    }
 }
 
 pub(in crate::analyzer::graph) fn label_expr(
@@ -228,21 +220,19 @@ pub(in crate::analyzer::graph) fn label_expr(
                     graph.name_path.last().map_or("", String::as_str)
                 );
             };
-            let applies = match kind {
-                GraphElementKind::Node => graph
-                    .node_tables
-                    .iter()
-                    .any(|table| has_label(table, label)),
-                GraphElementKind::Edge => {
-                    let mut tables = graph.edge_tables.iter();
-                    tables.any(|table| has_label(&table.element, label))
+            let mut nodes = graph.node_tables.iter();
+            let mut edges = graph.edge_tables.iter();
+            let (applies, used, valid) = match kind {
+                GraphElementKind::Node => {
+                    (nodes.any(|table| has_label(table, label)), "node", "edge")
                 }
+                GraphElementKind::Edge => (
+                    edges.any(|table| has_label(&table.element, label)),
+                    "edge",
+                    "node",
+                ),
             };
             if !applies {
-                let (used, valid) = match kind {
-                    GraphElementKind::Node => ("node", "edge"),
-                    GraphElementKind::Edge => ("edge", "node"),
-                };
                 reject!(
                     ast_label.span,
                     "Label {} is only valid for {valid}s, but used here on a {used}",
@@ -254,15 +244,16 @@ pub(in crate::analyzer::graph) fn label_expr(
                 parse_location,
             })
         }
-        ast::GraphLabelExpr::Operation(operation) => Ok(r::GraphLabelExpr::Nary {
-            op: operation.op,
-            operand_list: operation
-                .operands
-                .iter()
-                .map(|operand| label_expr(graph, operand, kind))
-                .collect::<Result<_>>()?,
-            parse_location,
-        }),
+        ast::GraphLabelExpr::Operation(operation) => {
+            let operands = operation.operands.iter();
+            Ok(r::GraphLabelExpr::Nary {
+                op: operation.op,
+                operand_list: operands
+                    .map(|operand| label_expr(graph, operand, kind))
+                    .collect::<Result<_>>()?,
+                parse_location,
+            })
+        }
     }
 }
 
@@ -294,18 +285,16 @@ fn label_expr_matches(expr: &r::GraphLabelExpr, element: &GraphElementTable) -> 
         r::GraphLabelExpr::Wildcard { .. } => !element.labels.is_empty(),
         r::GraphLabelExpr::Nary {
             op, operand_list, ..
-        } => match op {
-            ast::GraphLabelOp::Not => {
-                debug_assert_eq!(operand_list.len(), 1);
-                !label_expr_matches(&operand_list[0], element)
+        } => {
+            let mut matches = operand_list
+                .iter()
+                .map(|expr| label_expr_matches(expr, element));
+            match op {
+                ast::GraphLabelOp::Not => matches.all(|matches| !matches),
+                ast::GraphLabelOp::And => matches.all(|matches| matches),
+                ast::GraphLabelOp::Or => matches.any(|matches| matches),
             }
-            ast::GraphLabelOp::And => operand_list
-                .iter()
-                .all(|operand| label_expr_matches(operand, element)),
-            ast::GraphLabelOp::Or => operand_list
-                .iter()
-                .any(|operand| label_expr_matches(operand, element)),
-        },
+        }
     }
 }
 

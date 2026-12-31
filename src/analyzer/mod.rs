@@ -448,6 +448,20 @@ impl Analyzer<'_> {
         r::ComputedColumn { column, expr }
     }
 
+    /// A column for the elements of `array`, with their collation.
+    fn new_element_column(
+        &mut self,
+        producer: &str,
+        name: Arc<str>,
+        array: &r::Expr,
+    ) -> Option<r::ResolvedColumn> {
+        let Type::Array(element) = array.ty() else {
+            return None;
+        };
+        let collation = array.value_collation().child(0).clone();
+        Some(self.new_column_with_collation(producer, name, Type::clone(element), collation))
+    }
+
     fn passthrough_or_compute(
         &mut self,
         expr: r::Expr,
@@ -537,11 +551,6 @@ impl Analyzer<'_> {
         self.num_subquery_producers += 1;
         numbered_name("$subquery", self.num_subquery_producers)
     }
-
-    fn new_unnest_alias(&mut self) -> Arc<str> {
-        self.num_unnest_aliases += 1;
-        numbered_name("$unnest", self.num_unnest_aliases)
-    }
 }
 
 /// When the error for a builtin rejected by its name is reported.
@@ -621,11 +630,6 @@ fn column_producing_expr_through_projects<'a>(
         };
         scan = &project.input;
     }
-}
-
-fn produces_untyped_literal(scan: &r::Scan, column: &r::ResolvedColumn) -> bool {
-    column_producing_expr(scan, column)
-        .is_some_and(|expr| is_untyped_null(expr) || types::is_untyped_empty_array(expr))
 }
 
 fn wrap_in_filter(input: r::Scan, predicate: r::Expr) -> r::Scan {

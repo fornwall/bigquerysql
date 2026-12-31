@@ -143,10 +143,6 @@ impl NamedColumn {
         Self::explicit(Arc::clone(&column.name), column)
     }
 
-    pub(super) fn implicit_of(column: r::ResolvedColumn) -> Self {
-        Self::implicit(Arc::clone(&column.name), column)
-    }
-
     pub(super) fn as_explicit_as(
         source: &NamedColumn,
         name: impl Into<Arc<str>>,
@@ -317,26 +313,22 @@ fn struct_field_hits(ty: &Type, name: &str) -> usize {
     let Type::Struct(fields) = ty else {
         return 0;
     };
-    fields
-        .iter()
-        .filter(|f| f.name.as_deref().is_some_and(|n| n.eq_ignore_case(name)))
-        .take(2)
-        .count()
+    let is_named = |field: &&StructField| {
+        (field.name.as_deref()).is_some_and(|field| field.eq_ignore_case(name))
+    };
+    fields.iter().filter(is_named).take(2).count()
 }
 
 pub(super) fn exclude_using_fields(column: &NamedColumn, using: &[&str]) -> NamedColumn {
     let mut column = column.listed_anew();
-    if !column.is_value_table_column {
-        return column;
-    }
-    for name in using {
-        if struct_field_hits(&column.column.ty, name) != 0
-            && !column
-                .excluded_field_names
-                .iter()
-                .any(|old| old.eq_ignore_case(name))
-        {
-            column.excluded_field_names.push((*name).into());
+    if column.is_value_table_column {
+        for name in using {
+            let mut excluded = column.excluded_field_names.iter();
+            if struct_field_hits(&column.column.ty, name) != 0
+                && !excluded.any(|old| old.eq_ignore_case(name))
+            {
+                column.excluded_field_names.push((*name).into());
+            }
         }
     }
     column
@@ -453,23 +445,15 @@ impl Scope {
         names: &Names<Vec<&str>>,
         columns: SharedNames,
     ) -> Scope {
-        let shadowed = |candidate: &str| names.first(candidate).is_some();
-        let range_vars = self
-            .range_vars
-            .iter()
-            .filter(|range| !shadowed(&range.name))
-            .cloned()
-            .collect();
+        let is_visible = |candidate: &str| names.first(candidate).is_none();
+        let range_vars = self.range_vars.iter();
+        let range_vars = range_vars.filter(|range| is_visible(&range.name));
         let pseudo_columns = self.pseudo_columns.iter();
-        let pseudo_columns = shared_names(
-            pseudo_columns
-                .filter(|entry| !shadowed(&entry.name))
-                .cloned(),
-        );
+        let pseudo_columns = pseudo_columns.filter(|column| is_visible(&column.name));
         Scope {
             columns,
-            range_vars: Rc::new(Names::new(range_vars)),
-            pseudo_columns,
+            range_vars: Rc::new(Names::new(range_vars.cloned().collect())),
+            pseudo_columns: shared_names(pseudo_columns.cloned()),
             ..self
         }
     }
@@ -565,11 +549,8 @@ impl Scope {
         if self.variables.is_empty() && errors.is_empty() {
             return arguments;
         }
-        let variables = self
-            .variables
-            .iter()
-            .rev()
-            .flat_map(|names| names.iter().rev());
+        let variables = self.variables.iter().rev();
+        let variables = variables.flat_map(|names| names.iter().rev());
         let variables = variables.map(|variable| {
             let message = format!(
                 "Column '{}' is introduced by WITH. Columns introduced by WITH cannot be used in \

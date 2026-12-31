@@ -39,7 +39,10 @@ impl Analyzer<'_> {
         let mut spans = Vec::new();
         for (index, arg) in call.args.iter().enumerate() {
             match special.filter(|(position, _)| *position == index) {
-                Some((_, SpecialArgument::DatePart)) => args.push(date_part_argument(arg)?),
+                Some((_, SpecialArgument::DatePart)) => {
+                    let part = extract::resolve_date_part_argument(arg)?;
+                    args.push(extract::date_part_literal(part));
+                }
                 Some((_, SpecialArgument::Interval)) => {
                     self.resolve_interval_argument(arg, scope, &mut args)?;
                 }
@@ -96,11 +99,6 @@ impl Analyzer<'_> {
         }
         add_cast_or_convert_literal(value, &Type::Int64, self.fold_env(), Some(at))
     }
-}
-
-fn date_part_argument(arg: &ast::Expr) -> Result<r::Expr> {
-    let part = extract::resolve_date_part_argument(arg)?;
-    Ok(extract::date_part_literal(part))
 }
 
 fn normalize_mode_argument(arg: &ast::Expr) -> Result<r::Expr> {

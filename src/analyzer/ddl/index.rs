@@ -228,9 +228,8 @@ impl Analyzer<'_> {
             return Err(kind.missing_on_clause("ALTER"));
         };
         let actions = &stmt.actions;
-        let mut refusals = actions.iter();
-        if let Some(error) = refusals.find_map(|action| unsupported_action(kind, action)) {
-            return Err(error);
+        for action in actions {
+            unsupported_action(kind, action).map_or(Ok(()), Err)?;
         }
 
         // BigQuery sets the options of a vector index before it looks up the table.

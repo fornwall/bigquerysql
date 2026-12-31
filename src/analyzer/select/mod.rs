@@ -417,9 +417,7 @@ impl Analyzer<'_> {
             privacy,
         };
         let (mut scan, names) = self.resolve_select_over(select, order_by, input)?;
-        if let Some(error) = privacy_list_error {
-            return Err(error);
-        }
+        privacy_list_error.map_or(Ok(()), Err)?;
         if let Some(limit_offset) = limit_offset {
             scan = self.resolve_limit_offset_scan(scan, limit_offset)?;
         }
@@ -743,7 +741,11 @@ impl Analyzer<'_> {
             self.aggregation_mut().pre_scope = scope;
             self.make_calls_read_keys();
         }
-        self.reject_window_without_surviving_calls(kind)?;
+        if kind == SelectKind::PipeWindow && !self.has_analytic() {
+            return Err(Error::unsupported(
+                "pipe WINDOW whose expansions replace every window result",
+            ));
+        }
         Ok(SelectOutput {
             items,
             columns,
@@ -751,15 +753,6 @@ impl Analyzer<'_> {
             distinct_sources,
             before_qualify,
         })
-    }
-
-    fn reject_window_without_surviving_calls(&self, kind: SelectKind) -> Result<()> {
-        if kind == SelectKind::PipeWindow && !self.has_analytic() {
-            return Err(Error::unsupported(
-                "pipe WINDOW whose expansions replace every window result",
-            ));
-        }
-        Ok(())
     }
 
     fn reject_missing_call(&self, kind: SelectKind, item: &SelectItem<'_>) -> Result<()> {

@@ -9,21 +9,14 @@ impl Analyzer<'_> {
     ) -> Result<WorkingTable> {
         let scope = self.graph_scope(&input.names);
         let array = self.resolve_expr_in("FOR", &for_op.expr, &scope)?;
-        let Type::Array(element_type) = array.ty() else {
-            return Err(mismatch!(
-                for_op.expr.span(),
-                "Expression in graph FOR operator must be of type ARRAY "
-            ));
-        };
-        let element_type = (**element_type).clone();
-        self.reject_graph_capture_redeclaration(&for_op.name.name, for_op.name.span)?;
+        let ast::Identifier { name, span } = &for_op.name;
+        let element = self.new_element_column(GRAPH_TABLE_PRODUCER, Arc::clone(name), &array);
+        let element = element.ok_or_else(|| {
+            let message = "Expression in graph FOR operator must be of type ARRAY ";
+            mismatch!(for_op.expr.span(), "{message}")
+        })?;
+        self.reject_graph_capture_redeclaration(name, *span)?;
 
-        let element = self.new_column_with_collation(
-            GRAPH_TABLE_PRODUCER,
-            Arc::clone(&for_op.name.name),
-            element_type,
-            array.value_collation().child(0).clone(),
-        );
         let mut names = input.names;
         Rc::make_mut(&mut names).push(NamedColumn::explicit_of(element.clone()));
 
@@ -113,11 +106,9 @@ impl Analyzer<'_> {
             op_type,
             first.op.span,
         )?;
-        let column_list: Vec<_> = (names.iter().zip(&supertypes))
-            .map(|(named, ty)| {
-                self.new_column("$graph_set_op", Arc::clone(&named.name), ty.clone())
-            })
-            .collect();
+        let column_list = Vec::from_iter(names.iter().zip(&supertypes).map(|(named, ty)| {
+            self.new_column("$graph_set_op", Arc::clone(&named.name), ty.clone())
+        }));
         self.recorded_column_access.extend(&column_list);
         let targets: Vec<&Type> = supertypes.iter().collect();
         let mut input_item_list = Vec::with_capacity(branches.len());

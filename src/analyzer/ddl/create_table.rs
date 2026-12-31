@@ -19,30 +19,18 @@ const PSEUDO_COLUMNS: [(&str, Type); 2] = [
     ("_partitiontime", Type::Timestamp),
 ];
 
-pub(crate) fn reject_replacing_a_snapshot(stmt: &ast::CreateSnapshotTableStatement) -> Result<()> {
-    if stmt.head.is_or_replace {
-        reject!(
-            stmt.span,
-            "OR REPLACE is not allowed with CREATE SNAPSHOT TABLE."
-        );
-    }
-    Ok(())
-}
-
 impl Analyzer<'_> {
     pub(crate) fn resolve_create_table(
         &mut self,
         stmt: &ast::CreateTableStatement,
     ) -> Result<r::Statement> {
         reject_malformed_created_name("table", &stmt.name, stmt.head.is_temporary())?;
-        if let Some(error) = missing_connection(stmt) {
-            return Err(error);
-        }
+        missing_connection(stmt).map_or(Ok(()), Err)?;
         let source = stmt.clone_or_copy_source();
-        let snapshot = match source {
-            Some(source) => self.source_snapshot(source)?,
-            None => None,
-        };
+        let snapshot = source
+            .map(|source| self.source_snapshot(source))
+            .transpose()?;
+        let snapshot = snapshot.flatten();
         reject_conflicting_sources(stmt)?;
         let (mut base, query) = self.resolve_create_table_base(&CreateTableClauses {
             statement: if stmt.query.is_some() {
@@ -154,7 +142,7 @@ impl Analyzer<'_> {
         &mut self,
         stmt: &ast::CreateSnapshotTableStatement,
     ) -> Result<r::Statement> {
-        reject_replacing_a_snapshot(stmt)?;
+        reject_or_replace(stmt.span, stmt.head, "CREATE SNAPSHOT TABLE")?;
         let create_mode = create_mode(stmt.span, stmt.head, "CREATE SNAPSHOT TABLE")?;
         let source = &stmt.clone_from;
         let snapshot = self.source_snapshot(source)?;
@@ -214,16 +202,13 @@ impl Analyzer<'_> {
             );
         }
 
-        let like_table = match ast.like_path {
-            None => None,
-            Some(path) => {
-                let table = self.find_table(path)?;
-                column_definition_list = self.column_definitions_of(&table, &table_name);
-                Some(r::LikeTable {
-                    table,
-                    path: path.names.join(".").into(),
-                })
-            }
+        let like_table = if let Some(path) = ast.like_path {
+            let table = self.find_table(path)?;
+            column_definition_list = self.column_definitions_of(&table, &table_name);
+            let path = path.names.join(".").into();
+            Some(r::LikeTable { table, path })
+        } else {
+            None
         };
 
         let create_mode = create_mode(ast.span, ast.head, ast.statement)?;
@@ -236,8 +221,7 @@ impl Analyzer<'_> {
         let query = match ast.query {
             None => None,
             Some(query) if column_definition_list.is_empty() => {
-                let producer = QueryProducer::Named(CREATE_AS_PRODUCER);
-                let query = self.resolve_stored_query(query, "TABLE", producer, true)?;
+                let query = self.resolve_stored_query(query, "TABLE", CREATE_AS_PRODUCER)?;
                 column_definition_list = self.columns_of_stored_query(&query, &table_name);
                 Some(query)
             }
@@ -299,16 +283,11 @@ impl Analyzer<'_> {
         table: &Arc<dyn crate::catalog::Table>,
         table_name: &str,
     ) -> Vec<r::ColumnDefinition> {
-        table
-            .columns
-            .iter()
+        (table.columns.iter())
             .map(|column| {
-                let resolved = self.new_column_with_collation(
-                    table_name,
-                    column.name.clone(),
-                    column.ty.clone(),
-                    column.collation.clone(),
-                );
+                let (ty, collation) = (column.ty.clone(), column.collation.clone());
+                let name = column.name.clone();
+                let resolved = self.new_column_with_collation(table_name, name, ty, collation);
                 r::ColumnDefinition {
                     annotations: annotations_of_copied_collation(&resolved.collation),
                     ..r::ColumnDefinition::plain(column.name.to_string(), resolved)
@@ -329,30 +308,24 @@ impl Analyzer<'_> {
         };
         let elements = clause.elements.as_ref().map_or(&[][..], |list| list);
         for element in elements {
-            let (span, message) = match element {
-                ast::TableElement::Constraint(constraint) => (
-                    constraint.span(),
-                    format!("{} is unsupported", constraint.node_name()),
-                ),
-                ast::TableElement::Column(column) => {
-                    let schema = &column.schema;
-                    let unsupported = if column_attributes(schema).next().is_some() {
-                        "attributes"
-                    } else if !option_entries(schema.options.as_ref()).is_empty() {
-                        "options"
-                    } else {
-                        continue;
-                    };
-                    (
-                        column.span,
-                        format!(
-                            "column {unsupported} are unsupported for columns in WITH PARTITION \
-                             COLUMNS clause"
-                        ),
-                    )
+            let column = match element {
+                ast::TableElement::Column(column) => column,
+                ast::TableElement::Constraint(constraint) => {
+                    let constraint_name = constraint.node_name();
+                    reject!(constraint.span(), "{constraint_name} is unsupported")
                 }
             };
-            reject!(span, "{message}");
+            let unsupported = if column_attributes(&column.schema).next().is_some() {
+                "attributes"
+            } else if !option_entries(column.schema.options.as_ref()).is_empty() {
+                "options"
+            } else {
+                continue;
+            };
+            reject!(
+                column.span,
+                "column {unsupported} are unsupported for columns in WITH PARTITION COLUMNS clause"
+            );
         }
         let columns = column_definitions(elements);
         let column_definition_list = self.resolve_column_definitions(

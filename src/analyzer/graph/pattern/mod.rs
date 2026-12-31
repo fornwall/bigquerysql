@@ -97,10 +97,8 @@ impl Analyzer<'_> {
         let filters = [path_filter, working_filter, where_filter];
         let filters = filters.into_iter().flatten().collect();
         let filter_expr = self.conjunction(filters, pattern.span)?;
-        let column_list = input_scan_list
-            .iter()
-            .flat_map(|scan| scan.column_list().iter().cloned())
-            .collect();
+        let columns = input_scan_list.iter().flat_map(r::Scan::column_list);
+        let column_list = columns.cloned().collect();
         Ok((
             Box::new(r::GraphPatternScan {
                 hint_list: Vec::new(),
@@ -244,9 +242,7 @@ impl Analyzer<'_> {
                     "Search prefix is not allowed inside a parenthesized path pattern"
                 );
             }
-            let in_cheapest = path
-                .search_prefix
-                .as_ref()
+            let in_cheapest = (path.search_prefix.as_ref())
                 .is_some_and(|prefix| prefix.kind == ast::GraphPathSearchPrefixKind::Cheapest);
             let info = self.path_info(path, &mut named_edges, in_cheapest, 0)?;
             if !info.has_node {
@@ -391,14 +387,10 @@ fn reject_redeclared_group_variable(
                 && is_graph_group_variable(&new.column)
         })
     });
-    match redeclared {
-        Some(redeclared) => Err(invalid!(
-            span,
-            "Group variable {} is multiply declared",
-            redeclared.name
-        )),
-        None => Ok(()),
+    if let Some(NamedColumn { name, .. }) = redeclared {
+        reject!(span, "Group variable {name} is multiply declared");
     }
+    Ok(())
 }
 
 /// An edge without a name has no cost for BigQuery, even if one is written.
@@ -406,27 +398,28 @@ fn declares_edge_cost<'p>(
     edge: &'p ast::GraphEdgePattern,
     named_edges: &mut Vec<&'p ast::GraphElementPatternFiller>,
 ) -> Result<bool> {
+    let name_of = |filler: &'p ast::GraphElementPatternFiller| {
+        filler.name.as_ref().map(ast::Identifier::as_str)
+    };
     let Some(filler) = &edge.filler else {
         return Ok(false);
     };
-    let Some(name) = &filler.name else {
+    let Some(name) = name_of(filler) else {
         return Ok(false);
     };
     let has_cost = filler.cost.is_some();
-    let mut same_name = named_edges.iter().filter(|previous| {
-        (previous.name.as_ref()).is_some_and(|previous| previous.name.eq_ignore_case(&name.name))
-    });
-    match same_name.next().map(|previous| previous.cost.is_some()) {
+    let mut previous = named_edges.iter();
+    let previous =
+        previous.find(|previous| name_of(previous).is_some_and(|other| other.eq_ignore_case(name)));
+    match previous.map(|previous| previous.cost.is_some()) {
         Some(true) => reject!(
             edge.span,
             "Cannot multiply declare variable that previously defined a cost expression in the \
-             same path pattern: {}",
-            name.name
+             same path pattern: {name}"
         ),
         Some(false) if has_cost => reject!(
             edge.span,
-            "Edge cost expression cannot be redefined for variable: {}",
-            name.name
+            "Edge cost expression cannot be redefined for variable: {name}"
         ),
         _ => {}
     }
@@ -448,10 +441,8 @@ fn can_match_nothing(quantifier: &ast::Quantifier, src: &str) -> Result<bool> {
         Kind::Fixed(bound) => (Some(bound), Some(bound)),
         Kind::Bounded { lower, upper } => (lower.bound.as_ref(), upper.bound.as_ref()),
     };
-    let lower_value = lower
-        .map(|bound| literal_int(bound, src))
-        .transpose()?
-        .flatten();
+    let lower_value = lower.map(|bound| literal_int(bound, src)).transpose()?;
+    let lower_value = lower_value.flatten();
     let Some(upper) = upper else {
         reject!(quantifier.span, "Unbounded quantifier is not supported");
     };

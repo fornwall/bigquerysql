@@ -70,10 +70,7 @@ impl Analyzer<'_> {
     ) -> Result<r::Statement> {
         let entries = option_entries(stmt.options.as_ref());
         reject_unpositioned_option_names(OptionTarget::ExportModel, entries)?;
-        reject_connection(
-            stmt.with_connection.as_ref(),
-            "EXPORT MODEL statement does not support WITH CONNECTION clause.",
-        )?;
+        reject_connection(stmt.with_connection.as_ref(), "EXPORT MODEL")?;
         let option_list =
             self.resolve_options_list(stmt.options.as_ref(), OptionTarget::ExportModel)?;
         self.find_model(&stmt.name)?;
@@ -87,10 +84,7 @@ impl Analyzer<'_> {
         &mut self,
         stmt: &ast::ExportMetadataStatement,
     ) -> Result<r::Statement> {
-        reject_connection(
-            stmt.with_connection.as_ref(),
-            "EXPORT METADATA statement does not support WITH CONNECTION clause.",
-        )?;
+        reject_connection(stmt.with_connection.as_ref(), "EXPORT METADATA")?;
         self.scan_table(&stmt.name, None)?;
         Err(invalid!(
             "EXPORT TABLE METADATA only supports BigQuery tables for Apache Iceberg"
@@ -214,12 +208,9 @@ impl Analyzer<'_> {
     }
 }
 
-fn reject_connection(
-    clause: Option<&ast::WithConnectionClause>,
-    message: &'static str,
-) -> Result<()> {
-    match clause {
-        Some(_) => Err(invalid!("{message}")),
-        None => Ok(()),
+fn reject_connection(clause: Option<&ast::WithConnectionClause>, statement: &str) -> Result<()> {
+    if clause.is_some() {
+        reject!("{statement} statement does not support WITH CONNECTION clause.");
     }
+    Ok(())
 }

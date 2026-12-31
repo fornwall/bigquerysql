@@ -7,7 +7,7 @@ use crate::analyzer::select::star::listed_identifier;
 use crate::analyzer::types::{add_cast_or_convert_literal, set_operation_column_supertype};
 
 /// A set operation in standard or pipe syntax.
-struct SetOperationSyntax<'a> {
+pub(super) struct SetOperationSyntax<'a> {
     op_type: r::SetOperationType,
     metadata: &'a [ast::SetOperationMetadata],
     inputs: Inputs<'a>,
@@ -21,17 +21,8 @@ enum Inputs<'a> {
     Pipe(&'a [ast::PipeSetInput]),
 }
 
-impl Inputs<'_> {
-    fn len(self) -> usize {
-        match self {
-            Inputs::Standard(inputs) => inputs.len(),
-            Inputs::Pipe(arguments) => arguments.len(),
-        }
-    }
-}
-
 impl<'a> SetOperationSyntax<'a> {
-    fn standard(op: &'a ast::SetOperation) -> Self {
+    pub(super) fn standard(op: &'a ast::SetOperation) -> Self {
         SetOperationSyntax {
             op_type: operation_type(&op.metadata[0]),
             metadata: &op.metadata,
@@ -40,7 +31,7 @@ impl<'a> SetOperationSyntax<'a> {
         }
     }
 
-    fn pipe(
+    pub(super) fn pipe(
         metadata: &'a ast::SetOperationMetadata,
         arguments: &'a [ast::PipeSetInput],
         span: Span,
@@ -57,6 +48,13 @@ impl<'a> SetOperationSyntax<'a> {
         &self.metadata[0]
     }
 
+    fn input_count(&self) -> usize {
+        match self.inputs {
+            Inputs::Standard(inputs) => inputs.len(),
+            Inputs::Pipe(arguments) => arguments.len(),
+        }
+    }
+
     fn branch_span(&self, index: usize) -> Span {
         match (self.inputs, index) {
             (Inputs::Standard(inputs), _) => match &inputs[index] {
@@ -64,7 +62,10 @@ impl<'a> SetOperationSyntax<'a> {
                 other => other.span(),
             },
             (Inputs::Pipe(_), 0) => self.span,
-            (Inputs::Pipe(arguments), _) => pipe_input_span(&arguments[index - 1]),
+            (Inputs::Pipe(arguments), _) => match &arguments[index - 1] {
+                ast::PipeSetInput::Query(query) => query.span,
+                ast::PipeSetInput::Table(table) => table.span,
+            },
         }
     }
 
@@ -113,35 +114,14 @@ impl Branch {
 impl Analyzer<'_> {
     pub(super) fn resolve_set_operation(
         &mut self,
-        op: &ast::SetOperation,
-    ) -> Result<(r::Scan, Scope)> {
-        self.resolve_set_operation_scan(&SetOperationSyntax::standard(op), None)
-    }
-
-    pub(super) fn resolve_pipe_set_operation(
-        &mut self,
-        scan: r::Scan,
-        scope: Scope,
-        metadata: &ast::SetOperationMetadata,
-        arguments: &[ast::PipeSetInput],
-        operator: Span,
-    ) -> Result<(r::Scan, Scope)> {
-        self.resolve_set_operation_scan(
-            &SetOperationSyntax::pipe(metadata, arguments, operator),
-            Some(Branch::new((scan, scope.columns))),
-        )
-    }
-
-    fn resolve_set_operation_scan(
-        &mut self,
         syntax: &SetOperationSyntax<'_>,
         pipe_input: Option<Branch>,
     ) -> Result<(r::Scan, Scope)> {
         validate_operators(syntax, false)?;
         let hint_list = self.resolve_hint(syntax.first().hint.as_ref())?;
-        let mut branches = Vec::with_capacity(syntax.inputs.len() + 1);
+        let mut branches = Vec::with_capacity(syntax.input_count() + 1);
         branches.extend(pipe_input);
-        for index in 0..syntax.inputs.len() {
+        for index in 0..syntax.input_count() {
             branches.push(self.resolve_set_operation_input(syntax, index)?);
         }
         let (items, columns, names) = self.combine_branches(syntax, branches)?;
@@ -222,7 +202,7 @@ impl Analyzer<'_> {
         let namelist = shared_names(columns.map(|(index, (name, (ty, collation)))| {
             let column = self.new_column_with_collation(producer, name.clone(), ty, collation);
             match branches[0].column(index) {
-                None => NamedColumn::implicit_of(column),
+                None => NamedColumn::implicit(name, column),
                 Some(_) if value_table => NamedColumn::value_table_of(column),
                 Some(source) => NamedColumn::as_explicit_as(source, name, column),
             }
@@ -263,22 +243,19 @@ impl Analyzer<'_> {
             });
         };
         let mut exprs = Vec::new();
-        let output_column_list: Vec<r::ResolvedColumn> = column_list
-            .iter()
-            .zip(positions)
-            .map(|(column, at)| {
-                if let Some(at) = *at {
-                    return columns[at].clone();
-                }
-                let null = r::Expr::literal(r::Value::Null, column.ty.clone());
-                let name = column.name.clone();
-                let null = self.compute_column("$null_column_for_outer_set_op", name, null);
-                self.recorded_column_access.insert(null.column.id);
-                let column = null.column.clone();
-                exprs.push(null);
-                column
-            })
-            .collect();
+        let mut output_column_list = Vec::with_capacity(column_list.len());
+        for (column, at) in column_list.iter().zip(positions) {
+            if let Some(at) = *at {
+                output_column_list.push(columns[at].clone());
+                continue;
+            }
+            let null = r::Expr::literal(r::Value::Null, column.ty.clone());
+            let name = column.name.clone();
+            let null = self.compute_column("$null_column_for_outer_set_op", name, null);
+            self.recorded_column_access.insert(null.column.id);
+            output_column_list.push(null.column.clone());
+            exprs.push(null);
+        }
         if output_column_list != scan.column_list() {
             scan = r::Scan::Project(r::ProjectScan {
                 hint_list: Vec::new(),
@@ -312,10 +289,8 @@ impl Analyzer<'_> {
             }
             let value = value_of(computed.get_or_insert_with(|| computed_exprs(scan)), column);
             let (source, literal_at) = if matches!(*value, r::Expr::Literal { .. }) {
-                (
-                    value.into_owned(),
-                    self.literal_column_spans.get(&column.id).copied(),
-                )
+                let written = self.literal_column_spans.get(&column.id);
+                (value.into_owned(), written.copied())
             } else {
                 (r::Expr::local_column_ref(column.clone()), None)
             };
@@ -415,11 +390,12 @@ pub(super) fn column_supertypes(
 /// The expressions the last projection of `scan` computes, by column id.
 fn computed_exprs(scan: &r::Scan) -> HashMap<usize, &r::Expr> {
     match scan {
-        r::Scan::Project(project) => project
-            .exprs
-            .iter()
-            .map(|computed| (computed.column.id, &computed.expr))
-            .collect(),
+        r::Scan::Project(project) => {
+            let computed = project.exprs.iter();
+            computed
+                .map(|computed| (computed.column.id, &computed.expr))
+                .collect()
+        }
         r::Scan::GraphLinear(linear) => linear.scan_list.last().map_or_default(computed_exprs),
         _ => HashMap::default(),
     }
@@ -446,13 +422,8 @@ fn merge_collations(
             let Some(named) = branch.column(index) else {
                 continue;
             };
-            let place = || {
-                format!(
-                    "column {}, item {} of set operation scan",
-                    index + 1,
-                    item + 1
-                )
-            };
+            let (column, item) = (index + 1, item + 1);
+            let place = || format!("column {column}, item {item} of set operation scan");
             merge_collation(accumulated, &named.column.collation, syntax.span, &place)?;
         }
     }
@@ -535,15 +506,15 @@ fn validate_recursive_column_match(metadata: &ast::SetOperationMetadata) -> Resu
     {
         return Ok(());
     }
-    Err(invalid!(
+    let supported = if is_by_name(metadata) {
+        "BY NAME"
+    } else {
+        "STRICT CORRESPONDING"
+    };
+    reject!(
         metadata.span,
-        "{}",
-        if is_by_name(metadata) {
-            "Only BY NAME is supported in recursive queries"
-        } else {
-            "Only STRICT CORRESPONDING is supported in recursive queries"
-        }
-    ))
+        "Only {supported} is supported in recursive queries"
+    );
 }
 
 fn propagation_mode_name(metadata: &ast::SetOperationMetadata) -> &'static str {
@@ -559,43 +530,40 @@ fn validate_same_operator(
     first: &ast::SetOperationMetadata,
     first_list: &[&ast::Identifier],
 ) -> Result<()> {
-    let (at, message) = if metadata.operator() != first.operator() {
-        let message = "Syntax error: Different set operations cannot be used in the same query \
-                       without using parentheses for grouping";
-        (Some(metadata.op.span), message.to_string())
-    } else if metadata.column_match.as_ref().map(|m| m.mode)
-        != first.column_match.as_ref().map(|m| m.mode)
-    {
-        let at = metadata
-            .column_match
-            .as_ref()
-            .or(first.column_match.as_ref());
-        let message = "Different set operation modifiers cannot be used in the same query without \
-                       using parentheses for grouping";
-        (at.map(|m| m.span), message.to_string())
-    } else if propagation_mode(metadata) != propagation_mode(first) {
-        let at = metadata.column_propagation.as_ref();
-        let message = format!(
+    let matching = [metadata, first].map(|metadata| metadata.column_match.as_ref());
+    let propagation = [metadata, first].map(|metadata| metadata.column_propagation.as_ref());
+    if metadata.operator() != first.operator() {
+        reject!(
+            metadata.op.span,
+            "Syntax error: Different set operations cannot be used in the same query without \
+             using parentheses for grouping"
+        );
+    }
+    if matching[0].map(|m| m.mode) != matching[1].map(|m| m.mode) {
+        reject!(
+            matching[0].or(matching[1]).map(|m| m.span),
+            "Different set operation modifiers cannot be used in the same query without using \
+             parentheses for grouping"
+        );
+    }
+    if propagation_mode(metadata) != propagation_mode(first) {
+        reject!(
+            propagation[0].or(propagation[1]).map(|p| p.span),
             "Different set operation modifiers ({} and {}) cannot be used in the same query \
              without using parentheses for grouping",
             propagation_mode_name(first),
-            propagation_mode_name(metadata),
+            propagation_mode_name(metadata)
         );
-        (
-            at.or(first.column_propagation.as_ref()).map(|p| p.span),
-            message,
-        )
-    } else if !same_names(&listed_identifiers(metadata)?, first_list) {
-        let message = format!(
+    }
+    if !same_names(&listed_identifiers(metadata)?, first_list) {
+        reject!(
+            metadata.column_list.as_ref().map(|l| l.span),
             "Different {} lists cannot be used in the same query without using parentheses for \
              grouping",
-            by_name::list_name(first),
+            by_name::list_name(first)
         );
-        (metadata.column_list.as_ref().map(|l| l.span), message)
-    } else {
-        return Ok(());
-    };
-    Err(invalid!(at, "{message}"))
+    }
+    Ok(())
 }
 
 /// The columns a BY NAME ON or CORRESPONDING BY list names; empty without a list.
@@ -610,13 +578,15 @@ fn same_names(a: &[&ast::Identifier], b: &[&ast::Identifier]) -> bool {
 
 pub(super) fn operation_type(metadata: &ast::SetOperationMetadata) -> r::SetOperationType {
     use ast::AllOrDistinct::{All, Distinct};
+    use ast::SetOpType::{Except, Intersect, Union};
+    use r::SetOperationType as Resolved;
     match metadata.operator() {
-        (ast::SetOpType::Union, All) => r::SetOperationType::UnionAll,
-        (ast::SetOpType::Union, Distinct) => r::SetOperationType::UnionDistinct,
-        (ast::SetOpType::Intersect, All) => r::SetOperationType::IntersectAll,
-        (ast::SetOpType::Intersect, Distinct) => r::SetOperationType::IntersectDistinct,
-        (ast::SetOpType::Except, All) => r::SetOperationType::ExceptAll,
-        (ast::SetOpType::Except, Distinct) => r::SetOperationType::ExceptDistinct,
+        (Union, All) => Resolved::UnionAll,
+        (Union, Distinct) => Resolved::UnionDistinct,
+        (Intersect, All) => Resolved::IntersectAll,
+        (Intersect, Distinct) => Resolved::IntersectDistinct,
+        (Except, All) => Resolved::ExceptAll,
+        (Except, Distinct) => Resolved::ExceptDistinct,
     }
 }
 
@@ -653,13 +623,6 @@ fn format_column_count(namelist: &NameList) -> String {
 pub(super) fn table_statement_error(table: &ast::TableClause) -> Error {
     tvf::unsupported_table_clause(table)
         .unwrap_or_else(|| invalid!(table.span, "TABLE statements are not supported"))
-}
-
-fn pipe_input_span(input: &ast::PipeSetInput) -> Span {
-    match input {
-        ast::PipeSetInput::Query(query) => query.span,
-        ast::PipeSetInput::Table(table) => table.span,
-    }
 }
 
 impl r::SetOperationType {

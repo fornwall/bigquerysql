@@ -52,28 +52,27 @@ fn reject_operator_after_update(ops: &[ast::GqlOperator]) -> Result<()> {
 fn reject_order_by_limit_offset(ops: &[ast::GqlOperator]) -> Result<()> {
     let clauses = |op: &ast::GqlOperator| {
         let ast::GqlOperator::OrderByAndPage(op) = op else {
-            return (false, false, false);
+            return [false; 3];
         };
         let page = op.page.as_ref();
-        (
-            op.order_by.is_some(),
-            page.is_some_and(|page| page.limit.is_some()),
-            page.is_some_and(|page| page.offset.is_some()),
-        )
+        let limit = page.and_then(|page| page.limit.as_ref());
+        let offset = page.and_then(|page| page.offset.as_ref());
+        [op.order_by.is_some(), limit.is_some(), offset.is_some()]
     };
     let order_by_limit_offset = [
-        (true, false, false),
-        (false, true, false),
-        (false, false, true),
+        [true, false, false],
+        [false, true, false],
+        [false, false, true],
     ];
-    let mut windows = ops[..ops.len() - 1].windows(3);
-    match windows.find(|window| window.iter().map(clauses).eq(order_by_limit_offset)) {
-        Some(window) => Err(invalid!(
-            window[2].span(),
-            "ORDER BY LIMIT OFFSET is not allowed; please use ORDER BY OFFSET LIMIT"
-        )),
-        None => Ok(()),
+    for window in ops[..ops.len() - 1].windows(3) {
+        if window.iter().map(clauses).eq(order_by_limit_offset) {
+            reject!(
+                window[2].span(),
+                "ORDER BY LIMIT OFFSET is not allowed; please use ORDER BY OFFSET LIMIT"
+            );
+        }
     }
+    Ok(())
 }
 
 impl Analyzer<'_> {
@@ -311,29 +310,22 @@ pub(super) fn check_unambiguous(names: &[NamedColumn], span: Span) -> Result<()>
         return Ok(());
     }
     let repeats = |named: &&NamedColumn| {
-        let mut others = names
-            .iter()
-            .filter(|other| other.name.eq_ignore_case(&named.name));
-        others.nth(1).is_some()
+        let is_same = |other: &&NamedColumn| other.name.eq_ignore_case(&named.name);
+        names.iter().filter(is_same).nth(1).is_some()
     };
     let named = names.iter().find(repeats).expect("a name is seen twice");
     Err(ambiguous_name(span, &named.name))
 }
 
 fn advanced_grouping_span(select: &ast::Select) -> Option<Span> {
+    use ast::GroupingItemKind::{GroupingSets, RollupOrCube};
     let group_by = select.group_by.as_ref()?;
     let ast::GroupByKind::Items(items) = &group_by.kind else {
         return None;
     };
-    items
-        .iter()
-        .any(|item| {
-            matches!(
-                item.kind,
-                ast::GroupingItemKind::RollupOrCube(_) | ast::GroupingItemKind::GroupingSets(_)
-            )
-        })
-        .then_some(group_by.span)
+    let is_advanced =
+        |item: &ast::GroupingItem| matches!(item.kind, RollupOrCube(_) | GroupingSets(_));
+    items.iter().any(is_advanced).then_some(group_by.span)
 }
 
 fn restore_multiply_declared_names(

@@ -13,17 +13,11 @@ pub(crate) fn result_type(function: BuiltinFunction, args: &[r::Expr]) -> Type {
     };
     if function == BuiltinFunction::Path {
         let node_type = element(&args[0]);
-        let edge_type = args.get(1).map_or_else(
-            || {
-                Arc::new(GraphElementType::new(
-                    &node_type.graph_reference,
-                    GraphElementKind::Edge,
-                    [""; 0],
-                    Vec::new(),
-                ))
-            },
-            element,
-        );
+        let any_edge = || {
+            let graph = &node_type.graph_reference;
+            GraphElementType::new(graph, GraphElementKind::Edge, [""; 0], Vec::new()).into()
+        };
+        let edge_type = args.get(1).map_or_else(any_edge, element);
         return Type::GraphPath(Arc::new(GraphPathType {
             node_type,
             edge_type,
@@ -32,16 +26,13 @@ pub(crate) fn result_type(function: BuiltinFunction, args: &[r::Expr]) -> Type {
     let Type::GraphPath(path) = args[0].ty() else {
         unreachable!("`{}` takes a graph path", function.name());
     };
+    let node = Type::GraphElement(Arc::clone(&path.node_type));
     match function {
-        BuiltinFunction::Nodes => {
-            Type::Array(Arc::new(Type::GraphElement(Arc::clone(&path.node_type))))
-        }
+        BuiltinFunction::Nodes => Type::Array(Arc::new(node)),
         BuiltinFunction::Edges => {
             Type::Array(Arc::new(Type::GraphElement(Arc::clone(&path.edge_type))))
         }
-        BuiltinFunction::PathFirst | BuiltinFunction::PathLast => {
-            Type::GraphElement(Arc::clone(&path.node_type))
-        }
+        BuiltinFunction::PathFirst | BuiltinFunction::PathLast => node,
         _ => unreachable!("`{}` does not compute a graph result", function.name()),
     }
 }
@@ -69,14 +60,14 @@ impl Analyzer<'_> {
                 "First argument of PROPERTY_EXISTS must be GRAPH_ELEMENT"
             );
         };
-        let ast::Expr::Path(path) = property.unparenthesized() else {
-            return Err(not_a_property_identifier(property.span()));
-        };
-        let [property_name] = path.names.as_slice() else {
-            return Err(not_a_property_identifier(property.span()));
+        let name = match property.unparenthesized() {
+            ast::Expr::Path(path) if path.names.len() == 1 => path.names[0].as_str(),
+            _ => reject!(
+                property.span(),
+                "Second argument of PROPERTY_EXISTS must be identifier of the property"
+            ),
         };
         let graph = self.property_graph_of(element_type, None)?;
-        let name = property_name.as_str();
         if graph.property_declaration(name).is_none() {
             reject!(
                 property.span(),
@@ -124,18 +115,8 @@ impl Analyzer<'_> {
 
 /// BigQuery checks the number of arguments before it reads any of them or the modifiers.
 pub(crate) fn property_exists_arity(args: CallArguments<'_>, span: Span) -> Result<()> {
-    if args.len() == 2 {
-        return Ok(());
+    if args.len() != 2 {
+        reject!(span, "PROPERTY_EXISTS should have exactly two arguments");
     }
-    Err(invalid!(
-        span,
-        "PROPERTY_EXISTS should have exactly two arguments"
-    ))
-}
-
-fn not_a_property_identifier(span: Span) -> Error {
-    invalid!(
-        span,
-        "Second argument of PROPERTY_EXISTS must be identifier of the property"
-    )
+    Ok(())
 }

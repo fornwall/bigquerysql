@@ -155,13 +155,13 @@ impl Analyzer<'_> {
 
 impl WorkingTable {
     pub(super) fn reject_optional_call_without_columns(&self, call_span: Span) -> Result<()> {
-        if !self.scan.column_list().is_empty() {
-            return Ok(());
+        if self.scan.column_list().is_empty() {
+            reject!(
+                call_span,
+                "OPTIONAL CALL is not supported on an input with no columns defined"
+            );
         }
-        Err(invalid!(
-            call_span,
-            "OPTIONAL CALL is not supported on an input with no columns defined"
-        ))
+        Ok(())
     }
 }
 

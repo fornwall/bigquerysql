@@ -60,7 +60,12 @@ impl Analyzer<'_> {
                 self.resolve_match_recognize(scan, scope, clause)
             }
             ast::PipeOperatorKind::Select(select) => {
-                reject_unsupported_pipe_select(select)?;
+                if let Some(with) = &select.with_modifier {
+                    reject!(with.span, "Pipe SELECT does not support SELECT WITH");
+                }
+                if let Some(hint) = &select.hint {
+                    reject!(hint.span, "Pipe SELECT does not support hints yet");
+                }
                 self.resolve_pipe_select_list(scan, scope, select, SelectKind::PipeSelect)
             }
             ast::PipeOperatorKind::Extend(select) => {
@@ -108,7 +113,9 @@ impl Analyzer<'_> {
                 Ok((scan, scope))
             }
             ast::PipeOperatorKind::SetOperation { metadata, inputs } => {
-                self.resolve_pipe_set_operation(scan, scope, metadata, inputs, at)
+                let syntax = set_op::SetOperationSyntax::pipe(metadata, inputs, at);
+                let input = set_op::Branch::new((scan, scope.columns));
+                self.resolve_set_operation(&syntax, Some(input))
             }
         }
     }
@@ -253,15 +260,6 @@ impl Analyzer<'_> {
         };
         Ok((scan, scope))
     }
-}
-
-fn reject_unsupported_pipe_select(select: &ast::Select) -> Result<()> {
-    let (at, message) = match (&select.with_modifier, &select.hint) {
-        (Some(with), _) => (with.span, "Pipe SELECT does not support SELECT WITH"),
-        (None, Some(hint)) => (hint.span, "Pipe SELECT does not support hints yet"),
-        (None, None) => return Ok(()),
-    };
-    Err(invalid!(at, "{message}"))
 }
 
 fn pipe_drop(scope: Scope, list: &ast::IdentifierOrUnpackList, at: Span) -> Result<Scope> {

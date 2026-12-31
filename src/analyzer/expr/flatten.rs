@@ -86,15 +86,9 @@ impl Analyzer<'_> {
 
     /// The element of `expr` if it is an array, which joins `arrays`, and `expr` if it is none.
     pub(super) fn element_of(&mut self, expr: r::Expr, arrays: &mut FlattenedArrays) -> r::Expr {
-        let Type::Array(element) = expr.ty() else {
+        let Some(element) = self.new_element_column(PRODUCER, "element".into(), &expr) else {
             return expr;
         };
-        let element = self.new_column_with_collation(
-            PRODUCER,
-            "element".into(),
-            Type::clone(element),
-            expr.value_collation().child(0).clone(),
-        );
         arrays.push((expr, element.clone()));
         r::Expr::local_column_ref(element)
     }

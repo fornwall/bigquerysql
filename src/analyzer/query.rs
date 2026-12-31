@@ -105,7 +105,9 @@ impl Analyzer<'_> {
             ast::QueryBody::Primary(ast::QueryPrimary::Aliased(aliased)) => {
                 self.resolve_aliased_query(aliased)?
             }
-            ast::QueryBody::SetOperation(op) => self.resolve_set_operation(op)?,
+            ast::QueryBody::SetOperation(op) => {
+                self.resolve_set_operation(&set_op::SetOperationSyntax::standard(op), None)?
+            }
             ast::QueryBody::From(from_query) => {
                 self.resolve_table_expr(&from_query.from_clause.table)?
             }

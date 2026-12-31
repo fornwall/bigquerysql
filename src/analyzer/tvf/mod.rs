@@ -299,9 +299,7 @@ impl Analyzer<'_> {
         clause: &ast::TableClause,
         scope: &Scope,
     ) -> Result<(r::Scan, SharedNames)> {
-        if let Some(error) = unsupported_table_clause(clause) {
-            return Err(error);
-        }
+        unsupported_table_clause(clause).map_or(Ok(()), Err)?;
         let (mut scan, names) = match &clause.source {
             ast::TableClauseSource::StringLiteral(_)
             | ast::TableClauseSource::PathWithVersion(_)

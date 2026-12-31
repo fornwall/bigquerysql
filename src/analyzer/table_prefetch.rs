@@ -112,14 +112,11 @@ impl Analyzer<'_> {
         }
         sort_in_path_order(&mut graphs, |graph| graph);
         for graph in graphs {
-            keep_first(self.read_graph(graph))?;
+            // The statement reports a missing graph where it names it.
+            let found = self.catalog.find_property_graph(&graph.name_strs());
+            keep_first(found.map(drop))?;
         }
         broken.map_or(Ok(()), Err)
-    }
-
-    /// Leaves the error for a missing graph to where the statement names it.
-    fn read_graph(&self, path: &ast::PathExpression) -> Result<()> {
-        (self.catalog.find_property_graph(&path.name_strs())).map(drop)
     }
 
     fn read_routine(&self, name: &ast::PathExpression, is_table_function: bool) -> Result<()> {

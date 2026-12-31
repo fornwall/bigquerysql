@@ -7,9 +7,7 @@ impl Analyzer<'_> {
         &mut self,
         stmt: &ast::CreateSchemaStatement,
     ) -> Result<r::Statement> {
-        if stmt.head.is_or_replace {
-            reject!(stmt.span, "OR REPLACE is not allowed with CREATE SCHEMA.");
-        }
+        reject_or_replace(stmt.span, stmt.head, "CREATE SCHEMA")?;
         let create_mode = create_mode(stmt.span, stmt.head, "CREATE SCHEMA")?;
         Ok(r::Statement::CreateSchema(r::CreateSchemaStmt {
             name_path: identifier_vector(&stmt.name),
@@ -43,13 +41,8 @@ impl Analyzer<'_> {
         &mut self,
         stmt: &ast::CreateExternalSchemaStatement,
     ) -> Result<r::Statement> {
-        if stmt.head.is_or_replace {
-            reject!(
-                stmt.span,
-                "OR REPLACE is not allowed with CREATE EXTERNAL SCHEMA."
-            );
-        }
         let statement = "CREATE EXTERNAL SCHEMA";
+        reject_or_replace(stmt.span, stmt.head, statement)?;
         let create_mode = create_mode(stmt.span, stmt.head, statement)?;
         let is_temp = is_temp(stmt.span, stmt.head, statement)?;
         let connection = (stmt.with_connection.as_ref())
@@ -69,11 +62,16 @@ impl Analyzer<'_> {
     }
 
     pub(crate) fn resolve_undrop(&mut self, stmt: &ast::UndropStatement) -> Result<r::Statement> {
-        let for_system_time_expr = stmt
-            .for_system_time
-            .as_ref()
-            .map(|clause| self.resolve_undrop_for_system_time(clause))
-            .transpose()?;
+        let for_system_time_expr = if let Some(clause) = &stmt.for_system_time {
+            unsupported_version(clause).map_or(Ok(()), Err)?;
+            // Unlike the time of a table, that of a dataset is an ordinary expression.
+            let time =
+                self.resolve_expr_in("FOR SYSTEM_TIME AS OF", &clause.expr, &Scope::default())?;
+            check_snapshot_type(&time, clause.expr.span())?;
+            Some(self.snapshot_as_timestamp(time))
+        } else {
+            None
+        };
         let option_list =
             self.resolve_options_list(stmt.options.as_ref(), OptionTarget::UndropSchema)?;
         Ok(r::Statement::Undrop(r::UndropStmt {
@@ -82,19 +80,5 @@ impl Analyzer<'_> {
             for_system_time_expr,
             option_list,
         }))
-    }
-
-    /// The time of a dataset is an ordinary expression, unlike that of a table.
-    fn resolve_undrop_for_system_time(
-        &mut self,
-        clause: &ast::ForVersionClause,
-    ) -> Result<r::Expr> {
-        if let Some(error) = unsupported_version(clause) {
-            return Err(error);
-        }
-        let time =
-            self.resolve_expr_in("FOR SYSTEM_TIME AS OF", &clause.expr, &Scope::default())?;
-        check_snapshot_type(&time, clause.expr.span())?;
-        Ok(self.snapshot_as_timestamp(time))
     }
 }

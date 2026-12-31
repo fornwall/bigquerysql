@@ -186,14 +186,6 @@ impl Analyzer<'_> {
             .find_map(|table| self.find_table(table.path).err())
     }
 
-    pub(super) fn resolve_truncate(
-        &mut self,
-        stmt: &ast::TruncateStatement,
-    ) -> Result<r::Statement> {
-        let (table_scan, _) = self.scan_table(&stmt.target, None)?;
-        Ok(r::Statement::Truncate(r::TruncateStmt { table_scan }))
-    }
-
     pub(super) fn resolve_update(&mut self, stmt: &ast::UpdateStatement) -> Result<r::Statement> {
         let (table_scan, target_scope) = self.resolve_dml_target("UPDATE", &stmt.target)?;
         self.reject_version("UPDATE", stmt.span, &stmt.target.version)?;
@@ -260,7 +252,7 @@ impl Analyzer<'_> {
             let target = self.in_context("UPDATE clause", |a| {
                 a.resolve_update_target(&set.target, target_scope)
             })?;
-            if let Some(column) = updated_column(&target)
+            if let Some(r::Expr::ColumnRef { column, .. }) = field_prefixes(&target).last()
                 && let Some(column) = catalog_column(table_scan, column)
             {
                 verify_writable(column, "UPDATE", set.target.span())?;
@@ -692,13 +684,6 @@ fn field_prefixes(path: &r::Expr) -> impl Iterator<Item = &r::Expr> {
         r::Expr::GetStructField { expr, .. } | r::Expr::GetJsonField { expr, .. } => Some(expr),
         _ => None,
     })
-}
-
-fn updated_column(target: &r::Expr) -> Option<&r::ResolvedColumn> {
-    match field_prefixes(target).last()? {
-        r::Expr::ColumnRef { column, .. } => Some(column),
-        _ => None,
-    }
 }
 
 fn generalized_path_string(path: &ast::Expr) -> String {

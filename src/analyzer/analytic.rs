@@ -89,8 +89,7 @@ impl<'a> Analyzer<'a> {
         scope: &Scope,
     ) -> Result<Vec<r::Expr>> {
         let args = self.resolve_arguments(args, &scope.arguments_scope(None))?;
-        self.reject_analytic_arguments(&args, span)?;
-        Ok(args)
+        self.reject_analytic_arguments(&args, span).map(|()| args)
     }
 
     fn reject_analytic_arguments(&self, args: &[r::Expr], span: Span) -> Result<()> {
@@ -112,12 +111,12 @@ impl<'a> Analyzer<'a> {
 
     /// The next column, and how many calls and window clauses have resolved.
     pub(super) fn analytic_calls(&self) -> (usize, usize, usize) {
-        let analytic = &self.block.analytic;
-        (
-            self.next_column_id,
-            analytic.num_analytic,
-            analytic.clauses.len(),
-        )
+        let AnalyticState {
+            num_analytic,
+            clauses,
+            ..
+        } = &self.block.analytic;
+        (self.next_column_id, *num_analytic, clauses.len())
     }
 
     /// Drops the calls that resolved after [`Self::analytic_calls`] returned `since`.
@@ -145,9 +144,7 @@ impl<'a> Analyzer<'a> {
     ) -> Result<(r::Scan, r::AnalyticFunctionGroup)> {
         let clause = "MATCH_RECOGNIZE PARTITION BY clause";
         let partition_by = partition_by
-            .map(|partition_by| {
-                self.resolve_window_partition_by(partition_by, clause, false, scope)
-            })
+            .map(|keys| self.resolve_window_partition_by(keys, clause, false, scope))
             .transpose()?;
         let clause = "MATCH_RECOGNIZE ORDER BY clause";
         let order_by = self.resolve_window_order_by(order_by, clause, false, scope)?;
@@ -228,13 +225,9 @@ impl<'a> Analyzer<'a> {
                 self.expr_context.clause
             );
         }
-        let Some(referenced) = self.named_window(&base.name) else {
-            return Err(not_found!(
-                base.span,
-                "Unrecognized window alias {}",
-                base.name
-            ));
-        };
+        let referenced = self
+            .named_window(&base.name)
+            .ok_or_else(|| not_found!(base.span, "Unrecognized window alias {}", base.name))?;
         if spec.partition_by.is_some() {
             reject!(
                 base.span,
@@ -659,24 +652,16 @@ impl<'a> Analyzer<'a> {
         target: &Type,
         scope: &Scope,
     ) -> Result<r::WindowFrameExpr> {
-        let (offset, framed): (_, fn(r::Expr) -> r::WindowFrameExpr) =
+        use ast::BoundaryType;
+        use r::WindowFrameExpr as Frame;
+        let (offset, framed): (_, fn(r::Expr) -> Frame) =
             match (boundary.boundary, &boundary.offset) {
-                (ast::BoundaryType::UnboundedPreceding, None) => {
-                    return Ok(r::WindowFrameExpr::UnboundedPreceding);
-                }
-                (ast::BoundaryType::CurrentRow, None) => return Ok(r::WindowFrameExpr::CurrentRow),
-                (ast::BoundaryType::UnboundedFollowing, None) => {
-                    return Ok(r::WindowFrameExpr::UnboundedFollowing);
-                }
-                (ast::BoundaryType::OffsetPreceding, Some(offset)) => {
-                    (offset, r::WindowFrameExpr::OffsetPreceding as _)
-                }
-                (ast::BoundaryType::OffsetFollowing, Some(offset)) => {
-                    (offset, r::WindowFrameExpr::OffsetFollowing as _)
-                }
-                (boundary_type, _) => unreachable!(
-                    "only OFFSET PRECEDING and OFFSET FOLLOWING carry an offset: {boundary_type:?}"
-                ),
+                (BoundaryType::UnboundedPreceding, _) => return Ok(Frame::UnboundedPreceding),
+                (BoundaryType::CurrentRow, _) => return Ok(Frame::CurrentRow),
+                (BoundaryType::UnboundedFollowing, _) => return Ok(Frame::UnboundedFollowing),
+                (BoundaryType::OffsetPreceding, Some(offset)) => (offset, Frame::OffsetPreceding),
+                (BoundaryType::OffsetFollowing, Some(offset)) => (offset, Frame::OffsetFollowing),
+                (_, None) => unreachable!("the parser reads the offset of an OFFSET boundary"),
             };
         let at = boundary.span;
         let resolved =
@@ -707,18 +692,19 @@ impl<'a> Analyzer<'a> {
             let message = mismatch(&target.short_type_name(), &ty.short_type_name());
             return Err(mismatch!(offset.span(), "{message}"));
         }
-        if let r::Expr::Literal { value, .. } = &coerced {
-            if matches!(value, r::Value::Null) {
+        match &coerced {
+            r::Expr::Literal {
+                value: r::Value::Null,
+                ..
+            } => {
                 reject!(at, "Window framing expression cannot be NULL");
             }
-            if is_negative(value) {
-                reject!(
-                    at,
-                    "Window framing expression cannot evaluate to a negative value"
-                );
-            }
+            r::Expr::Literal { value, .. } if is_negative(value) => reject!(
+                at,
+                "Window framing expression cannot evaluate to a negative value"
+            ),
+            _ => Ok(framed(coerced)),
         }
-        Ok(framed(coerced))
     }
 
     /// Resolves QUALIFY over the rows. `None` stands for an error that comes after those of the
@@ -934,19 +920,13 @@ fn check_window_support(
 }
 
 fn default_frame(has_order_by: bool) -> r::WindowFrame {
-    if has_order_by {
-        r::WindowFrame {
-            unit: ast::FrameUnit::Range,
-            start: r::WindowFrameExpr::UnboundedPreceding,
-            end: r::WindowFrameExpr::CurrentRow,
-        }
+    let (unit, end) = if has_order_by {
+        (ast::FrameUnit::Range, r::WindowFrameExpr::CurrentRow)
     } else {
-        r::WindowFrame {
-            unit: ast::FrameUnit::Rows,
-            start: r::WindowFrameExpr::UnboundedPreceding,
-            end: r::WindowFrameExpr::UnboundedFollowing,
-        }
-    }
+        (ast::FrameUnit::Rows, r::WindowFrameExpr::UnboundedFollowing)
+    };
+    let start = r::WindowFrameExpr::UnboundedPreceding;
+    r::WindowFrame { unit, start, end }
 }
 
 fn validate_frame_size(ast_frame: &ast::WindowFrame, frame: &r::WindowFrame) -> Result<()> {
@@ -1025,25 +1005,16 @@ fn analytic_call_modifiers(
             "GROUP BY modifiers not supported on analytic function calls."
         );
     }
-    let unsupported = [
-        (
-            modifiers.order_by.as_ref().map(|it| it.span),
-            "ORDER BY in arguments",
-        ),
-        (
-            modifiers.limit_offset.as_ref().map(|it| it.span),
-            "LIMIT in arguments",
-        ),
-        (
-            modifiers.having_modifier.as_ref().map(|it| it.span),
-            "HAVING modifier",
-        ),
-        (
-            modifiers.clamped_between.as_ref().map(|it| it.span),
-            "CLAMPED BETWEEN",
-        ),
-    ];
-    if let Some((at, what)) = (unsupported.into_iter()).find_map(|(at, what)| Some((at?, what))) {
+    let unsupported = if let Some(order_by) = &modifiers.order_by {
+        Some((order_by.span, "ORDER BY in arguments"))
+    } else if let Some(limit) = &modifiers.limit_offset {
+        Some((limit.span, "LIMIT in arguments"))
+    } else if let Some(having) = &modifiers.having_modifier {
+        Some((having.span, "HAVING modifier"))
+    } else {
+        (modifiers.clamped_between.as_ref()).map(|clamped| (clamped.span, "CLAMPED BETWEEN"))
+    };
+    if let Some((at, what)) = unsupported {
         reject!(at, "{what} is not supported on analytic functions");
     }
     Ok(null_handling_modifier(modifiers.null_handling))

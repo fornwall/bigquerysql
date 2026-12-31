@@ -12,9 +12,7 @@ impl Analyzer<'_> {
         &mut self,
         tp: &ast::TablePathExpression,
     ) -> Result<(r::Scan, Scope)> {
-        if let Some(error) = unsupported_table(Node::TablePathExpression(tp)) {
-            return Err(error);
-        }
+        unsupported_table(Node::TablePathExpression(tp)).map_or(Ok(()), Err)?;
         let input = ArrayInput {
             scope: self.scope_of(no_columns()),
             ..ArrayInput::default()
@@ -298,7 +296,7 @@ impl Analyzer<'_> {
             let named = if index == 0 && table.is_value_table {
                 NamedColumn::value_table_of(column.clone())
             } else {
-                NamedColumn::implicit_of(column.clone())
+                NamedColumn::implicit(Arc::clone(&column.name), column.clone())
             };
             if catalog_column.is_pseudo {
                 pseudo_columns.push(named);

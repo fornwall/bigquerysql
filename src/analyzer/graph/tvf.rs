@@ -118,40 +118,29 @@ fn yield_names(call: &ast::GqlNamedCall, names: SharedNames) -> Result<SharedNam
     };
     let mut yielded = Vec::with_capacity(yield_items.items.len());
     for item in &yield_items.items {
-        let matches: Vec<&NamedColumn> = names
-            .iter()
-            .filter(|named| named.name.eq_ignore_case(&item.name.name))
-            .collect();
-        let source = match &matches[..] {
-            [source] => *source,
-            [] => {
-                return Err(not_found!(
-                    item.name.span,
-                    "Name {} not found in the TVF output",
-                    to_identifier_literal(&item.name.name)
-                ));
-            }
-            [_, ..] => return Err(ambiguous_name(item.name.span, &item.name.name)),
+        let mut matches = (names.iter()).filter(|named| named.name.eq_ignore_case(&item.name.name));
+        let Some(source) = matches.next() else {
+            let name = to_identifier_literal(&item.name.name);
+            let at = item.name.span;
+            return Err(not_found!(at, "Name {name} not found in the TVF output"));
         };
+        if matches.next().is_some() {
+            return Err(ambiguous_name(item.name.span, &item.name.name));
+        }
         let (name, location) = match &item.alias {
             Some(alias) => (alias.name.as_str(), alias.span),
             None => (item.name.as_str(), item.name.span),
         };
-        if yielded
-            .iter()
-            .any(|previous: &NamedColumn| previous.name.eq_ignore_case(name))
-        {
+        let mut previous = yielded.iter();
+        if previous.any(|previous: &NamedColumn| previous.name.eq_ignore_case(name)) {
             reject!(
                 location,
                 "Name {} is already specified in the TVF output",
                 to_identifier_literal(name)
             );
         }
-        yielded.push(NamedColumn::as_explicit_as(
-            source,
-            name,
-            source.column.clone(),
-        ));
+        let column = source.column.clone();
+        yielded.push(NamedColumn::as_explicit_as(source, name, column));
     }
     Ok(shared_names(yielded))
 }

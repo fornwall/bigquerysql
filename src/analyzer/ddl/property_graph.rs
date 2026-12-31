@@ -89,19 +89,19 @@ impl Analyzer<'_> {
         }
 
         let mut aliases = NameSet::default();
-        for (kind, tables, resolved) in [
-            (GraphElementKind::Node, node_tables, &node_table_list),
-            (GraphElementKind::Edge, edge_tables, &edge_table_list),
-        ] {
-            for (table, resolved) in tables.iter().zip(resolved) {
-                if !aliases.insert(&resolved.alias) {
-                    reject!(
-                        table.span,
-                        "The {} table '{}' is defined more than once; use a unique name",
-                        kind.name(),
-                        resolved.alias
-                    );
-                }
+        let nodes = node_tables.iter().zip(&node_table_list);
+        let edges = edge_tables.iter().zip(&edge_table_list);
+        for (at, (table, r::GraphElementTable { alias, .. })) in nodes.chain(edges).enumerate() {
+            if !aliases.insert(alias) {
+                let kind = if at < node_tables.len() {
+                    "node"
+                } else {
+                    "edge"
+                };
+                reject!(
+                    table.span,
+                    "The {kind} table '{alias}' is defined more than once; use a unique name"
+                );
             }
         }
 
@@ -190,36 +190,37 @@ impl Analyzer<'_> {
         )?;
 
         let checks_types = !self.analyze_options.is_stored_definition;
-        let node_reference = |reference: &Option<ast::GraphNodeTableReference>| {
-            reference
-                .as_ref()
-                .map(|reference| {
-                    resolve_node_table_reference(reference, &input_scan, node_tables, checks_types)
-                })
-                .transpose()
+        let resolve_reference = |reference| {
+            resolve_node_table_reference(reference, &input_scan, node_tables, checks_types)
         };
-        let source_node_reference = node_reference(&ast_table.source)?;
-        let dest_node_reference = node_reference(&ast_table.destination)?;
+        let source_node_reference = ast_table
+            .source
+            .as_ref()
+            .map(resolve_reference)
+            .transpose()?;
+        let dest_node_reference = ast_table
+            .destination
+            .as_ref()
+            .map(resolve_reference)
+            .transpose()?;
 
         if let Some(edge) = ast_table.inlined_edges.first() {
             reject!(edge.span, "Inlined edge definition is not supported");
         }
-        let has_source = ast_table.source.is_some();
-        let has_destination = ast_table.destination.is_some();
-        let message = match (kind, has_source, has_destination) {
-            (GraphElementKind::Node, false, false) | (GraphElementKind::Edge, true, true) => None,
-            (GraphElementKind::Node, _, _) => {
-                Some("Node table cannot have source or destination references")
-            }
-            (GraphElementKind::Edge, false, false) => {
-                Some("Edge table must have its source node reference defined")
-            }
-            (GraphElementKind::Edge, _, _) => {
-                Some("Edge table must have its destination node reference defined")
-            }
-        };
-        if let Some(message) = message {
-            reject!(ast_table.span, "{message}");
+        match (kind, &source_node_reference, &dest_node_reference) {
+            (GraphElementKind::Node, None, None) | (GraphElementKind::Edge, Some(_), Some(_)) => {}
+            (GraphElementKind::Node, ..) => reject!(
+                ast_table.span,
+                "Node table cannot have source or destination references"
+            ),
+            (GraphElementKind::Edge, None, None) => reject!(
+                ast_table.span,
+                "Edge table must have its source node reference defined"
+            ),
+            (GraphElementKind::Edge, ..) => reject!(
+                ast_table.span,
+                "Edge table must have its destination node reference defined"
+            ),
         }
         let (earlier, labels) = declarations.labels.split_at(earlier_labels);
         for (label, span) in labels {
@@ -378,8 +379,7 @@ impl Analyzer<'_> {
             }
             names.push(name);
         }
-        let mut resolved: Vec<Option<(r::GraphPropertyDefinition, Span)>> =
-            measures.iter().map(|_| None).collect();
+        let mut resolved = Vec::from_iter(measures.iter().map(|_| None));
         for first in 0..measures.len() {
             // Each is read by the one before it; with how often it has been tried.
             let mut chain = vec![(first, 0)];
@@ -590,17 +590,16 @@ fn resolve_node_table_reference(
 }
 
 fn property_name(property: &ast::GraphDerivedProperty) -> Result<String> {
-    match &property.alias {
-        Some(alias) => Ok(alias.name.name.to_string()),
-        None => match property.expr.unparenthesized() {
-            ast::Expr::Path(path) if path.names.len() == 1 => Ok(path.names[0].name.to_string()),
-            _ => Err(invalid!(
-                property.expr.span(),
-                "Without `AS` alias, the property expression must be a simple reference to a \
-                 column name"
-            )),
-        },
-    }
+    let name = match (&property.alias, property.expr.unparenthesized()) {
+        (Some(alias), _) => &alias.name,
+        (None, ast::Expr::Path(path)) if path.names.len() == 1 => &path.names[0],
+        _ => reject!(
+            property.expr.span(),
+            "Without `AS` alias, the property expression must be a simple reference to a column \
+             name"
+        ),
+    };
+    Ok(name.name.to_string())
 }
 
 fn validate_measure(name: &str, expr: &r::Expr, sql: &str, span: Span) -> Result<()> {
@@ -669,11 +668,11 @@ fn reject_measure_syntax(property: &ast::GraphDerivedProperty) -> Result<()> {
 }
 
 fn measured_expr(expr: &ast::Expr) -> Option<&ast::Expr> {
-    match expr.unparenthesized() {
-        ast::Expr::FunctionCall(call) => match (&call.name.names[..], &call.args[..]) {
-            ([only], [arg]) if only.name.eq_ignore_case("MEASURE") => Some(arg),
-            _ => None,
-        },
+    let ast::Expr::FunctionCall(call) = expr.unparenthesized() else {
+        return None;
+    };
+    match (&call.name.names[..], &call.args[..]) {
+        ([only], [arg]) if only.name.eq_ignore_case("MEASURE") => Some(arg),
         _ => None,
     }
 }
@@ -683,14 +682,13 @@ fn find_column<'s>(scan: &'s r::TableScan, name: &str) -> Option<&'s r::Resolved
 }
 
 fn reject_repeated_column(columns: &ast::ColumnList) -> Result<()> {
-    match repeated_name(columns) {
-        None => Ok(()),
-        Some(repeated) => Err(invalid!(
-            repeated.span,
-            "Duplicate column '{}' in the referenced column list",
-            repeated.name
-        )),
+    if let Some(ast::Identifier { name, span, .. }) = repeated_name(columns) {
+        reject!(
+            *span,
+            "Duplicate column '{name}' in the referenced column list"
+        );
     }
+    Ok(())
 }
 
 fn named_columns(columns: &ast::ColumnList, scan: &r::TableScan) -> Result<Vec<r::ResolvedColumn>> {
@@ -714,29 +712,24 @@ fn merge_property_definition(
     definition: r::GraphPropertyDefinition,
     span: Span,
 ) -> Result<()> {
-    match definitions.iter().find(|earlier| {
-        earlier
-            .property_declaration_name
-            .eq_ignore_case(&definition.property_declaration_name)
-    }) {
+    let name = &definition.property_declaration_name;
+    let mut earlier = definitions.iter();
+    match earlier.find(|earlier| earlier.property_declaration_name.eq_ignore_case(name)) {
         Some(earlier)
-            if earlier.is_measure == definition.is_measure
-                && earlier.expr == definition.expr
-                && earlier.option_list == definition.option_list =>
+            if earlier.is_measure != definition.is_measure
+                || earlier.expr != definition.expr
+                || earlier.option_list != definition.option_list =>
         {
-            Ok(())
+            reject!(
+                span,
+                "Property '{name}' has more than one definition in the element table; use the \
+                 same property definition or assign different property names"
+            )
         }
-        Some(_) => Err(invalid!(
-            span,
-            "Property '{}' has more than one definition in the element table; use the same \
-             property definition or assign different property names",
-            definition.property_declaration_name
-        )),
-        None => {
-            definitions.push(definition);
-            Ok(())
-        }
+        Some(_) => {}
+        None => definitions.push(definition),
     }
+    Ok(())
 }
 
 fn unique_property_declarations(
@@ -792,65 +785,54 @@ fn unique_property_declarations(
 fn unique_labels(labels: Vec<(r::GraphElementLabel, Span)>) -> Result<Vec<r::GraphElementLabel>> {
     let mut unique: Vec<r::GraphElementLabel> = Vec::new();
     for (label, span) in labels {
-        let Some(earlier) = unique
-            .iter()
-            .find(|earlier| earlier.name.eq_ignore_case(&label.name))
+        let name = &label.name;
+        let Some(earlier) = (unique.iter()).find(|earlier| earlier.name.eq_ignore_case(name))
         else {
             unique.push(label);
             continue;
         };
-        let (names, others) = (
-            &label.property_declaration_name_list,
-            &earlier.property_declaration_name_list,
-        );
-        let message = if names.len() != others.len() {
-            format!(
-                "The label '{}' is defined with different properties. One definition of the label \
-                 has {} property declarations: '[{}]'. Another definition has  {} property \
-                 declarations: '[{}]'. You need to use the same set of property declarations \
-                 under the same label",
-                label.name,
+        let [names, others] = [&label, earlier].map(|label| &label.property_declaration_name_list);
+        let [listed, others_listed] = [names, others].map(|names| names.join(", "));
+        if names.len() != others.len() {
+            reject!(
+                span,
+                "The label '{name}' is defined with different properties. One definition of the \
+                 label has {} property declarations: '[{listed}]'. Another definition has  {} \
+                 property declarations: '[{others_listed}]'. You need to use the same set of \
+                 property declarations under the same label",
                 names.len(),
-                names.join(", "),
-                others.len(),
-                others.join(", ")
-            )
-        } else if !same_names(others, names) {
-            format!(
-                "The label '{}' is defined with different property declarations. There is one \
-                 instance of this label defined with properties of '[{}]'. Another instance is \
-                 defined with properties of '[{}]'. You need to use the same set of property \
-                 names under the same label",
-                label.name,
-                names.join(", "),
-                others.join(", ")
-            )
-        } else {
-            continue;
-        };
-        reject!(span, "{message}");
+                others.len()
+            );
+        }
+        if !same_names(others, names) {
+            reject!(
+                span,
+                "The label '{name}' is defined with different property declarations. There is one \
+                 instance of this label defined with properties of '[{listed}]'. Another instance \
+                 is defined with properties of '[{others_listed}]'. You need to use the same set \
+                 of property names under the same label"
+            );
+        }
     }
     Ok(unique)
 }
 
 fn validate_property_value_expr(expr: &r::Expr, span: Span) -> Result<()> {
-    for node in expr.descendants() {
-        let Some(expr) = node.as_expr() else {
-            continue;
+    for expr in expr.descendants().filter_map(r::visit::Node::as_expr) {
+        let function = match expr {
+            r::Expr::FunctionCall { function, .. } => function,
+            r::Expr::AggregateFunctionCall(call) => &call.function,
+            r::Expr::SubqueryExpr(_) => {
+                reject!(span, "Property value expression cannot contain a subquery")
+            }
+            _ => continue,
         };
-        let is_volatile = match expr {
-            r::Expr::FunctionCall { function, .. } => function.is_volatile(),
-            r::Expr::AggregateFunctionCall(call) => call.function.is_volatile(),
-            _ => false,
-        };
-        let message = if is_volatile {
-            "Property value expression cannot use volatile or non-deterministic functions"
-        } else if matches!(expr, r::Expr::SubqueryExpr(_)) {
-            "Property value expression cannot contain a subquery"
-        } else {
-            continue;
-        };
-        reject!(span, "{message}");
+        if function.is_volatile() {
+            reject!(
+                span,
+                "Property value expression cannot use volatile or non-deterministic functions"
+            );
+        }
     }
     Ok(())
 }

@@ -160,23 +160,20 @@ impl Analyzer<'_> {
     ) {
         let reads_a_policy = self.privacy_policy.read_by(input);
         let resolved = &options.resolved;
-        self.deferred_errors.defer(
-            Before::Rules,
-            match mode {
-                PrivacyMode::AggregationThreshold => {
-                    privacy_option::aggregation_threshold_error(resolved, reads_a_policy)
-                }
-                PrivacyMode::DifferentialPrivacy if reads_a_policy => resolved
-                    .iter()
-                    .find_map(privacy_option::differential_privacy_option_error),
-                PrivacyMode::DifferentialPrivacy => options.value_error.take().or_else(|| {
-                    privacy_option::missing_privacy_unit_column(
-                        resolved,
-                        self.enclosing.projecting_query,
-                    )
-                }),
-            },
-        );
+        let error = match mode {
+            PrivacyMode::AggregationThreshold => {
+                privacy_option::aggregation_threshold_error(resolved, reads_a_policy)
+            }
+            PrivacyMode::DifferentialPrivacy if reads_a_policy => {
+                let mut options = resolved.iter();
+                options.find_map(privacy_option::differential_privacy_option_error)
+            }
+            PrivacyMode::DifferentialPrivacy => options.value_error.take().or_else(|| {
+                let at = self.enclosing.projecting_query;
+                privacy_option::missing_privacy_unit_column(resolved, at)
+            }),
+        };
+        self.deferred_errors.defer(Before::Rules, error);
     }
 }
 
@@ -200,18 +197,14 @@ pub(super) fn privacy_mode_of(select: &ast::Select) -> Result<Option<PrivacyMode
             with.kind.name
         );
     };
+    let (at, keyword) = (select.span, mode.keyword());
     if select.distinct {
-        reject!(
-            select.span,
-            "SELECT WITH {} does not support DISTINCT",
-            mode.keyword()
-        );
+        reject!(at, "SELECT WITH {keyword} does not support DISTINCT");
     }
     if select.from.is_none() {
         reject!(
-            select.span,
-            "SELECT without FROM clause cannot specify WITH {}",
-            mode.keyword()
+            at,
+            "SELECT without FROM clause cannot specify WITH {keyword}"
         );
     }
     Ok(Some(mode))

@@ -1,5 +1,5 @@
 use super::partitioning::layout_scope;
-use super::query_output::duplicate_column;
+use super::query_output::{duplicate_column, reject_unnamed_columns};
 use super::*;
 use crate::analyzer::with::reads_table;
 
@@ -79,22 +79,26 @@ impl Analyzer<'_> {
         let object_type = stmt.kind.keyword();
         let sql = query.span.text(self.src).to_owned();
         let table_name = stmt.name.to_sql();
-        let producer = if stmt.recursive && reads_table(query, &stmt.name) {
-            QueryProducer::RecursiveView(identifier_vector(&stmt.name))
-        } else {
-            QueryProducer::Named("$view")
-        };
+        let is_recursive = stmt.recursive && reads_table(query, &stmt.name);
         let (query, column_definition_list) = self.enclosed(
             |enclosing| {
                 enclosing.query_parameter_error =
                     Some("Query parameters cannot be used inside SQL view bodies");
             },
             |a| {
-                let named = stmt.columns.as_ref();
-                let mut query =
-                    a.resolve_stored_query(query, object_type, producer, named.is_none())?;
+                let (scan, names) = if is_recursive {
+                    let path = identifier_vector(&stmt.name);
+                    a.resolve_recursive_query(path, query, "$view".to_owned(), true)?
+                } else {
+                    let (scan, scope) = a.resolve_query(query, "$view")?;
+                    (scan, scope.columns)
+                };
+                if stmt.columns.is_none() {
+                    reject_unnamed_columns(&names, object_type, query.span)?;
+                }
+                let mut query = query_stmt(scan, &names);
                 let mut columns = a.columns_of_stored_query(&query, &table_name);
-                if let Some(list) = named {
+                if let Some(list) = &stmt.columns {
                     let outputs = &mut query.output_columns;
                     a.name_view_columns(object_type, list, outputs, &mut columns)?;
                 }
@@ -112,9 +116,8 @@ impl Analyzer<'_> {
             let object_type = object_type.replace("VIEW", "RECURSIVE VIEW");
             Some(invalid!("CREATE {object_type} is not supported."))
         } else {
-            stmt.head
-                .is_temporary()
-                .then(|| invalid!("CREATE TEMP VIEW is unsupported"))
+            let is_temporary = stmt.head.is_temporary();
+            is_temporary.then(|| invalid!("CREATE TEMP VIEW is unsupported"))
         };
         self.deferred_errors.defer(Before::Declaration, unsupported);
         Ok(r::ViewBody {

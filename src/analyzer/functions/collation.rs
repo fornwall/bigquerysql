@@ -132,10 +132,6 @@ pub(crate) fn reject_sql_argument_annotations(
     ))
 }
 
-fn type_supports_collation(ty: &Type) -> bool {
-    ty.find_leaf(true, &mut |ty| *ty == Type::String).is_some()
-}
-
 pub(super) fn resolve_call_collations(
     function: BuiltinFunction,
     args: &[r::Expr],
@@ -155,7 +151,7 @@ pub(super) fn resolve_call_collations(
             Collation::named(name),
         ));
     }
-    let propagates = type_supports_collation(ret);
+    let propagates = (ret.find_leaf(true, &mut |ty| *ty == Type::String)).is_some();
     if !propagates && !distinct && matches!(collation_use, Propagates | PropagatesFirst | Ignores) {
         return Ok(r::OperationCollation::default());
     }

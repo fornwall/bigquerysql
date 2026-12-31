@@ -29,9 +29,9 @@ impl Analyzer<'_> {
                 &format!("{}1", syntax.op_type.producer()),
                 &query.pipe_operators[..query.pipe_operators.len() - 1],
             )?;
-            if let Some(extra) = arguments.get(1) {
+            if arguments.len() > 1 {
                 reject!(
-                    pipe_input_span(extra),
+                    syntax.branch_span(2),
                     "The final UNION in a recursive query is the recursive term and must have \
                      only one query argument"
                 );
@@ -40,7 +40,7 @@ impl Analyzer<'_> {
         }
         validate_operators(&syntax, true)?;
         let hint_list = self.resolve_hint(syntax.first().hint.as_ref())?;
-        let recursive_input = syntax.inputs.len() - 1;
+        let recursive_input = syntax.input_count() - 1;
         for index in 0..recursive_input {
             seeds.push(self.resolve_set_operation_input(&syntax, index)?);
         }
@@ -129,14 +129,13 @@ fn recursive_union(query: &ast::Query) -> Result<SetOperationSyntax<'_>> {
         reject!(at, "A recursive query may not use {clause}");
     }
     let syntax = match (query.pipe_operators.last(), &query.body) {
-        (Some(last), _) => match &last.kind {
-            ast::PipeOperatorKind::SetOperation { metadata, inputs } => {
-                Some(SetOperationSyntax::pipe(metadata, inputs, last.span))
-            }
-            _ => None,
-        },
+        (Some(last), _)
+            if let ast::PipeOperatorKind::SetOperation { metadata, inputs } = &last.kind =>
+        {
+            Some(SetOperationSyntax::pipe(metadata, inputs, last.span))
+        }
         (None, ast::QueryBody::SetOperation(op)) => Some(SetOperationSyntax::standard(op)),
-        (None, _) => None,
+        _ => None,
     };
     syntax
         .filter(|syntax| syntax.first().op.kind == ast::SetOpType::Union)

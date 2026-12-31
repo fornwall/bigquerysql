@@ -16,11 +16,11 @@ pub(super) mod schema;
 mod view;
 
 pub(super) use columns::{column_attributes, resolve_column_collation, resolve_default_collation};
+pub(super) use create_table::CreateTableClauses;
 pub(crate) use create_table::reject_malformed_created_name;
-pub(super) use create_table::{CreateTableClauses, reject_replacing_a_snapshot};
 pub(super) use model::reject_malformed_model;
 pub(crate) use partitioning::is_constant_expression;
-pub(super) use query_output::{AssignedColumn, CREATE_AS_PRODUCER, QueryProducer};
+pub(super) use query_output::{AssignedColumn, CREATE_AS_PRODUCER};
 
 use super::*;
 
@@ -36,6 +36,13 @@ fn create_mode(span: Span, head: ast::CreateHead, statement: &str) -> Result<r::
     }
 }
 
+pub(super) fn reject_or_replace(span: Span, head: ast::CreateHead, statement: &str) -> Result<()> {
+    if head.is_or_replace {
+        reject!(span, "OR REPLACE is not allowed with {statement}.");
+    }
+    Ok(())
+}
+
 pub(super) fn is_temp(span: Span, head: ast::CreateHead, statement: &str) -> Result<bool> {
     match head.scope {
         ast::CreateScope::Default => Ok(false),
@@ -48,8 +55,5 @@ pub(super) fn is_temp(span: Span, head: ast::CreateHead, statement: &str) -> Res
 }
 
 pub(super) fn identifier_vector(path: &ast::PathExpression) -> Vec<String> {
-    path.names
-        .iter()
-        .map(|name| name.name.to_string())
-        .collect()
+    Vec::from_iter(path.names.iter().map(|name| name.name.to_string()))
 }

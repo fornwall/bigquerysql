@@ -212,9 +212,7 @@ fn check_slots(
         }
         filled[slot] = true;
     }
-    if let Some(reason) = wrong_way {
-        return Err(reason);
-    }
+    wrong_way.map_or(Ok(()), Err)?;
     if let Some(slot) =
         (0..arguments.len()).find(|slot| !filled[*slot] && !arguments[*slot].optional)
     {

@@ -11,7 +11,11 @@ pub(super) fn layout_scope<'d>(
     };
     Scope {
         columns: shared_names(columns.into_iter().map(explicit)),
-        pseudo_columns: shared_names(pseudo_columns.iter().cloned().map(NamedColumn::implicit_of)),
+        pseudo_columns: shared_names(
+            pseudo_columns
+                .iter()
+                .map(|column| NamedColumn::implicit(Arc::clone(&column.name), column.clone())),
+        ),
         ..Scope::default()
     }
 }

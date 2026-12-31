@@ -19,9 +19,7 @@ impl Analyzer<'_> {
         reject_malformed_model(stmt)?;
         let option_list =
             self.resolve_options_list(stmt.options.as_ref(), OptionTarget::CreateModel)?;
-        if let Some(error) = model::clause_error(stmt) {
-            return Err(error);
-        }
+        model::clause_error(stmt).map_or(Ok(()), Err)?;
         let training = Training::of(&option_list);
         if let Err(error) = training.check_options(stmt) {
             for query in model::queries_of(stmt) {
@@ -187,7 +185,7 @@ impl Analyzer<'_> {
     }
 
     fn resolve_model_query(&mut self, query: &ast::Query, producer: &str) -> Result<r::QueryStmt> {
-        self.resolve_stored_query(query, "MODEL", QueryProducer::Named(producer), true)
+        self.resolve_stored_query(query, "MODEL", producer)
     }
 
     fn resolve_transform(
