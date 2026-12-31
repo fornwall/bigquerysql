@@ -498,7 +498,7 @@ impl Tree for r::Statement {
                 input_column_definition_list,
                 output_column_definition_list,
                 is_remote?,
-                connection_list = connection_list(&s.connection),
+                connection_list = s.connection.as_deref().map(connection_list),
             ),
             r::Statement::CreateView(s) => create_view_base(node, &s.base),
             r::Statement::CreateMaterializedView(s) => fields!(
@@ -523,7 +523,7 @@ impl Tree for r::Statement {
                     option_list,
                     sql_security?,
                     determinism_level?,
-                    connection = connection_list(&s.connection),
+                    connection = s.connection.as_deref().map(connection_list),
                 )
             }
             r::Statement::CreatePropertyGraph(s) => fields!(
@@ -533,7 +533,7 @@ impl Tree for r::Statement {
                 label_list,
                 property_declaration_list,
                 option_list,
-                connection_list = connection_list(&s.connection),
+                connection_list = s.connection.as_deref().map(connection_list),
             ),
             r::Statement::CreateTableFunction(s) => fields!(
                 create_header(node, &s.name_path, false, s.create_mode), s;
@@ -551,13 +551,22 @@ impl Tree for r::Statement {
             ),
             r::Statement::CreateProcedure(s) => {
                 let arguments = s.arguments.iter().map(|a| a.name.clone());
-                fields!(
+                let node = fields!(
                     create_header(node, &s.name_path, false, s.create_mode), s;
                     argument_name_list = Text(identifier_list(&arguments.collect::<Vec<_>>())),
                     signature = Text(procedure_signature_string(&s.arguments)),
                     option_list,
-                    procedure_body?,
-                )
+                );
+                match &s.definition {
+                    r::ProcedureDefinition::Sql(body) => node.field("procedure_body", body),
+                    r::ProcedureDefinition::Spark(program) => fields!(
+                        node, program;
+                        connection_list = connection_list(&program.connection),
+                        language,
+                        code?,
+                        external_security?,
+                    ),
+                }
             }
             r::Statement::CreateSnapshotTable(s) => {
                 fields!(create_header(node, &s.name_path, false, s.create_mode), s; clone_from, option_list)
@@ -648,7 +657,7 @@ impl Tree for r::Statement {
                 index_auto_columns?,
                 index_item_list,
                 storing_expression_list,
-                connection = connection_list(&s.connection),
+                connection = s.connection.as_deref().map(connection_list),
                 option_list,
             ),
             r::Statement::AlterIndex(s) => fields!(
@@ -673,7 +682,7 @@ impl Tree for r::Statement {
             }
             r::Statement::CreateExternalSchema(s) => fields!(
                 create_header(node, &s.name_path, s.is_temp, s.create_mode), s;
-                option_list, connection_list = connection_list(&s.connection),
+                option_list, connection_list = s.connection.as_deref().map(connection_list),
             ),
             r::Statement::Undrop(s) => fields!(
                 node, s;
@@ -748,7 +757,7 @@ fn create_table_base(node: Node, base: &r::CreateTableBase) -> Node {
         foreign_key_list,
         like_table = base.like_table.as_ref().map(|like| text(&like.table.name)),
         collation_name,
-        connection_list = connection_list(&base.connection),
+        connection_list = base.connection.as_deref().map(connection_list),
     )
 }
 
@@ -982,9 +991,8 @@ fn object_name(full_name: &str) -> Text {
     text(full_name.rsplit('.').next().unwrap_or_default())
 }
 
-fn connection_list(full_name: &Option<String>) -> Option<Node> {
-    let connection = connection_node(full_name.as_ref()?);
-    Some(node!("ConnectionList"; connection = connection))
+fn connection_list(full_name: &str) -> Node {
+    node!("ConnectionList"; connection = connection_node(full_name))
 }
 
 fn connection_node(full_name: &str) -> Node {

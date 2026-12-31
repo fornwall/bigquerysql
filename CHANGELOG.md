@@ -11,6 +11,8 @@ and what is new. How each answer moved closer to BigQuery's is in the history of
   from a `Deferred` one.
 - `MergeWhen::action` holds what a clause of a `MERGE` does with the columns, row or items of that
   action, in place of `action_type` and three lists; `MergeActionType` is gone.
+- `CreateProcedureStmt::definition` tells the body of a procedure in SQL from the program of one for
+  Spark, in Python, Java or Scala, which is now accepted. It replaces `procedure_body`.
 
 ### Added
 

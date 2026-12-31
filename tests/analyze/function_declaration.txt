@@ -423,25 +423,6 @@ CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (py_file_uris = ['w'], container_imag
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (main_class = 'x', archive_uris = ['w'], engine = 'SPARK', runtime_version = '1.1', container_image = 'x') BEGIN END
   Query error: Invalid runtime_version option for language SQL at [1:1]
 
-# A spark procedure runs one body or main file and needs a connection
-# An option value check of its own answers first, which this analyzer does not model:
-# BigQuery reports the runtime version, a URI, the Java procedure's Python files or the main
-# class's JAR files, or else the missing connection.
-CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', runtime_version = '1.1') LANGUAGE python AS 'x'
-  unsupported: a Spark procedure whose option values BigQuery checks in ways this analyzer does not model
-CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', runtime_version = 'nope') LANGUAGE python AS 'x'
-  unsupported: a Spark procedure whose option values BigQuery checks in ways this analyzer does not model
-CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', py_file_uris = ['w']) LANGUAGE python AS 'x'
-  unsupported: a Spark procedure whose option values BigQuery checks in ways this analyzer does not model
-CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', main_file_uri = '') LANGUAGE python
-  unsupported: a Spark procedure whose option values BigQuery checks in ways this analyzer does not model
-CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', main_class = '') LANGUAGE scala
-  unsupported: a Spark procedure whose option values BigQuery checks in ways this analyzer does not model
-CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', py_file_uris = ['w']) LANGUAGE java
-  unsupported: a Spark procedure whose option values BigQuery checks in ways this analyzer does not model
-CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', main_file_uri = 'gs://x/y.jar') LANGUAGE scala
-  unsupported: a Spark procedure whose option values BigQuery checks in ways this analyzer does not model
-
 # An aggregate argument outside an aggregate is rejected
 # The check runs over the resolved body, so a resolution failure answers first.
 CREATE AGGREGATE FUNCTION agg(x INT64, y INT64 NOT AGGREGATE) AS (y + SUM(x) + x)
@@ -689,15 +670,15 @@ CREATE TABLE FUNCTION tf(t ANY TABLE DEFAULT (SELECT 1)) AS SELECT 1 AS c
 
 # A procedure resolves into a signature over its declared argument modes
 CREATE PROCEDURE p()⏎BEGIN⏎END
-  tree: CreateProcedureStmt name_path=[p] procedure_body="BEGIN\nEND"
+  tree: CreateProcedureStmt name_path=[p] definition=Sql "BEGIN\nEND"
 CREATE PROCEDURE ds.p(OUT a STRING, IN b INT64, INOUT c FLOAT64) OPTIONS(description = "z", strict_mode = true) BEGIN SET a = "t"; END
-  tree: CreateProcedureStmt name_path=[ds, p] arguments=[(name=a, mode=Out, ty=STRING), (name=b, mode=In, ty=INT64), (name=c, mode=InOut, ty=FLOAT64)] procedure_body="BEGIN SET a = \"t\"; END"
+  tree: CreateProcedureStmt name_path=[ds, p] arguments=[(name=a, mode=Out, ty=STRING), (name=b, mode=In, ty=INT64), (name=c, mode=InOut, ty=FLOAT64)] definition=Sql "BEGIN SET a = \"t\"; END"
     option_list: name=description value=Literal(String("z"), STRING)
     option_list: name=strict_mode value=Literal(Bool(true), BOOL)
 
 # A procedures templated argument resolves under a loose strict mode
 CREATE PROCEDURE p(v ANY TYPE) OPTIONS(strict_mode = false) BEGIN END
-  tree: CreateProcedureStmt name_path=[p] arguments=[(name=v)] procedure_body="BEGIN END"
+  tree: CreateProcedureStmt name_path=[p] arguments=[(name=v)] definition=Sql "BEGIN END"
     option_list: name=strict_mode value=Literal(Bool(false), BOOL)
 
 # A language procedure without an engine option is refused at the statement
@@ -823,49 +804,6 @@ CREATE FUNCTION f(s STRING) RETURNS STRING VOLATILE LANGUAGE js AS 'return s;'
   Only DETERMINISTIC/NOT DETERMINISTIC are supported determinism specifiers.
 CREATE FUNCTION f(s STRING) RETURNS STRING NOT DETERMINISTIC LANGUAGE js AS 'return s;'
   tree: CreateFunctionStmt name_path=[f] has_explicit_return_type arguments=[(name=s, ty=STRING)] result=STRING language=js code="return s;" determinism_level=NotDeterministic
-
-# A spark procedure runs one body or main file and needs a connection
-# Measured 2026-12-06: after its options are set, a Java or Scala procedure runs no body and
-# exactly one main class or main file, and a Python procedure exactly one body or main file
-# and no main class; these rules answer ahead of every option value check, and the missing
-# connection after them all. An empty body is none. BigQuery writes each as
-# `Invalid value: <sentence> at [1:1]`, which the caller adds as for every invalid option value.
-CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = SPARK) LANGUAGE `Python` AS ' '
-  Invalid value: Connection is required to create a spark procedure at [1:1]
-CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', properties = [('', '')], container_image = '', main_class = NULL, main_file_uri = NULL, jar_uris = NULL) LANGUAGE python AS 'x'
-  Invalid value: Connection is required to create a spark procedure at [1:1]
-CREATE PROCEDURE IF NOT EXISTS sq_scratch.zz_p(OUT x INT64) EXTERNAL SECURITY INVOKER OPTIONS (engine = 'SPARK') LANGUAGE python AS 'x'
-  Invalid value: Connection is required to create a spark procedure at [1:1]
-CREATE PROCEDURE sq_scratch.zz_p(x ANY TYPE) OPTIONS (engine = 'SPARK') LANGUAGE python AS 'x'
-  Invalid value: Connection is required to create a spark procedure at [1:1]
-CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', py_file_uris = []) LANGUAGE python AS 'x'
-  Invalid value: Connection is required to create a spark procedure at [1:1]
-CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', py_file_uris = []) LANGUAGE java
-  Invalid value: Exactly one of the main class or the main file URI must exist for language JAVA. at [1:1]
-CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK') LANGUAGE Scala AS ' '
-  Invalid value: Definition body is not supported for language SCALA. at [1:1]
-CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', main_class = 'x') LANGUAGE java AS 'x'
-  Invalid value: Definition body is not supported for language JAVA. at [1:1]
-CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', runtime_version = 'nope') LANGUAGE scala AS 'x'
-  Invalid value: Definition body is not supported for language SCALA. at [1:1]
-CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', properties = [('', '')], container_image = '', archive_uris = ['w']) LANGUAGE scala AS 'x'
-  Invalid value: Definition body is not supported for language SCALA. at [1:1]
-CREATE PROCEDURE sq_scratch.zz_p(x ANY TYPE) OPTIONS (engine = 'SPARK') LANGUAGE scala AS 'x'
-  Invalid value: Definition body is not supported for language SCALA. at [1:1]
-CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'Spark') LANGUAGE java
-  Invalid value: Exactly one of the main class or the main file URI must exist for language JAVA. at [1:1]
-CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', runtime_version = 'nope', main_class = NULL, main_file_uri = NULL) LANGUAGE scala
-  Invalid value: Exactly one of the main class or the main file URI must exist for language SCALA. at [1:1]
-CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', main_class = 'x', main_file_uri = 'w', jar_uris = ['w']) LANGUAGE scala AS ''
-  Invalid value: Exactly one of the main class or the main file URI must exist for language SCALA. at [1:1]
-CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', runtime_version = 'nope') LANGUAGE python
-  Invalid value: Exactly one of the definition body or the main file URI must exist for language PYTHON. at [1:1]
-CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', main_file_uri = '') LANGUAGE python AS 'x'
-  Invalid value: Exactly one of the definition body or the main file URI must exist for language PYTHON. at [1:1]
-CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', main_class = 'x', main_file_uri = 'w') LANGUAGE python AS 'x'
-  Invalid value: Exactly one of the definition body or the main file URI must exist for language PYTHON. at [1:1]
-CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', main_class = 'x', runtime_version = 'nope', container_image = '', jar_uris = ['w']) LANGUAGE python AS 'x'
-  Invalid value: Main class cannot be set for language PYTHON. at [1:1]
 
 # BigQuery refuses a temporary table function before it reads anything in it.
 CREATE TEMP TABLE FUNCTION f(x NOPE) AS SELECT 1 AS a

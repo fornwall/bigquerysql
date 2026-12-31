@@ -1,0 +1,207 @@
+# Measured by dry runs in December 2026. No connection exists in the projects that were asked, so what
+# BigQuery checks once it has found one is not known.
+
+# Its code, its options and its connection
+CREATE PROCEDURE sq_scratch.zz_p() WITH CONNECTION sq_scratch.conn OPTIONS (engine = 'SPARK') LANGUAGE python AS 'print(1)'
+  tree: CreateProcedureStmt name_path=[sq_scratch, zz_p] definition=Spark language=python code="print(1)" connection=sq_scratch.conn
+    option_list: name=engine value=Literal(String("SPARK"), STRING)
+CREATE OR REPLACE PROCEDURE sq_scratch.zz_p(OUT x INT64) EXTERNAL SECURITY INVOKER WITH CONNECTION sq_scratch.conn OPTIONS (engine = 'SPARK', runtime_version = '2.2', main_file_uri = 'gs://bucket/a.py', py_file_uris = ['gs://bucket/b.py']) LANGUAGE Python
+  tree: CreateProcedureStmt name_path=[sq_scratch, zz_p] create_mode=CreateOrReplace arguments=[(name=x, mode=Out, ty=INT64)] definition=Spark language=Python connection=sq_scratch.conn external_security=Invoker
+    option_list: name=engine value=Literal(String("SPARK"), STRING)
+    option_list: name=runtime_version value=Literal(String("2.2"), STRING)
+    option_list: name=main_file_uri value=Literal(String("gs://bucket/a.py"), STRING)
+    option_list: name=py_file_uris value=Literal(Array([String("gs://bucket/b.py")]), ARRAY<STRING>)
+CREATE PROCEDURE sq_scratch.zz_p(IN day DATE) EXTERNAL SECURITY DEFINER WITH CONNECTION sq_scratch.conn OPTIONS (engine = 'SPARK', runtime_version = '2.2', main_class = 'com.example.Main', jar_uris = ['gs://bucket/job.jar']) LANGUAGE SCALA
+  tree: CreateProcedureStmt name_path=[sq_scratch, zz_p] arguments=[(name=day, mode=In, ty=DATE)] definition=Spark language=SCALA connection=sq_scratch.conn external_security=Definer
+    option_list: name=engine value=Literal(String("SPARK"), STRING)
+    option_list: name=runtime_version value=Literal(String("2.2"), STRING)
+    option_list: name=main_class value=Literal(String("com.example.Main"), STRING)
+    option_list: name=jar_uris value=Literal(Array([String("gs://bucket/job.jar")]), ARRAY<STRING>)
+CREATE PROCEDURE sq_scratch.zz_p() WITH CONNECTION sq_scratch.conn OPTIONS (engine = 'SPARK', main_file_uri = 'gs://bucket/job.jar', file_uris = ['gs://bucket/b'], archive_uris = ['gs://bucket/b.zip'], container_image = 'x', properties = [('a', 'b')]) LANGUAGE java AS ''
+  tree: CreateProcedureStmt name_path=[sq_scratch, zz_p] definition=Spark language=java connection=sq_scratch.conn
+    option_list: name=engine value=Literal(String("SPARK"), STRING)
+    option_list: name=main_file_uri value=Literal(String("gs://bucket/job.jar"), STRING)
+    option_list: name=file_uris value=Literal(Array([String("gs://bucket/b")]), ARRAY<STRING>)
+    option_list: name=archive_uris value=Literal(Array([String("gs://bucket/b.zip")]), ARRAY<STRING>)
+    option_list: name=container_image value=Literal(String("x"), STRING)
+    option_list: name=properties value=Literal(Array([Struct([String("a"), String("b")])]), ARRAY<STRUCT<STRING, STRING>>)
+CREATE PROCEDURE sq_scratch.zz_p() WITH CONNECTION sq_scratch.conn OPTIONS (engine = 'SPARK', runtime_version = 'nope') LANGUAGE python AS 'x'
+  Invalid value: Invalid runtime version: nope. Expected version format is '[major].[minor].<subminor>'. at [1:1]
+CREATE PROCEDURE sq_scratch.zz_p() WITH CONNECTION us.nosuch OPTIONS (engine = 'SPARK', runtime_version = 'nope') LANGUAGE scala AS 'x'
+  Not found: Connection nosuch at [1:1]
+
+# What it runs comes before the values of its options, and a missing connection last
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = SPARK) LANGUAGE `Python` AS ' '
+  Invalid value: Connection is required to create a spark procedure at [1:1]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', properties = [('', '')], container_image = '', main_class = NULL, main_file_uri = NULL, jar_uris = NULL) LANGUAGE python AS 'x'
+  Invalid value: Connection is required to create a spark procedure at [1:1]
+CREATE PROCEDURE IF NOT EXISTS sq_scratch.zz_p(OUT x INT64) EXTERNAL SECURITY INVOKER OPTIONS (engine = 'SPARK') LANGUAGE python AS 'x'
+  Invalid value: Connection is required to create a spark procedure at [1:1]
+CREATE PROCEDURE sq_scratch.zz_p(x ANY TYPE) OPTIONS (engine = 'SPARK') LANGUAGE python AS 'x'
+  Invalid value: Connection is required to create a spark procedure at [1:1]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', py_file_uris = []) LANGUAGE python AS 'x'
+  Invalid value: Connection is required to create a spark procedure at [1:1]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', py_file_uris = []) LANGUAGE java
+  Invalid value: Exactly one of the main class or the main file URI must exist for language JAVA. at [1:1]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK') LANGUAGE Scala AS ' '
+  Invalid value: Definition body is not supported for language SCALA. at [1:1]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', main_class = 'x') LANGUAGE java AS 'x'
+  Invalid value: Definition body is not supported for language JAVA. at [1:1]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', runtime_version = 'nope') LANGUAGE scala AS 'x'
+  Invalid value: Definition body is not supported for language SCALA. at [1:1]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', properties = [('', '')], container_image = '', archive_uris = ['w']) LANGUAGE scala AS 'x'
+  Invalid value: Definition body is not supported for language SCALA. at [1:1]
+CREATE PROCEDURE sq_scratch.zz_p(x ANY TYPE) OPTIONS (engine = 'SPARK') LANGUAGE scala AS 'x'
+  Invalid value: Definition body is not supported for language SCALA. at [1:1]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'Spark') LANGUAGE java
+  Invalid value: Exactly one of the main class or the main file URI must exist for language JAVA. at [1:1]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', runtime_version = 'nope', main_class = NULL, main_file_uri = NULL) LANGUAGE scala
+  Invalid value: Exactly one of the main class or the main file URI must exist for language SCALA. at [1:1]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', main_class = 'x', main_file_uri = 'w', jar_uris = ['w']) LANGUAGE scala AS ''
+  Invalid value: Exactly one of the main class or the main file URI must exist for language SCALA. at [1:1]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', runtime_version = 'nope') LANGUAGE python
+  Invalid value: Exactly one of the definition body or the main file URI must exist for language PYTHON. at [1:1]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', main_file_uri = '') LANGUAGE python AS 'x'
+  Invalid value: Exactly one of the definition body or the main file URI must exist for language PYTHON. at [1:1]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', main_class = 'x', main_file_uri = 'w') LANGUAGE python AS 'x'
+  Invalid value: Exactly one of the definition body or the main file URI must exist for language PYTHON. at [1:1]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', main_class = 'x', runtime_version = 'nope', container_image = '', jar_uris = ['w']) LANGUAGE python AS 'x'
+  Invalid value: Main class cannot be set for language PYTHON. at [1:1]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', py_file_uris = ['w']) LANGUAGE java
+  Invalid value: Py file URIs are not supported for language JAVA. at [1:1]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', py_file_uris = ['w']) LANGUAGE scala AS 'x'
+  Invalid value: Definition body is not supported for language SCALA. at [1:1]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', main_file_uri = 'gs://bucket/a.py', main_class = 'x') LANGUAGE python
+  Invalid value: Main class cannot be set for language PYTHON. at [1:1]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', main_class = '', runtime_version = 'nope') LANGUAGE scala
+  Invalid value: Jar URIs must be set when main class is set for language SCALA. at [1:1]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', main_class = 'x', jar_uris = []) LANGUAGE java
+  Invalid value: Jar URIs must be set when main class is set for language JAVA. at [1:1]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', main_class = '', jar_uris = ['gs://bucket/job.jar']) LANGUAGE java
+  Invalid value: Connection is required to create a spark procedure at [1:1]
+
+# The options are set before the name is checked, and that before the rest
+CREATE PROCEDURE sq_scratch.`a$b`() LANGUAGE python AS 'x'
+  Query error: Missing engine option for language PYTHON at [1:1]
+CREATE PROCEDURE sq_scratch.`a$b`() OPTIONS (engine = 'SPARK', runtime_version = 'nope') LANGUAGE python AS 'x'
+  Invalid value: Invalid routine name "a$b". Routine names must contain only letters, numbers, and underscores, and be at most 256 characters long. at [1:1]
+CREATE PROCEDURE sq_scratch.`a$b`() OPTIONS (engine = 'SPARK', properties = [('a', 'b'), ('a', 'c')]) LANGUAGE python AS 'x'
+  Query error: "property" Spark Procedure OPTIONS has duplicate key "a" at [1:1]
+
+# The keys of its properties are distinct, which is checked once all options are set
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', Properties = [('b', 'b'), ('a', 'c'), ('a', 'c'), ('b', 'c')]) LANGUAGE python AS 'x'
+  Query error: "property" Spark Procedure OPTIONS has duplicate key "a" at [1:1]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', properties = [('', 'b'), ('', 'c')]) LANGUAGE java AS 'x'
+  Query error: "property" Spark Procedure OPTIONS has duplicate key "" at [1:1]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', properties = [('a', 'b'), ('A', 'c')]) LANGUAGE python AS 'x'
+  Invalid value: Connection is required to create a spark procedure at [1:1]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (properties = [('a', 'b'), ('a', 'c')], engine = 'FOO') LANGUAGE python AS 'x'
+  Query error: 'FOO' is not a valid value; failed to set 'engine' in procedure OPTIONS at [1:1]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (properties = [('a', 'b'), ('a', 'c')]) LANGUAGE python AS 'x'
+  Query error: Missing engine option for language PYTHON at [1:1]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (properties = [('a', 'b'), ('a', 'c')]) BEGIN SELECT 1; END
+  Query error: Invalid properties option for language SQL at [1:1]
+
+# Any runtime version below 3 will do
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', runtime_version = '1.1') LANGUAGE python AS 'x'
+  Invalid value: Connection is required to create a spark procedure at [1:1]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', runtime_version = '0.0') LANGUAGE python AS 'x'
+  Invalid value: Connection is required to create a spark procedure at [1:1]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', runtime_version = '2.99999999999') LANGUAGE python AS 'x'
+  Invalid value: Connection is required to create a spark procedure at [1:1]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', runtime_version = '2.2.999') LANGUAGE python AS 'x'
+  Invalid value: Connection is required to create a spark procedure at [1:1]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', runtime_version = '002.0') LANGUAGE python AS 'x'
+  Invalid value: Connection is required to create a spark procedure at [1:1]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', runtime_version = '') LANGUAGE python AS 'x'
+  Invalid value: Invalid runtime version: . Expected version format is '[major].[minor].<subminor>'. at [1:1]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', runtime_version = '2') LANGUAGE python AS 'x'
+  Invalid value: Invalid runtime version: 2. Expected version format is '[major].[minor].<subminor>'. at [1:1]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', runtime_version = '2.') LANGUAGE python AS 'x'
+  Invalid value: Invalid runtime version: 2.. Expected version format is '[major].[minor].<subminor>'. at [1:1]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', runtime_version = '2.2.') LANGUAGE python AS 'x'
+  Invalid value: Invalid runtime version: 2.2.. Expected version format is '[major].[minor].<subminor>'. at [1:1]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', runtime_version = '2.2.x') LANGUAGE python AS 'x'
+  Invalid value: Invalid runtime version: 2.2.x. Expected version format is '[major].[minor].<subminor>'. at [1:1]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', runtime_version = '2.2.3.4') LANGUAGE python AS 'x'
+  Invalid value: Invalid runtime version: 2.2.3.4. Expected version format is '[major].[minor].<subminor>'. at [1:1]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', runtime_version = ' 2.2') LANGUAGE python AS 'x'
+  Invalid value: Invalid runtime version:  2.2. Expected version format is '[major].[minor].<subminor>'. at [1:1]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', runtime_version = '-2.2') LANGUAGE python AS 'x'
+  Invalid value: Invalid runtime version: -2.2. Expected version format is '[major].[minor].<subminor>'. at [1:1]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', runtime_version = '2.2-debian12') LANGUAGE python AS 'x'
+  Invalid value: Invalid runtime version: 2.2-debian12. Expected version format is '[major].[minor].<subminor>'. at [1:1]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', runtime_version = '2.٢') LANGUAGE python AS 'x'
+  Invalid value: Invalid runtime version: 2.٢. Expected version format is '[major].[minor].<subminor>'. at [1:1]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', runtime_version = '3.0') LANGUAGE python AS 'x'
+  Invalid value: Unsupported runtime version: 3.0. at [1:1]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', runtime_version = '03.0') LANGUAGE python AS 'x'
+  Invalid value: Unsupported runtime version: 03.0. at [1:1]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', runtime_version = '2147483647.0') LANGUAGE python AS 'x'
+  Invalid value: Unsupported runtime version: 2147483647.0. at [1:1]
+
+# The URIs are checked after the version, in an order of their own
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', runtime_version = 'nope', py_file_uris = ['w']) LANGUAGE python AS 'x'
+  Invalid value: Invalid runtime version: nope. Expected version format is '[major].[minor].<subminor>'. at [1:1]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', py_file_uris = ['w'], main_file_uri = '') LANGUAGE python
+  Invalid value: Invalid main_file_uri: . Expected format is 'gs://<bucket_name>/<object_name>' with pattern ^gs://([a-z\d][a-z\d._-]{1,222}[a-z\d])/(.+)$. at [1:1]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', archive_uris = ['u'], file_uris = ['v'], jar_uris = ['w'], py_file_uris = ['x']) LANGUAGE python AS 'x'
+  Invalid value: Invalid py_file_uris: x. Expected format is 'gs://<bucket_name>/<object_name>' with pattern ^gs://([a-z\d][a-z\d._-]{1,222}[a-z\d])/(.+)$. at [1:1]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', archive_uris = ['u'], file_uris = ['v'], jar_uris = ['gs://bucket/a', 'w', 'x']) LANGUAGE python AS 'x'
+  Invalid value: Invalid jar_uris: w. Expected format is 'gs://<bucket_name>/<object_name>' with pattern ^gs://([a-z\d][a-z\d._-]{1,222}[a-z\d])/(.+)$. at [1:1]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', archive_uris = ['u'], file_uris = ['v']) LANGUAGE python AS 'x'
+  Invalid value: Invalid file_uris: v. Expected format is 'gs://<bucket_name>/<object_name>' with pattern ^gs://([a-z\d][a-z\d._-]{1,222}[a-z\d])/(.+)$. at [1:1]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', archive_uris = ['w']) LANGUAGE python AS 'x'
+  Invalid value: Invalid archive_uris: w. Expected format is 'gs://<bucket_name>/<object_name>' with pattern ^gs://([a-z\d][a-z\d._-]{1,222}[a-z\d])/(.+)$. at [1:1]
+
+# A URI names an object, on one line for Java, in a bucket
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', jar_uris = ['gs://abc/a']) LANGUAGE python AS 'x'
+  Invalid value: Connection is required to create a spark procedure at [1:1]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', jar_uris = ['gs://a_c/a']) LANGUAGE python AS 'x'
+  Invalid value: Connection is required to create a spark procedure at [1:1]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', jar_uris = ['gs://a..b/a']) LANGUAGE python AS 'x'
+  Invalid value: Connection is required to create a spark procedure at [1:1]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', jar_uris = ['gs://bucket//']) LANGUAGE python AS 'x'
+  Invalid value: Connection is required to create a spark procedure at [1:1]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', jar_uris = ['gs://bucket/a b*?#']) LANGUAGE python AS 'x'
+  Invalid value: Connection is required to create a spark procedure at [1:1]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', jar_uris = ['gs://bucket/ü']) LANGUAGE python AS 'x'
+  Invalid value: Connection is required to create a spark procedure at [1:1]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', jar_uris = ['gs://bucket/a\tb']) LANGUAGE python AS 'x'
+  Invalid value: Connection is required to create a spark procedure at [1:1]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', jar_uris = ['gs://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/a']) LANGUAGE python AS 'x'
+  Invalid value: Connection is required to create a spark procedure at [1:1]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', jar_uris = ['gs://ab/a']) LANGUAGE python AS 'x'
+  Invalid value: Invalid jar_uris: gs://ab/a. Expected format is 'gs://<bucket_name>/<object_name>' with pattern ^gs://([a-z\d][a-z\d._-]{1,222}[a-z\d])/(.+)$. at [1:1]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', jar_uris = ['gs://_bc/a']) LANGUAGE python AS 'x'
+  Invalid value: Invalid jar_uris: gs://_bc/a. Expected format is 'gs://<bucket_name>/<object_name>' with pattern ^gs://([a-z\d][a-z\d._-]{1,222}[a-z\d])/(.+)$. at [1:1]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', jar_uris = ['gs://ab-/a']) LANGUAGE python AS 'x'
+  Invalid value: Invalid jar_uris: gs://ab-/a. Expected format is 'gs://<bucket_name>/<object_name>' with pattern ^gs://([a-z\d][a-z\d._-]{1,222}[a-z\d])/(.+)$. at [1:1]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', jar_uris = ['gs://Bucket/a']) LANGUAGE python AS 'x'
+  Invalid value: Invalid jar_uris: gs://Bucket/a. Expected format is 'gs://<bucket_name>/<object_name>' with pattern ^gs://([a-z\d][a-z\d._-]{1,222}[a-z\d])/(.+)$. at [1:1]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', jar_uris = ['gs://bücket/a']) LANGUAGE python AS 'x'
+  Invalid value: Invalid jar_uris: gs://bücket/a. Expected format is 'gs://<bucket_name>/<object_name>' with pattern ^gs://([a-z\d][a-z\d._-]{1,222}[a-z\d])/(.+)$. at [1:1]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', jar_uris = ['GS://bucket/a']) LANGUAGE python AS 'x'
+  Invalid value: Invalid jar_uris: GS://bucket/a. Expected format is 'gs://<bucket_name>/<object_name>' with pattern ^gs://([a-z\d][a-z\d._-]{1,222}[a-z\d])/(.+)$. at [1:1]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', jar_uris = ['s3://bucket/a']) LANGUAGE python AS 'x'
+  Invalid value: Invalid jar_uris: s3://bucket/a. Expected format is 'gs://<bucket_name>/<object_name>' with pattern ^gs://([a-z\d][a-z\d._-]{1,222}[a-z\d])/(.+)$. at [1:1]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', jar_uris = ['gs://bucket']) LANGUAGE python AS 'x'
+  Invalid value: Invalid jar_uris: gs://bucket. Expected format is 'gs://<bucket_name>/<object_name>' with pattern ^gs://([a-z\d][a-z\d._-]{1,222}[a-z\d])/(.+)$. at [1:1]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', jar_uris = ['gs://bucket/']) LANGUAGE python AS 'x'
+  Invalid value: Invalid jar_uris: gs://bucket/. Expected format is 'gs://<bucket_name>/<object_name>' with pattern ^gs://([a-z\d][a-z\d._-]{1,222}[a-z\d])/(.+)$. at [1:1]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', jar_uris = ['gs://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/a']) LANGUAGE python AS 'x'
+  Invalid value: Invalid jar_uris: gs://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/a. Expected format is 'gs://<bucket_name>/<object_name>' with pattern ^gs://([a-z\d][a-z\d._-]{1,222}[a-z\d])/(.+)$. at [1:1]
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', jar_uris = ['gs://bucket/a\nb']) LANGUAGE python AS 'x'
+  Invalid value: Invalid jar_uris: gs://bucket/a…
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', jar_uris = ['gs://bucket/a\rb']) LANGUAGE python AS 'x'
+  Invalid value: Invalid jar_uris: gs://bucket/a…
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', jar_uris = ['gs://bucket/a\u0085b']) LANGUAGE python AS 'x'
+  Invalid value: Invalid jar_uris: gs://bucket/a…
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', jar_uris = ['gs://bucket/a\u2028b']) LANGUAGE python AS 'x'
+  Invalid value: Invalid jar_uris: gs://bucket/a…
+CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK', jar_uris = ['gs://bucket/a\u2029b']) LANGUAGE python AS 'x'
+  Invalid value: Invalid jar_uris: gs://bucket/a…
+
+# In the body of another procedure
+CREATE PROCEDURE sq_scratch.zz_p() BEGIN CREATE PROCEDURE sq_scratch.zz_q() OPTIONS (engine = 'SPARK', runtime_version = 'nope') LANGUAGE python AS 'x'; END
+  Error validating procedure body (add OPTIONS(strict_mode=false) to suppress): Query error: Invalid value: Invalid runtime version: nope. Expected version format is '[major].[minor].<subminor>'. at [1:42]

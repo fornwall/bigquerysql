@@ -1356,6 +1356,12 @@ CREATE EXTERNAL TABLE et WITH CONNECTION connection1 OPTIONS(format = "CSV", uri
 CREATE MODEL m OPTIONS(model_type = "linear_reg") AS SELECT 1 AS label, 2 AS f
 CREATE MODEL m REMOTE WITH CONNECTION connection1 OPTIONS(endpoint = "e")
 
+# Procedures for Spark
+CREATE PROCEDURE a.p() WITH CONNECTION connection1 OPTIONS(engine = "SPARK") LANGUAGE python AS "print(1)"
+CREATE OR REPLACE PROCEDURE a.p(x INT64, OUT y ANY TYPE) EXTERNAL SECURITY INVOKER WITH CONNECTION nested_catalog.connection1 OPTIONS(engine = "SPARK", main_file_uri = "gs://bucket/a.py") LANGUAGE Python
+CREATE PROCEDURE a.p(IN day DATE) EXTERNAL SECURITY DEFINER WITH CONNECTION connection1 OPTIONS(engine = "SPARK", runtime_version = "2.2", main_class = "com.example.Main", jar_uris = ["gs://bucket/job.jar"]) LANGUAGE SCALA
+CREATE PROCEDURE a.p() WITH CONNECTION connection1 OPTIONS(engine = "SPARK", main_file_uri = "gs://bucket/job.jar") LANGUAGE java AS ""
+
 # --- UPDATE ... SET on a struct field path ------------------------------------
 # A nested field update marks its target column READ_WRITE. Sibling paths merge
 # into one column-access entry.

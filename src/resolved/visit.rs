@@ -223,9 +223,9 @@ node_parts! {
     GraphMakeArrayVariable, GraphNodeScan, GraphPathPatternQuantifier, GraphPathScan,
     GraphPatternScan, GraphRefScan, GraphTableScan, IdentityColumn, InsertSource, JoinScan,
     KeyColumnRef, LikeTable, LimitOffsetScan, LoadedPartitions, MatchRecognizeScan, MergeAction, OrderByScan, PivotExpr,
-    PivotScan, PrivacyAggregateScan, ProcedureSignatureArgument,
+    PivotScan, PrivacyAggregateScan, ProcedureDefinition, ProcedureSignatureArgument,
     ProjectScan, RecursiveRefScan, RecursiveScan, RelationArgument, RelationArgumentScan,
-    SampleScan, SetOperationScan, SubqueryExpr, TableValuedFunctionIdentity, TvfScan, UnpivotScan,
+    SampleScan, SetOperationScan, SparkProgram, SubqueryExpr, TableValuedFunctionIdentity, TvfScan, UnpivotScan,
     WindowFrame, WindowFrameExpr, WindowOrdering, WindowPartitioning, WithExpr, WithRefScan,
     WithScan,
 }

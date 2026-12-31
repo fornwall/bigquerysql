@@ -361,6 +361,9 @@ Accepts `SELECT FORMAT_DATE('%Y', DATETIME '2020-01-01 00:00:00')`, whose signat
 EXTERNAL_SCHEMA_DDL on maximum
 `ALTER EXTERNAL SCHEMA ds SET OPTIONS(location = 'US')` answers `Unknown option: location at [1:46]` and `CREATE EXTERNAL SCHEMA s OPTIONS(location = 'US')` `CREATE EXTERNAL SCHEMA requires the option: external_source`, both after this feature's checks (2026-08-10; resolver_stmt.cc:933, :1041).
 
+EXTERNAL_SECURITY_PROCEDURE on
+``CREATE PROCEDURE ds.p() EXTERNAL SECURITY DEFINER OPTIONS(engine='SPARK', main_class='c', jar_uris=['gs://b/j.jar']) LANGUAGE SCALA`` answers `Invalid value: Connection is required to create a spark procedure at [1:1]`, after this feature's check (2026-12-31; resolver_stmt.cc:6406).
+
 FILTER_FIELDS off maximum
 `SELECT FILTER_FIELDS(c_struct, +x) FROM t` answers `Function not found: FILTER_FIELDS at [1:8]`; BigQuery has no PROTO type (2026-08-10; builtin_function_internal_3.cc:3945).
 

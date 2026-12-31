@@ -4,12 +4,12 @@ use crate::analyzer::expr::{
     binary_operator_function, quantified_like_function, unary_operator_function,
 };
 use crate::analyzer::hint_or_option::{OPTION_CLAUSE, option_entries, unknown_option_message};
-use crate::bigquery::ddl_option;
+use crate::bigquery::ddl_option::{self, DdlOption};
 use crate::bigquery::object_name::{
     ObjectKind, created_routine_error, qualifier_error, undivided_path_error,
 };
 use crate::bigquery::option_setting::{
-    failed_to_evaluate, is_unset, not_constant, specified_more_than_once,
+    OptionValues, failed_to_evaluate, not_constant, specified_more_than_once,
 };
 use crate::bigquery::routine_language::{self, SQL, is_spark_language};
 use crate::catalog::{
@@ -90,19 +90,16 @@ impl Analyzer<'_> {
             );
         }
 
-        if let Some(clause) = &stmt.connection {
-            self.resolve_named_connection(clause)?;
-        }
-
-        let procedure_body = match &stmt.body {
-            None => String::new(),
-            Some(body) => {
-                let parameter = body.parameters.first().cloned();
-                reject_query_parameter_in_body(parameter, "procedure", &stmt.name.to_sql())?;
-                validate_procedure_body(stmt, body)?;
-                self.src[body.span.start..body.span.end].to_string()
-            }
+        let connection = match &stmt.connection {
+            Some(clause) => Some(self.resolve_named_connection(clause)?),
+            None => None,
         };
+
+        if let Some(body) = &stmt.body {
+            let parameter = body.parameters.first().cloned();
+            reject_query_parameter_in_body(parameter, "procedure", &stmt.name.to_sql())?;
+            validate_procedure_body(stmt, body)?;
+        }
 
         if let Some(language) = &stmt.language
             && !is_spark_language(&language.name)
@@ -112,7 +109,7 @@ impl Analyzer<'_> {
                 "To write SQL procedure, write the function body using 'BEGIN ... END'"
             );
         }
-        if stmt.body.is_some() && stmt.connection.is_some() {
+        if stmt.body.is_some() && connection.is_some() {
             return Err(Error::unsupported(
                 "`WITH CONNECTION` on a SQL procedure (BigQuery's response to one that it finds is \
                  not known)",
@@ -144,13 +141,31 @@ impl Analyzer<'_> {
             }?;
         }
         self.reject_procedure_options(stmt, &mut option_list)?;
+        let definition = if let Some(body) = &stmt.body {
+            r::ProcedureDefinition::Sql(self.src[body.span.start..body.span.end].to_string())
+        } else {
+            let language = stmt.language.as_ref();
+            let language = language.expect("a procedure has a body or a language");
+            let Some(connection) = connection else {
+                return Err(Error::analysis(
+                    AnalysisKind::InvalidValue,
+                    "Connection is required to create a spark procedure",
+                ));
+            };
+            r::ProcedureDefinition::Spark(r::SparkProgram {
+                language: language.name.to_string(),
+                code: code_of(stmt).to_owned(),
+                connection,
+                external_security: stmt.external_security,
+            })
+        };
 
         Ok(r::Statement::CreateProcedure(r::CreateProcedureStmt {
             name_path: identifier_vector(&stmt.name),
             create_mode,
             arguments,
             option_list,
-            procedure_body,
+            definition,
         }))
     }
 
@@ -215,8 +230,8 @@ impl Analyzer<'_> {
     }
 
     /// Rejects `stmt`'s name and options as BigQuery does once it has checked its body: it checks
-    /// the name of the procedure's dataset, looks that up, sets the options, and then checks them
-    /// against the procedure's language and code, and last the procedure's name.
+    /// the name of the procedure's dataset, looks that up, sets the options, checks the procedure's
+    /// name, and then the options and the code of a Spark procedure.
     fn reject_procedure_options(
         &self,
         stmt: &ast::CreateProcedureStatement,
@@ -225,36 +240,31 @@ impl Analyzer<'_> {
         let name = stmt.name.name_strs();
         invalid_value(qualifier_error(ObjectKind::Routine, &name))?;
         checked(self.catalog.check_dataset_of_created(&name))?;
-        self.set_procedure_options(stmt, options)
+        let values = self
+            .set_procedure_options(stmt, options)
             .map_err(|error| error.reclassified_as(AnalysisKind::ScriptStepRestriction))?;
+        invalid_value(created_routine_error(&name))?;
         let Some(language) = &stmt.language else {
-            return invalid_value(created_routine_error(&name));
+            return Ok(());
         };
-        let code = stmt.code.as_ref().map(ast::Expr::string_literal_text);
-        let has_body = code.is_some_and(|code| !code.is_empty());
-        let is_set = |name: &str| is_set(options, name);
-        let has_connection = stmt.connection.is_some();
         invalid_value(routine_language::spark_procedure_error(
             &language.name,
-            has_body,
-            has_connection,
-            is_set,
-        ))?;
-        Err(Error::unsupported(
-            "a Spark procedure whose option values BigQuery checks in ways this analyzer does not \
-             model",
+            !code_of(stmt).is_empty(),
+            &values,
         ))
     }
 
     /// Reads each option's name and type in written order, then the parameters, sets each option in
     /// written order, rejecting a repeat, a value that is not a constant and a value its option
-    /// does not take, and then checks which options are set for the procedure's language.
-    fn set_procedure_options(
+    /// does not take, and then checks which options are set for the procedure's language, and that the
+    /// keys of its `properties` are distinct.
+    fn set_procedure_options<'o>(
         &self,
         stmt: &ast::CreateProcedureStatement,
-        options: &mut [r::ResolvedOption],
-    ) -> Result<()> {
+        options: &'o mut [r::ResolvedOption],
+    ) -> Result<OptionValues<'o>> {
         let entries = option_entries(stmt.options.as_ref());
+        let mut declared_options = Vec::with_capacity(entries.len());
         for (entry, option) in entries.iter().zip(options.iter_mut()) {
             let Some(declared) = ddl_option::lookup(OptionTarget::Procedure, &entry.name.name)
             else {
@@ -268,13 +278,14 @@ impl Analyzer<'_> {
                     &declared,
                 )?;
             }
+            declared_options.push(declared);
         }
         reject_unsupported_parameter(stmt)?;
-        let mut set = NameSet::default();
-        for (entry, option) in entries.iter().zip(options.iter_mut()) {
-            let name = &entry.name.name;
-            if !set.insert(name) {
-                let message = specified_more_than_once(name, PROCEDURE_OPTIONS);
+        let mut values = OptionValues::default();
+        for (index, (declared, option)) in declared_options.iter().zip(options).enumerate() {
+            let mut before = declared_options[..index].iter();
+            if before.any(|earlier| earlier.name == declared.name) {
+                let message = specified_more_than_once(declared.name, PROCEDURE_OPTIONS);
                 reject!(stmt.span, "{message}");
             }
             if option.value.as_literal().is_none() {
@@ -288,28 +299,30 @@ impl Analyzer<'_> {
                 match evaluation {
                     ConstantEvaluation::Evaluated(value) => option.set_evaluated_value(value),
                     ConstantEvaluation::EvaluationError(problem) => {
-                        let failure = failed_to_evaluate(name, PROCEDURE_OPTIONS);
+                        let failure = failed_to_evaluate(&option.name, PROCEDURE_OPTIONS);
                         reject!(stmt.span, "{problem}; {failure}");
                     }
                     ConstantEvaluation::NotEvaluated => {}
                 }
             }
-            if let Some(message) = option_value_error(stmt, name, &option.value)? {
+            if let Some(message) = option_value_error(stmt, declared, option)? {
                 reject!(stmt.span, "{message}");
             }
+            values.push(declared.name, option.value.as_literal().map(Cow::Borrowed));
         }
-        let is_set = |name: &str| is_set(options, name);
-        match &stmt.language {
-            None => match routine_language::spark_option_of_sql_procedure_error(is_set) {
-                Some(message) => Err(invalid!(stmt.span, "{message}")),
-                None => Ok(()),
-            },
-            Some(language) if !is_set(ENGINE) => Err(invalid!(
-                stmt.span,
+        let problem = match &stmt.language {
+            None => routine_language::spark_option_of_sql_procedure_error(&values),
+            Some(language) if !values.is_given(ENGINE) => Some(format!(
                 "Missing engine option for language {}",
                 language.name.to_upper()
             )),
-            Some(_) => Ok(()),
+            Some(_) => values.repeated_key("properties").map(|key| {
+                format!("\"property\" Spark Procedure OPTIONS has duplicate key \"{key}\"")
+            }),
+        };
+        match problem {
+            Some(problem) => Err(invalid!(stmt.span, "{problem}")),
+            None => Ok(values),
         }
     }
 }
@@ -328,12 +341,6 @@ fn undeclared_parameter_error(value: &r::Expr) -> Option<String> {
     });
     let name = undeclared.min()?;
     Some(format!("Incomplete query parameters {name}"))
-}
-
-fn is_set(options: &[r::ResolvedOption], name: &str) -> bool {
-    options.iter().any(|option| {
-        option.name.eq_ignore_case(name) && !option.value.as_literal().is_some_and(is_unset)
-    })
 }
 
 fn reject_unsupported_parameter(stmt: &ast::CreateProcedureStatement) -> Result<()> {
@@ -370,31 +377,32 @@ fn invalid_value(message: Option<String>) -> Result<()> {
     })
 }
 
-/// BigQuery's error for setting option `name` to `value`, which is a constant. A SQL
-/// procedure's lower-case `strict_mode` is a literal the resolver has already checked.
+/// BigQuery's error for the value of `option`, which is a constant. A SQL procedure's lower-case
+/// `strict_mode` is a literal the resolver has already checked.
 fn option_value_error(
     stmt: &ast::CreateProcedureStatement,
-    name: &str,
-    value: &r::Expr,
+    declared: &DdlOption,
+    option: &r::ResolvedOption,
 ) -> Result<Option<String>> {
+    let name = &option.name;
     if stmt.body.is_some() && name == STRICT_MODE {
         return Ok(None);
     }
-    let Some(value) = value.as_literal() else {
-        return if name.eq_ignore_case(STRICT_MODE) || name.eq_ignore_case(ENGINE) {
-            Err(Error::unsupported(
-                "a procedure's strict_mode or engine option set to a value other than a literal, \
-                 which BigQuery checks once evaluated",
-            ))
-        } else {
-            Ok(None)
-        };
-    };
-    Ok(match value {
-        r::Value::Null => routine_language::null_procedure_option_error(name),
-        value => ddl_option::lookup(OptionTarget::Procedure, name)
-            .and_then(|option| option.value_error(value, name, PROCEDURE_OPTIONS)),
-    })
+    match option.value.as_literal() {
+        None if [STRICT_MODE, ENGINE].contains(&declared.name) => Err(Error::unsupported(
+            "a procedure's strict_mode or engine option set to a value other than a literal, which \
+             BigQuery checks once evaluated",
+        )),
+        None => Ok(None),
+        Some(r::Value::Null) => Ok(routine_language::null_procedure_option_error(name)),
+        Some(value) => Ok(declared.value_error(value, name, PROCEDURE_OPTIONS)),
+    }
+}
+
+/// The code after `AS`; empty without one.
+fn code_of(stmt: &ast::CreateProcedureStatement) -> &str {
+    let code = stmt.code.as_ref();
+    code.map_or("", ast::Expr::string_literal_text)
 }
 
 /// What the first lower-case `strict_mode` of a procedure is set to.

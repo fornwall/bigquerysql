@@ -263,8 +263,26 @@ tree_types! {
         pub create_mode: CreateMode,
         pub arguments: Vec<ProcedureSignatureArgument>,
         pub option_list: Vec<ResolvedOption>,
-        /// The `BEGIN ... END` body text.
-        pub procedure_body: String,
+        pub definition: ProcedureDefinition,
+    }
+
+    /// What a procedure runs.
+    pub enum ProcedureDefinition {
+        /// The `BEGIN ... END` text of a procedure in SQL.
+        Sql(String),
+        /// A program for Apache Spark.
+        Spark(SparkProgram),
+    }
+
+    /// The program of a procedure for Apache Spark, which its code holds or its options name.
+    pub struct SparkProgram {
+        /// Python, Java or Scala, in any case as written.
+        pub language: String,
+        /// The code after `AS`, which only a procedure in Python has; empty without one.
+        pub code: String,
+        /// The full name the catalog gives the connection.
+        pub connection: String,
+        pub external_security: SqlSecurity,
     }
 
     /// A `CREATE ROW ACCESS POLICY` statement.
