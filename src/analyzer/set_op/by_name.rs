@@ -206,8 +206,7 @@ fn names_from_list(
         if !listed.insert(&identifier.name) {
             reject!(
                 identifier.span,
-                "Duplicate identifiers are not allowed in the {list_name} list: {}",
-                identifier.name
+                "Duplicate identifiers are not allowed in the {list_name} list: {identifier}"
             );
         }
         names.push(identifier);
@@ -232,10 +231,9 @@ fn names_from_list(
             let name = missing_in(branch)?;
             let mode_name = mode_name(operator);
             let message = format!(
-                "The column name {} from the {list_name} list does not appear in {}. All \
+                "The column name {name} from the {list_name} list does not appear in {}. All \
                  columns in the {preposition} list must appear in each input query unless FULL \
                  {mode_name} or LEFT {mode_name} is specified",
-                name.name,
                 syntax.branch_label(branch.branch),
             );
             Some((name.span, message))
@@ -245,16 +243,14 @@ fn names_from_list(
             .find(|name| !branches.iter().any(|branch| branch.has(&name.name)))
             .map(|name| {
                 let message = format!(
-                    "The column name {} from the {list_name} list does not appear in any input \
-                     queries.",
-                    name.name
+                    "The column name {name} from the {list_name} list does not appear in any input \
+                     queries."
                 );
                 (name.span, message)
             }),
         P::Left => missing_in(&branches[0]).map(|name| {
             let message = format!(
-                "The column name '{}' from the LEFT {list_name} list must appear in {}",
-                name.name,
+                "The column name '{name}' from the LEFT {list_name} list must appear in {}",
                 syntax.branch_label(0),
             );
             (name.span, message)

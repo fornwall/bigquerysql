@@ -225,10 +225,9 @@ fn struct_field_hint(error: Error, field: &ast::StructField, src: &str) -> Error
     match &field.name {
         Some(name) if type_name::lookup(&name.name, TypeNames::BuiltinOnly).is_some() => {
             let message = format!(
-                "{}; Did you mean to define the STRUCT field as `{} {}` instead? ",
+                "{}; Did you mean to define the STRUCT field as `{} {name}` instead? ",
                 error.message(),
-                field.ty.span.text(src),
-                name.name
+                field.ty.span.text(src)
             );
             Error::analysis_of(kind, error.span(), message)
         }

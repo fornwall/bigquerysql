@@ -47,8 +47,7 @@ impl Analyzer<'_> {
         {
             reject!(
                 language.span,
-                "CREATE PROCEDURE does not support {}",
-                language.name
+                "CREATE PROCEDURE does not support {language}"
             );
         }
         let in_session = is_session_path(&stmt.name).then(|| SESSION_NOT_ALLOWED.to_owned());
@@ -332,11 +331,7 @@ fn reject_unsupported_parameter(stmt: &ast::CreateProcedureStatement) -> Result<
             P::Templated(_) | P::Table(_) => {
                 let name = parameter.name.as_ref();
                 let name = name.expect("resolution requires the name of every parameter");
-                reject!(
-                    stmt.span,
-                    "Argument '{}' has an unsupported type",
-                    name.name
-                );
+                reject!(stmt.span, "Argument '{name}' has an unsupported type");
             }
         }
     }

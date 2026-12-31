@@ -92,11 +92,8 @@ impl Analyzer<'_> {
         if kind != r::IndexType::Ai
             && let Some(clause) = &stmt.with_connection
         {
-            return Err(unsupported_in_create(
-                "WITH CONNECTION is not supported",
-                kind,
-                clause.span,
-            ));
+            let problem = "WITH CONNECTION is not supported";
+            return Err(unsupported_in_create(problem, kind, clause.span));
         }
 
         if !options_come_first {
@@ -130,11 +127,10 @@ impl Analyzer<'_> {
         }
         reject_unpositioned_option_names(kind.option_target(), entries)?;
         let resolved = self.resolve_options_list(options, kind.option_target())?;
-        if kind == r::IndexType::Vector
-            && !resolved.iter().any(|option| {
-                option.name.eq_ignore_case("index_type") && !option.value.is_null_literal()
-            })
-        {
+        let mut types = resolved
+            .iter()
+            .filter(|option| option.name.eq_ignore_case("index_type"));
+        if kind == r::IndexType::Vector && !types.any(|ty| !ty.value.is_null_literal()) {
             reject!("Index type is required.");
         }
         Ok(resolved)
@@ -295,12 +291,10 @@ struct IndexColumns<'a> {
 impl IndexColumns<'_> {
     fn reject_repeated(&mut self, expr: &r::Expr, span: Span) -> Result<()> {
         match expr {
-            r::Expr::ColumnRef { column, .. } if !self.seen.insert(column.id) => Err(invalid!(
-                span,
-                "Column {} found multiple times in {}",
-                column.name,
-                self.index_name
-            )),
+            r::Expr::ColumnRef { column, .. } if !self.seen.insert(column.id) => {
+                let (column, index) = (&column.name, self.index_name);
+                reject!(span, "Column {column} found multiple times in {index}")
+            }
             _ => Ok(()),
         }
     }

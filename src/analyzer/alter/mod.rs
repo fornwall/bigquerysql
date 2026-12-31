@@ -165,11 +165,8 @@ impl Analyzer<'_> {
             | ast::AlterAction::DropSubEntity { .. }
                 if object == ast::AlterObject::Model =>
             {
-                reject!(
-                    action.span(),
-                    "ALTER MODEL does not support {}",
-                    action_name(action)
-                );
+                let name = action_name(action);
+                reject!(action.span(), "ALTER MODEL does not support {name}");
             }
             ast::AlterAction::AddSubEntity(_)
             | ast::AlterAction::AlterSubEntity(_)
@@ -177,12 +174,10 @@ impl Analyzer<'_> {
                 return self.resolve_replica_action(action, object);
             }
 
-            ast::AlterAction::SetOptions { options, .. } => {
-                let target = OptionTarget::altered(object);
-                r::AlterAction::SetOptions {
-                    option_list: self.resolve_altered_options(options, target)?,
-                }
-            }
+            ast::AlterAction::SetOptions { options, .. } => r::AlterAction::SetOptions {
+                option_list: self
+                    .resolve_altered_options(options, OptionTarget::altered(object))?,
+            },
             ast::AlterAction::DropConstraint {
                 is_if_exists, name, ..
             } => {
@@ -219,13 +214,11 @@ impl Analyzer<'_> {
                 {
                     return Err(constraint_table_not_found(&fk.reference.path));
                 }
+                let resolved =
+                    self.resolve_added_constraint(constraint, table.as_deref(), *span)?;
                 r::AlterAction::AddConstraint(r::AddConstraintAction {
                     is_if_not_exists: *is_if_not_exists,
-                    constraint: self.resolve_added_constraint(
-                        constraint,
-                        table.as_deref(),
-                        *span,
-                    )?,
+                    constraint: resolved,
                     table,
                 })
             }
@@ -315,22 +308,24 @@ impl Analyzer<'_> {
             }
             _ => unreachable!("the caller passes an action on a replica"),
         };
-        let refusal = match object {
-            ast::AlterObject::Schema => refusal_for_a_schema.map(Cow::Borrowed),
+        let (before, refusal) = match object {
+            ast::AlterObject::Schema => {
+                let refusal = refusal_for_a_schema.map(|refusal| invalid!("{refusal}"));
+                (Before::Names, refusal)
+            }
             // `mixed_actions` refuses it.
-            ast::AlterObject::Connection => None,
+            ast::AlterObject::Connection => return Ok(resolved),
             // BigQuery reports an internal error for a statement with no other action.
             ast::AlterObject::ExternalSchema => {
-                Some("ALTER EXTERNAL SCHEMA supports only one SET OPTIONS action".into())
+                let refusal = "ALTER EXTERNAL SCHEMA supports only one SET OPTIONS action";
+                (Before::Rules, Some(invalid!("{refusal}")))
             }
-            _ => Some(format!("ALTER {} does not support {name}", object.sql()).into()),
+            _ => {
+                let refusal = invalid!("ALTER {} does not support {name}", object.sql());
+                (Before::Rules, Some(refusal))
+            }
         };
-        let before = match object {
-            ast::AlterObject::Schema => Before::Names,
-            _ => Before::Rules,
-        };
-        self.deferred_errors
-            .defer(before, refusal.map(|refusal| invalid!("{refusal}")));
+        self.deferred_errors.defer(before, refusal);
         Ok(resolved)
     }
 
@@ -439,11 +434,11 @@ impl Alter<'_> {
         } else {
             "RENAME COLUMN"
         };
-        Err(invalid!(
+        let name = action_name(action);
+        reject!(
             action.span(),
-            "ALTER TABLE does not support combining {} with {other}",
-            action_name(action)
-        ))
+            "ALTER TABLE does not support combining {name} with {other}"
+        )
     }
 }
 
@@ -494,7 +489,7 @@ pub(super) fn action_name(action: &ast::AlterAction) -> Cow<'static, str> {
             return format!("ALTER {}", a.entity_type.name).into();
         }
         ast::AlterAction::DropSubEntity { entity_type, .. } => {
-            return format!("DROP {}", entity_type.name).into();
+            return format!("DROP {entity_type}").into();
         }
     };
     name.into()

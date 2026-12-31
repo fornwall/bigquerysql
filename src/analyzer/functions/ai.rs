@@ -397,11 +397,7 @@ fn output_fields(fields: &[ast::StructColumnField], span: Span) -> Result<Vec<St
             );
         };
         if !names.insert(name.as_str()) {
-            reject!(
-                span,
-                "Duplicate field in option `output_schema`: {}",
-                name.name
-            );
+            reject!(span, "Duplicate field in option `output_schema`: {name}");
         }
         let (schema, kind, supported) = match &field.schema.kind {
             ast::ColumnSchemaKind::Array(element) => {

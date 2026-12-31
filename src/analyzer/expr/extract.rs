@@ -171,9 +171,8 @@ fn date_part_from_names(
         if part_value != DateTimestampPart::Week {
             reject!(
                 weekday.span,
-                "Date part arguments are not supported for {}, but found {}",
-                part_value.name(),
-                weekday.name
+                "Date part arguments are not supported for {}, but found {weekday}",
+                part_value.name()
             );
         }
         part_value = match weekday.name.to_upper().as_str() {
@@ -187,9 +186,8 @@ fn date_part_from_names(
             _ => {
                 reject!(
                     weekday.span,
-                    "A valid date part argument for {} is required, but found {}",
-                    part_value.name(),
-                    weekday.name
+                    "A valid date part argument for {} is required, but found {weekday}",
+                    part_value.name()
                 );
             }
         };

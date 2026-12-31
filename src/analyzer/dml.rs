@@ -598,7 +598,7 @@ fn listed_columns<'a>(
                 Some(_) => "INSERT has columns with duplicate name",
                 None => "MERGE has INSERT operation with duplicated column names",
             };
-            reject!(name.span, "{duplicate}: {}", name.name);
+            reject!(name.span, "{duplicate}: {name}");
         }
         let mut matches = columns_named(scope, &name.name);
         let Some(named) = matches.next() else {
@@ -608,8 +608,7 @@ fn listed_columns<'a>(
             };
             return Err(not_found!(
                 name.span,
-                "Column {} is not present in {table}",
-                name.name
+                "Column {name} is not present in {table}"
             ));
         };
         if path.is_some() && matches.next().is_some() {

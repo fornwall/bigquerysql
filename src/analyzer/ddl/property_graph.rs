@@ -698,8 +698,7 @@ fn named_columns(columns: &ast::ColumnList, scan: &r::TableScan) -> Result<Vec<r
             find_column(scan, &name.name).cloned().ok_or_else(|| {
                 not_found!(
                     name.span,
-                    "Column '{}' not found in table '{}'",
-                    name.name,
+                    "Column '{name}' not found in table '{}'",
                     scan.path
                 )
             })

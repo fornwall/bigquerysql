@@ -357,9 +357,8 @@ impl Analyzer<'_> {
                 Some(element) => Lookup::Column(element),
                 None => reject!(
                     name.span,
-                    "Name {} in USING clause is a table alias, not a column name, on {side} side \
-                     of join",
-                    name.name
+                    "Name {name} in USING clause is a table alias, not a column name, on {side} side \
+                     of join"
                 ),
             },
             None => scope.lookup_column(&name.name),
@@ -379,13 +378,11 @@ impl Analyzer<'_> {
             }
             Lookup::Ambiguous => Err(invalid!(
                 name.span,
-                "Column {} in USING clause is ambiguous on {side} side of join",
-                name.name
+                "Column {name} in USING clause is ambiguous on {side} side of join"
             )),
             Lookup::NotFound => Err(not_found!(
                 name.span,
-                "Column {} in USING clause not found on {side} side of join",
-                name.name
+                "Column {name} in USING clause not found on {side} side of join"
             )),
             Lookup::Variable(_) | Lookup::Alias(_) | Lookup::Range(_) | Lookup::AccessError(_) => {
                 unreachable!("only columns were searched")

@@ -13,14 +13,17 @@ impl Analyzer<'_> {
                 stmt.object_kind.name()
             );
         }
+        let parameters = stmt.parameters.as_ref().map(|list| list.parameters.iter());
+        let types = parameters.map(|list| {
+            list.map(|parameter| self.resolve_drop_function_parameter(parameter))
+                .collect()
+        });
         Ok(r::Statement::Drop(r::DropStmt {
             object_kind: stmt.object_kind,
             is_if_exists: stmt.is_if_exists,
             name_path: identifier_vector(&stmt.name),
             drop_mode: stmt.drop_mode,
-            argument_types: (stmt.parameters.as_ref())
-                .map(|parameters| self.resolve_dropped_argument_types(parameters))
-                .transpose()?,
+            argument_types: types.transpose()?,
         }))
     }
 }

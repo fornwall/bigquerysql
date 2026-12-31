@@ -227,7 +227,7 @@ impl<'a> Analyzer<'a> {
         }
         let referenced = self
             .named_window(&base.name)
-            .ok_or_else(|| not_found!(base.span, "Unrecognized window alias {}", base.name))?;
+            .ok_or_else(|| not_found!(base.span, "Unrecognized window alias {base}"))?;
         if spec.partition_by.is_some() {
             reject!(
                 base.span,

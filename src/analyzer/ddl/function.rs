@@ -6,7 +6,7 @@ use crate::bigquery::post_resolver::TemporaryObjects;
 use crate::bigquery::routine_language::{REMOTE, SQL, UNDECLARED};
 use crate::bigquery::type_name::TypeNames;
 use crate::catalog::{
-    Column, TableValuedFunctionArgument, TableValuedFunctionArgumentKind,
+    Column, TableValuedFunctionArgument, TableValuedFunctionArgumentKind as Kind,
     TableValuedFunctionSignature,
 };
 
@@ -15,7 +15,7 @@ const ANY_STRING_ARGUMENT: &str = "Templated arguments with ANY STRING are not s
 #[derive(Clone)]
 pub(crate) struct FunctionArgument {
     pub(crate) name: String,
-    pub(crate) kind: TableValuedFunctionArgumentKind,
+    pub(crate) kind: Kind,
     pub(crate) argument_kind: r::ArgumentKind,
 }
 
@@ -108,9 +108,8 @@ fn table_function_language(
     if !language.name.eq_ignore_case(REMOTE) && stmt.returns.is_none() {
         reject!(
             stmt.span,
-            "TVF whose language is {} must specify a return type; only REMOTE TVF and SQL TVF can \
-             omit return type",
-            language.name
+            "TVF whose language is {language} must specify a return type; only REMOTE TVF and SQL TVF can \
+             omit return type"
         );
     }
     Ok(language.name.to_string())
@@ -119,10 +118,7 @@ fn table_function_language(
 impl FunctionArgument {
     /// The type of the parameter if it takes values of just one.
     pub(super) fn signature_type(&self) -> Option<Type> {
-        match &self.kind {
-            TableValuedFunctionArgumentKind::Scalar(ty) => Some(ty.clone()),
-            _ => None,
-        }
+        self.kind.scalar_type().cloned()
     }
 }
 
@@ -477,11 +473,11 @@ impl Analyzer<'_> {
         }
         let named = |output: &r::OutputColumn| {
             let name = if query.is_value_table {
-                "".into()
+                ""
             } else {
-                output.name.clone()
+                &*output.name
             };
-            (!is_internal_alias(&name)).then(|| Column::new(name, output.column.ty.clone()))
+            (!is_internal_alias(name)).then(|| Column::new(name, output.column.ty.clone()))
         };
         Ok(TableFunctionBody {
             schema: query.output_columns.iter().map(named).collect(),
@@ -501,7 +497,7 @@ impl Analyzer<'_> {
             let name = parameter_name(parameter)?;
             reject_malformed_parameter(parameter, is_aggregate)?;
             if !seen.insert(&name.name) {
-                reject!(name.span, "Duplicate argument name {}", name.name);
+                reject!(name.span, "Duplicate argument name {name}");
             }
             arguments.push(FunctionArgument {
                 name: name.name.to_string(),
@@ -520,7 +516,7 @@ impl Analyzer<'_> {
         &self,
         parameter: &ast::FunctionParameter,
         kind: DeclarationKind,
-    ) -> Result<TableValuedFunctionArgumentKind> {
+    ) -> Result<Kind> {
         if parameter.is_table() {
             if kind == DeclarationKind::ScalarFunction {
                 reject!(
@@ -560,11 +556,10 @@ impl Analyzer<'_> {
                     DeclarationKind::TableFunction => "table function signatures",
                     _ => "function arguments",
                 };
-                let ty = self.resolve_signature_type(ty, context, type_names)?;
-                TableValuedFunctionArgumentKind::Scalar(ty)
+                Kind::Scalar(self.resolve_signature_type(ty, context, type_names)?)
             }
             ast::FunctionParameterType::Table(schema) => {
-                TableValuedFunctionArgumentKind::RelationWithSchema(self.resolve_tvf_schema(
+                Kind::RelationWithSchema(self.resolve_tvf_schema(
                     schema,
                     type_names,
                     "Invalid table argument for table-valued function: each column requires a \
@@ -573,46 +568,36 @@ impl Analyzer<'_> {
                 )?)
             }
             ast::FunctionParameterType::Templated(templated) => match templated.kind {
-                ast::TemplatedTypeKind::AnyTable => TableValuedFunctionArgumentKind::AnyRelation,
+                ast::TemplatedTypeKind::AnyTable => Kind::AnyRelation,
                 ast::TemplatedTypeKind::AnyString if kind != DeclarationKind::Procedure => {
                     reject!(templated.span, "{ANY_STRING_ARGUMENT}");
                 }
-                _ => TableValuedFunctionArgumentKind::AnyScalar,
+                _ => Kind::AnyScalar,
             },
         })
     }
 
-    pub(super) fn resolve_dropped_argument_types(
+    pub(super) fn resolve_drop_function_parameter(
         &self,
-        parameters: &ast::FunctionParameters,
-    ) -> Result<Vec<Type>> {
-        let parameters = parameters.parameters.iter();
-        parameters
-            .map(|parameter| self.resolve_drop_function_parameter(parameter))
-            .collect()
-    }
-
-    fn resolve_drop_function_parameter(&self, parameter: &ast::FunctionParameter) -> Result<Type> {
+        parameter: &ast::FunctionParameter,
+    ) -> Result<Type> {
         reject_type_alias(parameter, "DROP FUNCTION")?;
         match &parameter.ty {
             ast::FunctionParameterType::Simple(ty) => {
                 self.resolve_signature_type(ty, "function arguments", TypeNames::WithInt64Aliases)
             }
             ast::FunctionParameterType::Templated(templated) if !parameter.is_table() => {
-                Err(invalid!(
-                    templated.span,
-                    "{}",
-                    match templated.kind {
-                        ast::TemplatedTypeKind::AnyString => ANY_STRING_ARGUMENT,
-                        ast::TemplatedTypeKind::AnyType => {
-                            "Templated arguments in DROP FUNCTION are not supported yet"
-                        }
-                        _ => {
-                            "Templated arguments other than ANY TYPE or ANY TABLE in DROP FUNCTION \
-                             are not supported yet"
-                        }
+                let message = match templated.kind {
+                    ast::TemplatedTypeKind::AnyString => ANY_STRING_ARGUMENT,
+                    ast::TemplatedTypeKind::AnyType => {
+                        "Templated arguments in DROP FUNCTION are not supported yet"
                     }
-                ))
+                    _ => {
+                        "Templated arguments other than ANY TYPE or ANY TABLE in DROP FUNCTION are \
+                         not supported yet"
+                    }
+                };
+                reject!(templated.span, "{message}")
             }
             ast::FunctionParameterType::Templated(_) | ast::FunctionParameterType::Table(_) => {
                 Err(Error::unsupported(
@@ -719,56 +704,48 @@ impl Analyzer<'_> {
 
         let mut chosen = Vec::with_capacity(required.len());
         for column in required {
-            let index = if required_is_value_table || query.is_value_table {
-                0
-            } else {
-                let mut matches = provided
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, output)| output.name.eq_ignore_case(&column.name));
-                let problem = match (matches.next(), matches.next()) {
-                    (Some((index, _)), None) => Ok(index),
-                    (Some(_), Some(_)) => Err("returned multiple times"),
-                    (None, _) => Err("not returned"),
-                };
-                problem.map_err(|problem| {
-                    invalid!(
-                        at,
-                        "Required column name {} {problem} from SQL body of CREATE TABLE FUNCTION \
-                         statement",
-                        column.name
-                    )
-                })?
+            let Column { name, ty, .. } = column;
+            let mut matches =
+                (0..provided.len()).filter(|at| provided[*at].name.eq_ignore_case(name));
+            let problem = match (matches.next(), matches.next()) {
+                _ if required_is_value_table || query.is_value_table => Ok(0),
+                (Some(index), None) => Ok(index),
+                (Some(_), Some(_)) => Err("returned multiple times"),
+                (None, _) => Err("not returned"),
             };
-            let output = &provided[index];
-            if output.column.collation.is_specified() {
+            let index = problem.map_err(|problem| {
+                invalid!(
+                    at,
+                    "Required column name {name} {problem} from SQL body of CREATE TABLE FUNCTION \
+                     statement"
+                )
+            })?;
+            let output = &provided[index].column;
+            if output.collation.is_specified() {
                 let column_name = if required_is_value_table {
                     "value-table column".to_string()
                 } else {
-                    format!("output column {}", column.name)
+                    format!("output column {name}")
                 };
                 reject!(
                     at,
                     "Collation {} on {column_name} is not allowed when an explicit result schema \
                      is present",
-                    collation_debug(&output.column.collation)
+                    collation_debug(&output.collation)
                 );
             }
-            if !types::implicitly_coerces_to(
-                &r::Expr::local_column_ref(output.column.clone()),
-                &column.ty,
-            ) {
+            if !types::implicitly_coerces_to(&r::Expr::local_column_ref(output.clone()), ty) {
                 let (column_name, role) = if required_is_value_table {
                     ("Value-table column".to_string(), "the value-table column")
                 } else {
-                    (format!("Column {}", column.name), "this column")
+                    (format!("Column {name}"), "this column")
                 };
                 return Err(mismatch!(
                     at,
-                    "{column_name} for the output table of a CREATE TABLE FUNCTION statement \
-                         has type {}, but the SQL body provides incompatible type {} for {role}",
-                    column.ty.short_type_name(),
-                    output.column.ty.short_type_name()
+                    "{column_name} for the output table of a CREATE TABLE FUNCTION statement has \
+                     type {}, but the SQL body provides incompatible type {} for {role}",
+                    ty.short_type_name(),
+                    output.ty.short_type_name()
                 ));
             }
             chosen.push((index, column));
@@ -858,13 +835,8 @@ fn aggregate_argument_outside_aggregate(expr: &r::Expr) -> Option<(&str, Option<
 }
 
 fn is_templated(arguments: &[FunctionArgument]) -> bool {
-    arguments.iter().any(|argument| {
-        matches!(
-            argument.kind,
-            TableValuedFunctionArgumentKind::AnyScalar
-                | TableValuedFunctionArgumentKind::AnyRelation
-        )
-    })
+    let mut kinds = arguments.iter().map(|argument| &argument.kind);
+    kinds.any(|kind| matches!(kind, Kind::AnyScalar | Kind::AnyRelation))
 }
 
 fn reject_query_parameter(body: Node<'_>, name: &ast::PathExpression) -> Result<()> {
@@ -886,7 +858,7 @@ pub(super) fn reject_query_parameter_in_body(
         return Ok(());
     };
     let written = match parameter.name {
-        Some(name) => format!("@{}", name.name),
+        Some(name) => format!("@{name}"),
         None => "?".to_owned(),
     };
     reject!(
@@ -903,13 +875,10 @@ pub(crate) fn relation_argument<'a>(
     arguments: &'a [FunctionArgument],
     name: &str,
 ) -> Option<&'a FunctionArgument> {
-    arguments.iter().find(|argument| {
-        argument.name.eq_ignore_case(name)
-            && matches!(
-                argument.kind,
-                TableValuedFunctionArgumentKind::RelationWithSchema { .. }
-            )
-    })
+    let mut named = arguments
+        .iter()
+        .filter(|argument| argument.name.eq_ignore_case(name));
+    named.find(|argument| matches!(argument.kind, Kind::RelationWithSchema(_)))
 }
 
 pub(crate) fn scalar_argument<'a>(
@@ -917,7 +886,7 @@ pub(crate) fn scalar_argument<'a>(
     name: &str,
 ) -> Option<(&'a str, &'a Type, r::ArgumentKind)> {
     arguments.iter().find_map(|argument| match &argument.kind {
-        TableValuedFunctionArgumentKind::Scalar(ty) if argument.name.eq_ignore_case(name) => {
+        Kind::Scalar(ty) if argument.name.eq_ignore_case(name) => {
             Some((argument.name.as_str(), ty, argument.argument_kind))
         }
         _ => None,

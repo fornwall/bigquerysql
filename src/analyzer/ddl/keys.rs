@@ -21,14 +21,12 @@ impl Analyzer<'_> {
                     key = Some(self.resolve_primary_key_spec(pk, columns)?);
                 }
                 ast::TableElement::Column(column) => {
-                    let mut attributes =
-                        column_attributes(&column.schema).filter_map(|a| match a {
-                            ast::ColumnAttribute::PrimaryKey { enforced, span } => {
-                                Some((*enforced, *span))
-                            }
-                            _ => None,
-                        });
-                    let Some((enforced, _)) = attributes.next() else {
+                    let attributes = column_attributes(&column.schema);
+                    let mut attributes = attributes.filter_map(|attribute| match attribute {
+                        ast::ColumnAttribute::PrimaryKey { enforced, .. } => Some(*enforced),
+                        _ => None,
+                    });
+                    let Some(enforced) = attributes.next() else {
                         continue;
                     };
                     if key.is_some() || attributes.next().is_some() {
@@ -56,26 +54,24 @@ impl Analyzer<'_> {
         let mut column_name_list: Vec<String> = Vec::new();
         let mut column_names = NameSet::default();
         for element in pk.elements.iter().flat_map(|list| list.iter()) {
-            if !column_names.insert(&element.name.name) {
+            let (name, at) = (&element.name.name, element.span);
+            if !column_names.insert(name) {
                 reject!(
-                    element.span,
-                    "Duplicate column {} specified in PRIMARY KEY of CREATE TABLE",
-                    element.name.name
+                    at,
+                    "Duplicate column {name} specified in PRIMARY KEY of CREATE TABLE"
                 );
             }
-            column_name_list.push(element.name.name.to_string());
+            column_name_list.push(name.to_string());
             if columns.is_empty() {
                 continue;
             }
-            let Some(offset) = column_offset(columns, &element.name.name) else {
-                return Err(not_found!(
-                    element.span,
-                    "Unsupported primary key column {} either does not exist or is a \
-                         pseudocolumn",
-                    element.name.name
-                ));
-            };
-            column_offset_list.push(offset);
+            column_offset_list.push(column_offset(columns, name).ok_or_else(|| {
+                not_found!(
+                    at,
+                    "Unsupported primary key column {name} either does not exist or is a \
+                     pseudocolumn"
+                )
+            })?);
         }
         let options =
             self.resolve_options_list(pk.options.as_ref(), OptionTarget::TableConstraint)?;
@@ -92,16 +88,13 @@ impl Analyzer<'_> {
     }
 
     fn defer_primary_key_error(&mut self, enforced: bool, has_options: bool) {
-        self.deferred_errors.defer(
-            Before::Declaration,
-            if enforced {
-                invalid!("Enforcement of primary keys is not supported")
-            } else if has_options {
-                invalid!("Primary key options are not supported")
-            } else {
-                return;
-            },
-        );
+        let refused = match (enforced, has_options) {
+            (true, _) => "Enforcement of primary keys is",
+            (false, true) => "Primary key options are",
+            (false, false) => return,
+        };
+        let error = invalid!("{refused} not supported");
+        self.deferred_errors.defer(Before::Declaration, error);
     }
 
     fn defer_foreign_key_error(
@@ -174,7 +167,7 @@ impl Analyzer<'_> {
                 if let Some(name) = constraint_name
                     && !names.insert(&name.name)
                 {
-                    reject!(span, "Duplicate constraint name {}", name.name);
+                    reject!(span, "Duplicate constraint name {name}");
                 }
                 out.push(key);
             }
@@ -226,44 +219,35 @@ impl Analyzer<'_> {
         let mut seen_referencing = NameSet::default();
         let mut seen_referenced = NameSet::default();
         for (from, to) in referencing.iter().zip(referenced) {
-            if !seen_referencing.insert(&from.name) {
-                reject!(from.span, "Duplicate foreign key column name");
+            let (from, from_span, to, to_span) = (&from.name, from.span, &to.name, to.span);
+            if !seen_referencing.insert(from) {
+                reject!(from_span, "Duplicate foreign key column name");
             }
-            if !seen_referenced.insert(&to.name) {
-                reject!(to.span, "Duplicate referenced column name");
+            if !seen_referenced.insert(to) {
+                reject!(to_span, "Duplicate referenced column name");
             }
-            let Some(offset) = column_offset(columns, &from.name) else {
+            let Some(offset) = column_offset(columns, from) else {
                 return Err(not_found!(
-                    from.span,
-                    "Unsupported foreign key column {} either does not exist or is a \
-                         pseudocolumn",
-                    from.name
+                    from_span,
+                    "Unsupported foreign key column {from} either does not exist or is a \
+                     pseudocolumn"
                 ));
             };
             let (name, referencing_type) = columns[offset];
             key.referencing_column_offset_list.push(offset);
             key.referencing_column_list.push(name.to_string());
 
-            let mut matches = table
-                .columns
-                .iter()
-                .enumerate()
-                .filter(|(_, c)| c.name.eq_ignore_case(&to.name));
+            let is_named = |at: &usize| table.columns[*at].name.eq_ignore_case(to);
+            let mut matches = (0..table.columns.len()).filter(is_named);
             let referenced_offset = match (matches.next(), matches.next()) {
-                (Some((i, _)), None) => i,
-                (Some(_), Some(_)) => {
-                    reject!(
-                        to.span,
-                        "Column name {} found more than once in {table_name}",
-                        to.name
-                    );
-                }
-                _ => {
-                    return Err(not_found!(
-                        to.span,
-                        "Column name {} not found in {table_name}",
-                        to.name
-                    ));
+                (Some(offset), None) => offset,
+                (Some(_), Some(_)) => reject!(
+                    to_span,
+                    "Column name {to} found more than once in {table_name}"
+                ),
+                (None, _) => {
+                    let message = format!("Column name {to} not found in {table_name}");
+                    return Err(not_found!(to_span, "{message}"));
                 }
             };
             key.referenced_column_offset_list.push(referenced_offset);
@@ -272,18 +256,15 @@ impl Analyzer<'_> {
             if !supports_equality(referencing_type, referenced_type) {
                 if !types::supports_equality(referencing_type) {
                     return Err(mismatch!(
-                        from.span,
-                        "The type of the referencing column {} does not support equality \
-                             ('=') and therefore is not compatible with foreign keys",
-                        from.name
+                        from_span,
+                        "The type of the referencing column {from} does not support equality \
+                         ('=') and therefore is not compatible with foreign keys"
                     ));
                 }
                 reject!(
-                    to.span,
-                    "Referenced column {} from {table_name} is not compatible with the \
-                     referencing column {}",
-                    to.name,
-                    from.name
+                    to_span,
+                    "Referenced column {to} from {table_name} is not compatible with the \
+                     referencing column {from}"
                 );
             }
         }

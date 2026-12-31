@@ -203,9 +203,8 @@ impl Analyzer<'_> {
                 format!("{problem}; {}", failed_to_set(option.name))
             } else {
                 format!(
-                    "Option {} value has type {found} which cannot be coerced to expected type \
-                     {expected}",
-                    name.name
+                    "Option {name} value has type {found} which cannot be coerced to expected type \
+                     {expected}"
                 )
             }
         };

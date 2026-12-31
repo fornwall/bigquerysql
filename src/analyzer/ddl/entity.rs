@@ -33,11 +33,8 @@ fn reject_entity_alter_action(entity: &Entity, action: &ast::AlterAction) -> Res
             format!("does not support {}", alter::action_name(action))
         }
     };
-    Err(invalid!(
-        action.span(),
-        "ALTER {} {restriction}",
-        entity.sql
-    ))
+    let name = entity.sql;
+    Err(invalid!(action.span(), "ALTER {name} {restriction}"))
 }
 
 impl Analyzer<'_> {
@@ -50,11 +47,8 @@ impl Analyzer<'_> {
         let statement = format!("CREATE {}", stmt.entity_type.name);
         let create_mode = create_mode(stmt.span, stmt.head, &statement)?;
         if is_temp(stmt.span, stmt.head, &statement)? {
-            reject!(
-                stmt.span,
-                "CREATE TEMP {} is not supported",
-                stmt.entity_type.name
-            );
+            let entity = &stmt.entity_type.name;
+            reject!(stmt.span, "CREATE TEMP {entity} is not supported");
         }
         let body = (stmt.body.as_ref())
             .map(|body| self.resolve_entity_body(body))
@@ -135,28 +129,26 @@ impl Analyzer<'_> {
             reject_entity_alter_action(entity, action)?;
         }
         entity.check_statement("ALTER", stmt.span)?;
-        let alter_action_list = actions
-            .iter()
-            .map(|action| match action {
-                ast::AlterAction::SetOptions { options, .. } => Ok(r::AlterAction::SetOptions {
+        let mut alter_action_list = Vec::with_capacity(actions.len());
+        for action in actions {
+            alter_action_list.push(match action {
+                ast::AlterAction::SetOptions { options, .. } => r::AlterAction::SetOptions {
                     option_list: self.resolve_options_list(Some(options), entity.alter_options)?,
-                }),
-                ast::AlterAction::SetCondition { condition, .. } => {
-                    Ok(r::AlterAction::SetCondition {
-                        condition: self.resolve_data_policy_condition(
-                            condition,
-                            "SET CONDITION",
-                            "Query parameters cannot be used inside SET CONDITION expression of \
-                             ALTER DATA_POLICY statement",
-                        )?,
-                    })
-                }
-                ast::AlterAction::SetAs { body, .. } => Ok(r::AlterAction::SetAs {
+                },
+                ast::AlterAction::SetCondition { condition, .. } => r::AlterAction::SetCondition {
+                    condition: self.resolve_data_policy_condition(
+                        condition,
+                        "SET CONDITION",
+                        "Query parameters cannot be used inside SET CONDITION expression of ALTER \
+                         DATA_POLICY statement",
+                    )?,
+                },
+                ast::AlterAction::SetAs { body, .. } => r::AlterAction::SetAs {
                     body: self.resolve_entity_body(body)?,
-                }),
+                },
                 _ => unreachable!("`reject_entity_alter_action` allows no other action"),
-            })
-            .collect::<Result<_>>()?;
+            });
+        }
         Ok(r::Statement::AlterEntity(r::AlterEntityStmt {
             name_path: stmt.name.as_ref().map_or_default(identifier_vector),
             alter_action_list,
