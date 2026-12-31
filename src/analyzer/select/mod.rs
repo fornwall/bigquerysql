@@ -135,16 +135,20 @@ impl SelectKind {
         }
     }
 
-    /// The error for an item that lacks the call the operator exists for.
-    pub(super) fn missing_call(self, calls: CallKinds) -> Option<&'static str> {
+    /// Rejects an expression without the call that the operator exists for.
+    pub(super) fn require_call(self, at: Span, calls: impl Fn() -> CallKinds) -> Result<()> {
         match self {
-            Self::PipeAggregate if !calls.aggregate => {
-                Some("Pipe AGGREGATE cannot include non-aggregate expressions")
+            Self::PipeAggregate if !calls().aggregate => {
+                reject!(
+                    at,
+                    "Pipe AGGREGATE cannot include non-aggregate expressions"
+                )
             }
-            Self::PipeWindow if !calls.analytic => Some(
-                "Pipe WINDOW expression must include a window function call (with an OVER clause)",
+            Self::PipeWindow if !calls().analytic => reject!(
+                at,
+                "Pipe WINDOW expression must include a window function call (with an OVER clause)"
             ),
-            _ => None,
+            _ => Ok(()),
         }
     }
 
@@ -602,7 +606,10 @@ impl Analyzer<'_> {
                     let null = r::Expr::literal(r::Value::Null, Type::Int64);
                     (null, ResolutionTrace::default())
                 } else {
-                    self.resolve_traced(kind.item_context(&name, expr), expr, scope)?
+                    let context = kind.item_context(&name, expr);
+                    let (resolved, trace) = self.resolve_traced(context, expr, scope)?;
+                    kind.require_call(expr.span(), || self.expr_calls(&resolved))?;
+                    (resolved, trace)
                 };
                 items.push(SelectItem {
                     name,
@@ -614,7 +621,7 @@ impl Analyzer<'_> {
                         trace,
                     },
                 });
-                self.reject_missing_call(kind, &items[items.len() - 1])
+                Ok(())
             }
         }
     }
@@ -722,14 +729,6 @@ impl Analyzer<'_> {
             distinct_sources,
             before_qualify,
         })
-    }
-
-    fn reject_missing_call(&self, kind: SelectKind, item: &SelectItem<'_>) -> Result<()> {
-        if item.calls_group_by_modifiers() {
-            return Ok(());
-        }
-        let message = kind.missing_call(self.select_item_calls(item));
-        message.map_or(Ok(()), |message| Err(invalid!(item.span(), "{message}")))
     }
 
     /// Adds the scans of the clauses after the select list, which resolved to `output`.

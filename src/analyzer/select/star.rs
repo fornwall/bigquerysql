@@ -150,8 +150,10 @@ impl Analyzer<'_> {
                 "SELECT {written} expands to zero columns after applying EXCEPT"
             );
         }
-        let mut expanded = items[before..].iter();
-        expanded.try_for_each(|item| self.reject_missing_call(kind, item))
+        for item in &items[before..] {
+            kind.require_call(item.span(), || self.expr_calls(&item.resolved))?;
+        }
+        Ok(())
     }
 
     pub(crate) fn resolve_star_modifiers<'a, 'n>(

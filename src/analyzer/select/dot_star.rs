@@ -46,9 +46,7 @@ impl Analyzer<'_> {
             );
         }
         let calls = self.expr_calls(&resolved);
-        if let Some(message) = kind.missing_call(calls) {
-            reject!(expr.span(), "{message}");
-        }
+        kind.require_call(expr.span(), || calls)?;
         let Type::Struct(fields) = resolved.ty() else {
             return Err(mismatch!(
                 span,
