@@ -8,29 +8,18 @@ impl Analyzer<'_> {
         working_names: &[NamedColumn],
     ) -> Scope {
         let mut scope = self.graph_scope(&shared_names(names.iter().cloned()));
-        let blocked: Vec<_> = self
-            .graph
-            .call_captures
-            .iter()
-            .chain(working_names)
-            .filter(|previous| {
-                !names
-                    .iter()
-                    .any(|local| local.name.eq_ignore_case(&previous.name))
-            })
-            .map(|previous| {
-                let name =
-                    crate::encoding::literal::to_single_quoted_string_literal(&previous.name);
-                (
-                    previous.name.to_string(),
-                    format!(
-                        "Name {name}, defined in the previous statement, can only be referenced \
-                         in the outermost WHERE clause of MATCH"
-                    )
-                    .into(),
-                )
-            })
-            .collect();
+        let mut blocked = Vec::new();
+        for NamedColumn { name, .. } in self.graph.call_captures.iter().chain(working_names) {
+            if names.iter().any(|local| local.name.eq_ignore_case(name)) {
+                continue;
+            }
+            let quoted = crate::encoding::literal::to_single_quoted_string_literal(name);
+            let error = format!(
+                "Name {quoted}, defined in the previous statement, can only be referenced in the \
+                 outermost WHERE clause of MATCH"
+            );
+            blocked.push((name.to_string(), error.into()));
+        }
         if !blocked.is_empty() {
             scope.name_errors = Rc::new(blocked);
         }
@@ -52,8 +41,8 @@ impl Analyzer<'_> {
             ..ExprContext::from("WHERE clause")
         };
         let resolved = self.resolve_expr_in(context, expr, scope)?;
-        self.coerce_to_bool(resolved, "WHERE clause", expr.span())
-            .map(Some)
+        let predicate = self.coerce_to_bool(resolved, "WHERE clause", expr.span())?;
+        Ok(Some(predicate))
     }
 
     pub(super) fn merge_reversed_multiply_declared_names(
@@ -65,12 +54,9 @@ impl Analyzer<'_> {
         let mut declared = self.graph.call_captures.clone();
         declared.extend(pattern_names.into_iter().rev());
         declared.extend(working_names.iter().rev().cloned());
-        let (mut names, filter) = self.resolve_multiply_declared_graph_names(
-            &declared,
-            Some(self.graph.call_captures.len()),
-            span,
-            "GraphPattern",
-        )?;
+        let captured = Some(self.graph.call_captures.len());
+        let (mut names, filter) =
+            self.resolve_multiply_declared_graph_names(&declared, captured, span, "GraphPattern")?;
         names.reverse();
         Ok((names, filter))
     }
@@ -88,10 +74,10 @@ impl Analyzer<'_> {
         let mut unique = Vec::<(&NamedColumn, bool)>::new();
         let mut equalities = Vec::new();
         for (index, named) in names.iter().enumerate() {
-            let is_correlated = captured.is_some_and(|captured| index < captured);
-            let Some(&(first, first_is_correlated)) = unique
-                .iter()
-                .find(|(existing, _)| existing.name.eq_ignore_case(&named.name))
+            let (name, is_correlated) = (&named.name, captured.is_some_and(|it| index < it));
+            let mut known = unique.iter();
+            let Some(&(first, first_is_correlated)) =
+                known.find(|(known, _)| known.name.eq_ignore_case(name))
             else {
                 unique.push((named, is_correlated));
                 continue;
@@ -100,15 +86,14 @@ impl Analyzer<'_> {
                 _ if first_is_correlated => {}
                 [true, true] => reject!(
                     span,
-                    "Variable name: {} is ambiguous group variable in the {ast_node_name}",
-                    named.name
+                    "Variable name: {name} is ambiguous group variable in the {ast_node_name}"
                 ),
                 [false, false] => {}
                 _ if captured.is_none() => {}
                 _ => reject!(
                     span,
-                    "Variable name: {} cannot be used in both quantified and unquantified patterns",
-                    named.name
+                    "Variable name: {name} cannot be used in both quantified and unquantified \
+                     patterns"
                 ),
             }
             let (Type::GraphElement(first_type), Type::GraphElement(next_type)) =
@@ -116,40 +101,33 @@ impl Analyzer<'_> {
             else {
                 reject!(
                     span,
-                    "`{}` is not a graph element column and cannot be redeclared",
-                    named.name
+                    "`{name}` is not a graph element column and cannot be redeclared"
                 );
             };
             if captured.is_some() && first_type.kind != next_type.kind {
                 reject!(
                     span,
-                    "Cannot multiply declare an element as both a node and an edge pattern: `{}`",
-                    named.name
+                    "Cannot multiply declare an element as both a node and an edge pattern: \
+                     `{name}`"
                 );
             }
-            equalities.push(self.resolve_operator(
-                BuiltinFunction::InternalEqual,
-                vec![
-                    r::Expr::ColumnRef {
-                        column: first.column.clone(),
-                        is_correlated: first_is_correlated,
-                    },
-                    r::Expr::ColumnRef {
-                        column: named.column.clone(),
-                        is_correlated,
-                    },
-                ],
-                ArgumentSpans::UNKNOWN,
-                span,
-            )?);
+            let sides = [(first, first_is_correlated), (named, is_correlated)];
+            let sides = sides.map(|(NamedColumn { column, .. }, is_correlated)| {
+                let column = column.clone();
+                r::Expr::ColumnRef {
+                    column,
+                    is_correlated,
+                }
+            });
+            let equal = BuiltinFunction::InternalEqual;
+            let unknown = ArgumentSpans::UNKNOWN;
+            equalities.push(self.resolve_operator(equal, sides.into(), unknown, span)?);
         }
         let filter = self.conjunction(equalities, span)?;
-        let names = unique
+        let own = unique
             .into_iter()
-            .filter(|(_, is_correlated)| !is_correlated)
-            .map(|(named, _)| named.clone())
-            .collect();
-        Ok((names, filter))
+            .filter(|(_, is_correlated)| !is_correlated);
+        Ok((own.map(|(named, _)| named.clone()).collect(), filter))
     }
 }
 

@@ -33,10 +33,11 @@ pub(crate) fn is_error_call(e: &r::Expr) -> bool {
 }
 
 pub(crate) fn is_untyped_parameter(e: &r::Expr) -> bool {
+    use r::ParameterDeclaration::UndeclaredUntyped;
     matches!(
         e,
         r::Expr::Parameter {
-            declaration: r::ParameterDeclaration::UndeclaredUntyped(_),
+            declaration: UndeclaredUntyped(_),
             ..
         }
     )
@@ -75,11 +76,8 @@ pub(crate) fn retype_error_call(
 }
 
 pub(crate) fn collapse_explicit_literal_struct(fields: Vec<r::Expr>, ty: Type) -> r::Expr {
-    let values: Option<Vec<r::Value>> = fields
-        .iter()
-        .map(|e| e.as_literal().filter(|_| !is_literal(e)).cloned())
-        .collect();
-    match values {
+    let explicit = |e: &r::Expr| e.as_literal().filter(|_| !is_literal(e)).cloned();
+    match fields.iter().map(explicit).collect() {
         Some(values) => r::Expr::typed_literal(r::Value::Struct(values), ty),
         None => r::Expr::MakeStruct { fields, ty },
     }

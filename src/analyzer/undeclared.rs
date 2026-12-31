@@ -17,10 +17,8 @@ struct Entries {
 
 impl UndeclaredParameterLog {
     pub(super) fn record_untyped(&self, binding: &r::ParameterBinding, span: Span) {
-        self.entries
-            .borrow_mut()
-            .untyped
-            .insert(span.start, Some((binding.clone(), span)));
+        let untyped = &mut self.entries.borrow_mut().untyped;
+        untyped.insert(span.start, Some((binding.clone(), span)));
     }
 
     pub(super) fn assign(&self, expr: &r::Expr, target: &Type) -> Option<r::Expr> {
@@ -34,9 +32,7 @@ impl UndeclaredParameterLog {
         };
         let mut entries = self.entries.borrow_mut();
         entries.untyped.insert(span.start, None);
-        entries
-            .inferred
-            .push((binding.clone(), *span, target.clone()));
+        (entries.inferred).push((binding.clone(), *span, target.clone()));
         Some(r::Expr::Parameter {
             binding: binding.clone(),
             ty: target.clone(),

@@ -89,10 +89,10 @@ fn converted_value(
                 unreachable!("a struct value's literal carries a STRUCT type")
             };
             let mut converted: Vec<r::Value> = Vec::with_capacity(values.len());
-            for (index, value_of_field) in values.iter().enumerate() {
-                let field =
-                    r::Expr::literal(value_of_field.clone(), source_fields[index].ty.clone());
-                match add_cast_or_convert_literal(field, &target_fields[index].ty, env, at) {
+            let fields = source_fields.iter().zip(&**target_fields);
+            for (field, (source, target_field)) in values.iter().zip(fields) {
+                let field = r::Expr::literal(field.clone(), source.ty.clone());
+                match add_cast_or_convert_literal(field, &target_field.ty, env, at) {
                     Ok(r::Expr::Literal { value, .. }) => converted.push(value),
                     Ok(_) => return Err(unsupported_coercion(ty, target)),
                     Err(error) if error.is_unsupported() => return Err(error),
@@ -135,11 +135,10 @@ pub(crate) fn add_cast_or_convert_literal_with_collation(
         return Ok(expr);
     }
     if let r::Expr::Cast {
-        collation: cast_collation,
-        ..
+        collation: of_cast, ..
     } = &mut expr
     {
-        *cast_collation = collation;
+        *of_cast = collation;
         return Ok(expr);
     }
     Ok(r::Expr::collated_cast(expr, target.clone(), collation))
@@ -174,8 +173,7 @@ fn enum_literal_coercion_failure(name: &str, enum_type: &EnumType, error: Error)
     let suggestion = expr::suggestion::closest_name(&name.to_upper(), values);
     let mut error = error.suggesting(suggestion.map(|value| format!("'{value}'")));
     if suggestion.is_some_and(|value| value.eq_ignore_case(name)) {
-        let note = " (Note: ENUM values are case sensitive)";
-        error.message_mut().push_str(note);
+        (error.message_mut()).push_str(" (Note: ENUM values are case sensitive)");
     }
     error
 }

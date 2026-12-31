@@ -139,19 +139,13 @@ impl Analyzer<'_> {
     ) -> Result<Option<r::Expr>> {
         let mut equalities = Vec::with_capacity(specification.properties.len());
         for property in &specification.properties {
-            let access = property_access(
-                graph,
-                r::Expr::local_column_ref(element.column.clone()),
-                &property.name.name,
-                property.name.span,
-            )?;
+            let ast::Identifier { name, span } = &property.name;
+            let element = r::Expr::local_column_ref(element.column.clone());
+            let access = property_access(graph, element, name, *span)?;
             let value = self.resolve_expr_in("Property value expr", &property.value, scope)?;
-            equalities.push(self.resolve_operator(
-                BuiltinFunction::InternalEqual,
-                vec![access, value],
-                ArgumentSpans::Each(vec![None, Some(property.span)]),
-                property.span,
-            )?);
+            let (at, equal) = (property.span, BuiltinFunction::InternalEqual);
+            let spans = ArgumentSpans::Each(vec![None, Some(at)]);
+            equalities.push(self.resolve_operator(equal, vec![access, value], spans, at)?);
         }
         self.conjunction(equalities, specification.span)
     }
@@ -186,10 +180,8 @@ pub(super) fn resolve_label_expr(
     let parse_location = None;
     let labeled = r::GraphLabelExpr::Wildcard { parse_location };
     let unlabeled = unwritten_label_expr(ast::GraphLabelOp::Not, vec![labeled.clone()]);
-    Ok(unwritten_label_expr(
-        ast::GraphLabelOp::Or,
-        vec![labeled, unlabeled],
-    ))
+    let either = vec![labeled, unlabeled];
+    Ok(unwritten_label_expr(ast::GraphLabelOp::Or, either))
 }
 
 pub(super) fn unwritten_label_expr(
@@ -212,31 +204,22 @@ pub(in crate::analyzer::graph) fn label_expr(
     match expr {
         ast::GraphLabelExpr::Wildcard { .. } => Ok(r::GraphLabelExpr::Wildcard { parse_location }),
         ast::GraphLabelExpr::Label(ast_label) => {
-            let name = ast_label.name.as_str();
+            let (name, at) = (ast_label.name.as_str(), ast_label.span);
             let Some(label) = graph.label(name) else {
-                reject!(
-                    ast_label.span,
-                    "Label {name} not found in property graph {}",
-                    graph.name_path.last().map_or("", String::as_str)
-                );
+                let graph = graph.name_path.last().map_or("", String::as_str);
+                reject!(at, "Label {name} not found in property graph {graph}");
             };
             let mut nodes = graph.node_tables.iter();
-            let mut edges = graph.edge_tables.iter();
+            let mut edges = graph.edge_tables.iter().map(|table| &table.element);
             let (applies, used, valid) = match kind {
-                GraphElementKind::Node => {
-                    (nodes.any(|table| has_label(table, label)), "node", "edge")
-                }
-                GraphElementKind::Edge => (
-                    edges.any(|table| has_label(&table.element, label)),
-                    "edge",
-                    "node",
-                ),
+                GraphElementKind::Node => (nodes.any(|it| has_label(it, label)), "node", "edge"),
+                GraphElementKind::Edge => (edges.any(|it| has_label(it, label)), "edge", "node"),
             };
             if !applies {
+                let name = &label.name;
                 reject!(
-                    ast_label.span,
-                    "Label {} is only valid for {valid}s, but used here on a {used}",
-                    label.name
+                    at,
+                    "Label {name} is only valid for {valid}s, but used here on a {used}"
                 );
             }
             Ok(r::GraphLabelExpr::Label {
@@ -246,11 +229,10 @@ pub(in crate::analyzer::graph) fn label_expr(
         }
         ast::GraphLabelExpr::Operation(operation) => {
             let operands = operation.operands.iter();
+            let operands = operands.map(|operand| label_expr(graph, operand, kind));
             Ok(r::GraphLabelExpr::Nary {
                 op: operation.op,
-                operand_list: operands
-                    .map(|operand| label_expr(graph, operand, kind))
-                    .collect::<Result<_>>()?,
+                operand_list: operands.collect::<Result<_>>()?,
                 parse_location,
             })
         }
@@ -268,11 +250,8 @@ fn matching_tables<T: ?Sized>(
     element: impl Fn(&T) -> &GraphElementTable,
     label_expr: &r::GraphLabelExpr,
 ) -> Vec<Arc<T>> {
-    let mut matching: Vec<_> = tables
-        .iter()
-        .filter(|table| label_expr_matches(label_expr, element(table)))
-        .cloned()
-        .collect();
+    let matches = |table: &&Arc<T>| label_expr_matches(label_expr, element(table));
+    let mut matching = Vec::from_iter(tables.iter().filter(matches).cloned());
     stable_sort::sort_by(&mut matching, |left, right| {
         element(left).name.cmp(&element(right).name)
     });
@@ -286,9 +265,8 @@ fn label_expr_matches(expr: &r::GraphLabelExpr, element: &GraphElementTable) -> 
         r::GraphLabelExpr::Nary {
             op, operand_list, ..
         } => {
-            let mut matches = operand_list
-                .iter()
-                .map(|expr| label_expr_matches(expr, element));
+            let operands = operand_list.iter();
+            let mut matches = operands.map(|expr| label_expr_matches(expr, element));
             match op {
                 ast::GraphLabelOp::Not => matches.all(|matches| !matches),
                 ast::GraphLabelOp::And => matches.all(|matches| matches),
@@ -315,10 +293,6 @@ fn element_type<'a>(
             GraphPropertyType::new(name, ty.clone())
         }));
     }
-    Type::GraphElement(Arc::new(GraphElementType::new(
-        &graph.name_path,
-        kind,
-        element_table_names,
-        properties,
-    )))
+    let ty = GraphElementType::new(&graph.name_path, kind, element_table_names, properties);
+    Type::GraphElement(Arc::new(ty))
 }

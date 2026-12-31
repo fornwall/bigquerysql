@@ -18,11 +18,13 @@ impl Analyzer<'_> {
     ) -> Result<()> {
         let tables = root.catalog_table_paths();
         for (_, clause) in ast::catalog_paths::snapshots_in_source_order(&tables) {
-            if clause.expr.descendants().any(|node| {
-                matches!(
-                    node.as_expr(),
-                    Some(ast::Expr::NamedParameter { .. } | ast::Expr::PositionalParameter { .. })
-                )
+            let mut exprs = clause
+                .expr
+                .descendants()
+                .filter_map(ast::visit::Node::as_expr);
+            if exprs.any(|expr| {
+                use ast::Expr::{NamedParameter, PositionalParameter};
+                matches!(expr, NamedParameter { .. } | PositionalParameter { .. })
             }) {
                 self.resolve_snapshot_expression(clause)?;
             }
@@ -144,8 +146,6 @@ fn snapshot_cast_to_timestamp(expression: &r::Expr) -> Option<r::Expr> {
     if *expression.ty() == Type::Timestamp {
         return Some(expression.clone());
     }
-    if !types::explicit_cast_allowed(expression.ty(), &Type::Timestamp) {
-        return None;
-    }
-    Some(r::Expr::cast(expression.clone(), Type::Timestamp))
+    types::explicit_cast_allowed(expression.ty(), &Type::Timestamp)
+        .then(|| r::Expr::cast(expression.clone(), Type::Timestamp))
 }

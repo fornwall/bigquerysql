@@ -49,48 +49,47 @@ impl Analyzer<'_> {
             .transpose()?;
 
         let mut column_list = input.column_list().to_vec();
-        let weight_column = match suffix.and_then(|suffix| suffix.with_weight.as_ref()) {
-            None => None,
-            Some(weight) => {
-                let (alias, at) = match &weight.alias {
-                    Some(alias) => (alias.name.as_str(), alias.span),
-                    None => (WEIGHT_ALIAS, weight.span),
-                };
-                let column = self.new_column(WEIGHT_PRODUCER, alias, Type::Float64);
-                column_list.push(column.clone());
-                array::add_value_table_column(&mut scope, &column, at)?;
-                Some(column)
-            }
+        let weight = suffix.and_then(|suffix| suffix.with_weight.as_ref());
+        let weight_column = if let Some(weight) = weight {
+            let (alias, at) = match &weight.alias {
+                Some(alias) => (alias.name.as_str(), alias.span),
+                None => (WEIGHT_ALIAS, weight.span),
+            };
+            let column = self.new_column(WEIGHT_PRODUCER, alias, Type::Float64);
+            column_list.push(column.clone());
+            array::add_value_table_column(&mut scope, &column, at)?;
+            Some(column)
+        } else {
+            None
         };
 
-        Ok((
-            r::Scan::Sample(Box::new(r::SampleScan {
-                input_scan: r::Spine::new(input),
-                method: sample.method.name.to_lower(),
-                size,
-                unit,
-                repeatable_argument,
-                weight_column,
-                column_list,
-            })),
-            scope,
-        ))
+        let scan = r::SampleScan {
+            input_scan: r::Spine::new(input),
+            method: sample.method.name.to_lower(),
+            size,
+            unit,
+            repeatable_argument,
+            weight_column,
+            column_list,
+        };
+        Ok((r::Scan::Sample(Box::new(scan)), scope))
     }
 
     fn resolve_sample_percent(&mut self, size: &ast::Expr) -> Result<r::Expr> {
         let resolved = self.resolve_expr_in("TABLESAMPLE clause", size, &Scope::default())?;
+        let at = size.span();
         let is_number = matches!(resolved.ty(), Type::Int64 | Type::Float64);
         let in_range = match resolved.as_literal() {
             Some(r::Value::Int64(value)) => (0..=100).contains(value),
             Some(r::Value::Float64(value)) => (0.0..=100.0).contains(value),
             None if is_number && matches!(resolved, r::Expr::Parameter { .. }) => true,
             _ => reject!(
-                size.span(),
+                at,
                 "PERCENT expects either a double or an integer literal or parameter"
             ),
         };
         if !in_range {
-            reject!(size.span(), "PERCENT value must be in the range [0, 100]");
+            reject!(at, "PERCENT value must be in the range [0, 100]");
         }
         Ok(resolved)
     }

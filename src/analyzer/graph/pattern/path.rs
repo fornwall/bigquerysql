@@ -27,16 +27,11 @@ impl Analyzer<'_> {
         let mut group_names = Vec::with_capacity(names.len());
         let mut variables = Vec::with_capacity(names.len());
         for named in names {
-            let array = self.new_column(
-                named.column.table_name.as_ref(),
-                named.name.as_ref(),
-                Type::Array(Arc::new(named.column.ty.clone())),
-            );
-            variables.push(r::GraphMakeArrayVariable {
-                element: named.column.clone(),
-                array: array.clone(),
-            });
-            group_names.push(NamedColumn::explicit_of(array));
+            let element = named.column.clone();
+            let ty = Type::Array(Arc::new(element.ty.clone()));
+            let array = self.new_column(element.table_name.as_ref(), named.name.as_ref(), ty);
+            group_names.push(NamedColumn::explicit_of(array.clone()));
+            variables.push(r::GraphMakeArrayVariable { element, array });
         }
         (group_names, variables)
     }
@@ -53,8 +48,8 @@ impl Analyzer<'_> {
     ) -> Option<ast::GraphPathModeKind> {
         let mode = mode?.mode;
         if mode == ast::GraphPathModeKind::Simple {
-            self.deferred_errors
-                .defer(Before::Rules, invalid!("SIMPLE path mode not supported"));
+            let error = invalid!("SIMPLE path mode not supported");
+            self.deferred_errors.defer(Before::Rules, error);
         }
         Some(mode)
     }
@@ -89,11 +84,12 @@ fn common_element_type(
         .clone()
         .flat_map(|element| &element.element_table_names);
     let properties = elements.flat_map(|element| &element.property_types);
+    let properties = properties.cloned().collect();
     Arc::new(GraphElementType::new(
         &graph.name_path,
         kind,
         tables,
-        properties.cloned().collect(),
+        properties,
     ))
 }
 
@@ -104,11 +100,8 @@ pub(super) fn resolve_graph_path_search_prefix(
         return Ok(None);
     };
     // BigQuery has no path count: `ANY 2` and `SHORTEST 2` are rejected at the count.
-    if let Some(count) = &prefix.count {
-        reject!(
-            count.expr.span(),
-            "Path search prefix with path count is not supported"
-        );
+    if let Some(at) = prefix.count.as_ref().map(|count| count.expr.span()) {
+        reject!(at, "Path search prefix with path count is not supported");
     }
     Ok(match prefix.kind {
         ast::GraphPathSearchPrefixKind::Any => Some(r::GraphPathSearchPrefix::Any),

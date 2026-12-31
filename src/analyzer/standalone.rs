@@ -44,15 +44,17 @@ pub fn analyze_expression(
     };
     let computed = analyzer.compute_column("$query", "$col1".into(), resolved);
     let column = computed.column.clone();
-    let projected = Box::new(r::Statement::Query(r::QueryStmt {
-        output_columns: vec![r::OutputColumn {
-            name: column.name.clone(),
-            column: column.clone(),
-        }],
+    let output = r::OutputColumn {
+        name: column.name.clone(),
+        column: column.clone(),
+    };
+    let query = r::Statement::Query(r::QueryStmt {
+        output_columns: vec![output],
         is_value_table: false,
         query: project_scan(r::Scan::SingleRow, vec![computed], vec![column]),
-    }));
-    statement::finish_analysis(&mut analyzer, projected, src, root, None).map(ExpressionAnalysis)
+    });
+    let analysis = statement::finish_analysis(&mut analyzer, Box::new(query), src, root, None);
+    analysis.map(ExpressionAnalysis)
 }
 
 impl Analyzer<'_> {

@@ -124,15 +124,15 @@ impl Analyzer<'_> {
         if is_table_function
             && let Ok(Some(function)) = self.catalog.find_table_valued_function(&names)
         {
-            return self
-                .catalog
-                .read_stored_body(StoredBodyRead::CalledTableFunction(&*function));
+            let read = StoredBodyRead::CalledTableFunction(&*function);
+            return self.catalog.read_stored_body(read);
         }
         let builtin = BuiltinFunction::lookup(&names);
         match self.find_function(&names) {
-            Ok(Some(function)) if builtin.is_none() => self
-                .catalog
-                .read_stored_body(StoredBodyRead::CalledFunction(&*function)),
+            Ok(Some(function)) if builtin.is_none() => {
+                let read = StoredBodyRead::CalledFunction(&*function);
+                self.catalog.read_stored_body(read)
+            }
             _ => Ok(()),
         }
     }

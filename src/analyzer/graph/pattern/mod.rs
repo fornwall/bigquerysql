@@ -77,17 +77,13 @@ impl Analyzer<'_> {
             input_scan_list.push(r::Scan::GraphPath(scan));
         }
 
-        let (declared_names, path_filter) = self.resolve_multiply_declared_graph_names(
-            &path_names,
-            None,
-            pattern.span,
-            "GraphPattern",
-        )?;
+        let span = pattern.span;
+        let (declared_names, path_filter) =
+            self.resolve_multiply_declared_graph_names(&path_names, None, span, "GraphPattern")?;
         reject_redeclared_selected_variable(&path_names, &selected)?;
-        let path_names = declared_names;
-        reject_redeclared_group_variable(working_names, &path_names, pattern.span)?;
+        reject_redeclared_group_variable(working_names, &declared_names, span)?;
         let (names, working_filter) =
-            self.merge_reversed_multiply_declared_names(path_names, working_names, pattern.span)?;
+            self.merge_reversed_multiply_declared_names(declared_names, working_names, span)?;
         let names = shared_names(names);
         let where_filter = self.resolve_graph_where_clause(
             pattern.where_clause.as_deref(),
@@ -96,20 +92,17 @@ impl Analyzer<'_> {
         )?;
         let filters = [path_filter, working_filter, where_filter];
         let filters = filters.into_iter().flatten().collect();
-        let filter_expr = self.conjunction(filters, pattern.span)?;
+        let filter_expr = self.conjunction(filters, span)?;
         let columns = input_scan_list.iter().flat_map(r::Scan::column_list);
-        let column_list = columns.cloned().collect();
-        Ok((
-            Box::new(r::GraphPatternScan {
-                hint_list: Vec::new(),
-                input_scan_list,
-                filter_expr,
-                input_scan: None,
-                optional: false,
-                column_list,
-            }),
-            names,
-        ))
+        let scan = r::GraphPatternScan {
+            hint_list: Vec::new(),
+            column_list: columns.cloned().collect(),
+            input_scan_list,
+            filter_expr,
+            input_scan: None,
+            optional: false,
+        };
+        Ok((Box::new(scan), names))
     }
 
     fn resolve_graph_path(
@@ -134,12 +127,9 @@ impl Analyzer<'_> {
                 ast::GraphPathBase::Edge(edge) => self.bind_graph_edge(context, edge),
                 ast::GraphPathBase::Path(subpath) => {
                     let (scan, mut names) = self.resolve_graph_path(context, subpath)?;
-                    input.element_columns.extend(
-                        scan.column_list
-                            .iter()
-                            .filter(|column| !matches!(column.ty, Type::GraphPath(_)))
-                            .cloned(),
-                    );
+                    let columns = scan.column_list.iter();
+                    let elements = columns.filter(|it| !matches!(it.ty, Type::GraphPath(_)));
+                    input.element_columns.extend(elements.cloned());
                     input.names.append(&mut names);
                     input.scans.push(r::Scan::GraphPath(scan));
                     previous_was_edge = false;
@@ -176,12 +166,9 @@ impl Analyzer<'_> {
             names.push(named.clone());
             named.column
         });
-        let (mut names, multiply_declared_filter) = self.resolve_multiply_declared_graph_names(
-            &names,
-            None,
-            path.span,
-            "GraphPathPattern",
-        )?;
+        let span = path.span;
+        let (mut names, multiply_declared_filter) =
+            self.resolve_multiply_declared_graph_names(&names, None, span, "GraphPathPattern")?;
         let where_filter = self.resolve_graph_where_clause(
             path.where_clause.as_deref(),
             &self.graph_pattern_filter_scope(&names, context.working_names),
@@ -189,56 +176,53 @@ impl Analyzer<'_> {
         )?;
         let filters = [multiply_declared_filter, where_filter];
         let filters = filters.into_iter().flatten().collect();
-        let filter_expr = self.conjunction(filters, path.span)?;
+        let filter_expr = self.conjunction(filters, span)?;
         let cost_supertype = self.normalize_graph_path_costs(&mut input_scan_list)?;
         let mut column_list = element_columns;
         let mut group_variable_list = Vec::new();
-        let quantifier = match path.quantifier.as_deref() {
-            Some(quantifier) => {
-                let (lower_bound, upper_bound) =
-                    self.resolve_quantifier(quantifier, "graph quantifier")?;
-                (names, group_variable_list) = self.quantify_graph_names(&names);
-                head = self.graph_path_endpoint("$head", head.ty.clone());
-                tail = self.graph_path_endpoint("$tail", tail.ty.clone());
-                column_list = columns_of(&names);
-                column_list.insert(0, head.clone());
-                column_list.push(tail.clone());
-                Some(r::GraphPathPatternQuantifier {
-                    lower_bound,
-                    upper_bound,
-                })
-            }
-            None => None,
-        };
+        let mut quantifier = None;
+        if let Some(written) = path.quantifier.as_deref() {
+            let (lower_bound, upper_bound) =
+                self.resolve_quantifier(written, "graph quantifier")?;
+            quantifier = Some(r::GraphPathPatternQuantifier {
+                lower_bound,
+                upper_bound,
+            });
+            (names, group_variable_list) = self.quantify_graph_names(&names);
+            head = self.graph_path_endpoint("$head", head.ty.clone());
+            tail = self.graph_path_endpoint("$tail", tail.ty.clone());
+            column_list = columns_of(&names);
+            column_list.insert(0, head.clone());
+            column_list.push(tail.clone());
+        }
         column_list.extend(path_column.clone());
         let path_mode = self.resolve_graph_path_mode(path.path_mode.as_ref());
         let search_prefix = path::resolve_graph_path_search_prefix(path.search_prefix.as_deref())?;
         let path_hint_list = self.resolve_hint(path.hint.as_deref())?;
-        Ok((
-            Box::new(r::GraphPathScan {
-                input_scan_list,
-                filter_expr,
-                path: path_column,
-                head,
-                tail,
-                path_hint_list,
-                quantifier,
-                group_variable_list,
-                path_mode,
-                search_prefix,
-                cost_supertype,
-                column_list,
-            }),
-            names,
-        ))
+        let scan = r::GraphPathScan {
+            input_scan_list,
+            filter_expr,
+            path: path_column,
+            head,
+            tail,
+            path_hint_list,
+            quantifier,
+            group_variable_list,
+            path_mode,
+            search_prefix,
+            cost_supertype,
+            column_list,
+        };
+        Ok((Box::new(scan), names))
     }
 
     fn validate_graph_pattern(&self, pattern: &ast::GraphPattern) -> Result<()> {
         let mut named_edges = Vec::new();
         for path in &pattern.paths {
+            let at = path.span;
             if path.parenthesized && path.search_prefix.is_some() {
                 reject!(
-                    path.span,
+                    at,
                     "Search prefix is not allowed inside a parenthesized path pattern"
                 );
             }
@@ -246,11 +230,11 @@ impl Analyzer<'_> {
                 .is_some_and(|prefix| prefix.kind == ast::GraphPathSearchPrefixKind::Cheapest);
             let info = self.path_info(path, &mut named_edges, in_cheapest, 0)?;
             if !info.has_node {
-                reject!(path.span, "Minimum node count of path pattern cannot be 0");
+                reject!(at, "Minimum node count of path pattern cannot be 0");
             }
             if in_cheapest && !info.has_edge_cost {
                 reject!(
-                    path.span,
+                    at,
                     "CHEAPEST search prefix must include at least one edge cost expression"
                 );
             }
@@ -357,18 +341,16 @@ fn reject_redeclared_selected_variable(
 ) -> Result<()> {
     for (index, named) in names.iter().enumerate() {
         let is_the_name = |name: &str| name.eq_ignore_case(&named.name);
-        if let Some((name, prefix, path_span)) =
-            selected.iter().find(|(name, ..)| is_the_name(name))
-            && names[..index]
-                .iter()
-                .any(|earlier| is_the_name(&earlier.name))
+        let mut earlier = names[..index].iter();
+        if let Some((name, prefix, at)) = selected.iter().find(|(name, ..)| is_the_name(name))
+            && earlier.any(|earlier| is_the_name(&earlier.name))
         {
+            let prefix = prefix.label();
             reject!(
-                *path_span,
-                "Variable `{name}` is inside a path under a selection prefix (`{}`). It cannot be \
-                 reused in other paths within the same MATCH statement, unless it is the endpoint \
-                 node of such paths. Maybe use separated MATCHes for each path?",
-                prefix.label()
+                *at,
+                "Variable `{name}` is inside a path under a selection prefix (`{prefix}`). It \
+                 cannot be reused in other paths within the same MATCH statement, unless it is \
+                 the endpoint node of such paths. Maybe use separated MATCHes for each path?"
             );
         }
     }
@@ -398,29 +380,31 @@ fn declares_edge_cost<'p>(
     edge: &'p ast::GraphEdgePattern,
     named_edges: &mut Vec<&'p ast::GraphElementPatternFiller>,
 ) -> Result<bool> {
-    let name_of = |filler: &'p ast::GraphElementPatternFiller| {
-        filler.name.as_ref().map(ast::Identifier::as_str)
-    };
-    let Some(filler) = &edge.filler else {
-        return Ok(false);
-    };
-    let Some(name) = name_of(filler) else {
+    let Some(
+        filler @ ast::GraphElementPatternFiller {
+            name: Some(name), ..
+        },
+    ) = &edge.filler
+    else {
         return Ok(false);
     };
     let has_cost = filler.cost.is_some();
-    let mut previous = named_edges.iter();
-    let previous =
-        previous.find(|previous| name_of(previous).is_some_and(|other| other.eq_ignore_case(name)));
+    let has_the_name = |previous: &&&ast::GraphElementPatternFiller| {
+        (previous.name.as_ref()).is_some_and(|previous| previous.name.eq_ignore_case(&name.name))
+    };
+    let previous = named_edges.iter().find(has_the_name);
     match previous.map(|previous| previous.cost.is_some()) {
         Some(true) => reject!(
             edge.span,
             "Cannot multiply declare variable that previously defined a cost expression in the \
              same path pattern: {name}"
         ),
-        Some(false) if has_cost => reject!(
-            edge.span,
-            "Edge cost expression cannot be redefined for variable: {name}"
-        ),
+        Some(false) if has_cost => {
+            reject!(
+                edge.span,
+                "Edge cost expression cannot be redefined for variable: {name}"
+            )
+        }
         _ => {}
     }
     named_edges.push(filler);

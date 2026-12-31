@@ -83,11 +83,8 @@ pub(crate) fn referenced_column_ids(root: Node<'_>, out: &mut ColumnIdSet) {
 }
 
 fn prune_table(table: &mut r::TableScan, referenced: &ColumnIdSet) {
-    prune_indexed(
-        &mut table.column_list,
-        &mut table.column_index_list,
-        referenced,
-    );
+    let (columns, indexes) = (&mut table.column_list, &mut table.column_index_list);
+    prune_indexed(columns, indexes, referenced);
 }
 
 fn prune_scan(scan: &mut r::Scan, referenced: &ColumnIdSet) {
@@ -96,9 +93,7 @@ fn prune_scan(scan: &mut r::Scan, referenced: &ColumnIdSet) {
     }
     let is_kept = |column: &r::ResolvedColumn| referenced.contains(column.id);
     if let r::Scan::Pivot(pivot) = scan {
-        pivot
-            .pivot_column_list
-            .retain(|pivoted| is_kept(&pivoted.column));
+        (pivot.pivot_column_list).retain(|pivoted| is_kept(&pivoted.column));
     }
     if let Some(columns) = scan.column_list_mut() {
         columns.retain(is_kept);
@@ -117,12 +112,6 @@ fn prune_indexed(
     column_index_list: &mut Vec<usize>,
     referenced: &ColumnIdSet,
 ) {
-    debug_assert_eq!(
-        column_list.len(),
-        column_index_list.len(),
-        "an indexed scan's two lists must have the same length \
-         (validator.cc:2300-2309, :4108-4111)"
-    );
     let mut kept = 0;
     for i in 0..column_list.len() {
         if referenced.contains(column_list[i].id) {

@@ -39,13 +39,13 @@ pub(crate) fn supports_ordering(ty: &Type) -> bool {
 }
 
 pub(crate) fn reject_unorderable_order_by(ty: &Type, at: Span) -> Result<()> {
-    if supports_ordering(ty) {
-        return Ok(());
+    if !supports_ordering(ty) {
+        return Err(mismatch!(
+            at,
+            "ORDER BY does not support expressions of type {ty:#}"
+        ));
     }
-    Err(mismatch!(
-        at,
-        "ORDER BY does not support expressions of type {ty:#}"
-    ))
+    Ok(())
 }
 
 pub(crate) fn supports_equality(ty: &Type) -> bool {
@@ -72,14 +72,11 @@ pub(crate) fn supports_grouping(ty: &Type) -> bool {
 
 fn unusable_key_description(ty: &Type, use_: KeyUse) -> Option<String> {
     let culprit = no_key_type(ty, use_)?;
+    let [name, culprit_name] = [ty, culprit].map(Type::external_name);
     Some(if std::ptr::eq(culprit, ty) {
-        ty.external_name().to_string()
+        name.to_string()
     } else {
-        format!(
-            "{} containing {}",
-            ty.external_name(),
-            culprit.external_name()
-        )
+        format!("{name} containing {culprit_name}")
     })
 }
 

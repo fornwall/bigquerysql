@@ -8,12 +8,13 @@ impl Analyzer<'_> {
         &self,
         clause: Option<&ast::WithConnectionClause>,
     ) -> Result<Option<String>> {
-        clause
-            .map(|clause| match connection_name(&clause.connection)? {
-                ast::Expr::DefaultLiteral { .. } => Ok(DEFAULT_CONNECTION_NAME.to_owned()),
-                _ => self.resolve_named_connection(clause),
-            })
-            .transpose()
+        let Some(clause) = clause else {
+            return Ok(None);
+        };
+        match connection_name(&clause.connection)? {
+            ast::Expr::DefaultLiteral { .. } => Ok(Some(DEFAULT_CONNECTION_NAME.to_owned())),
+            _ => self.resolve_named_connection(clause).map(Some),
+        }
     }
 
     /// Finds the connection of a `WITH CONNECTION` clause that may not name the default one.
@@ -39,10 +40,8 @@ impl Analyzer<'_> {
         let written = path.join(".");
         check_name(&written)?;
         let id = written.rsplit(['.', '/']).next().unwrap_or_default();
-        Err(Error::analysis(
-            AnalysisKind::ConnectionNotFound,
-            format!("Not found: Connection {id}"),
-        ))
+        let message = format!("Not found: Connection {id}");
+        Err(Error::analysis(AnalysisKind::ConnectionNotFound, message))
     }
 
     fn find_connection(&self, name: &ast::Expr) -> Result<String> {
@@ -114,7 +113,8 @@ fn path_in_string(path: &str, span: Span) -> Result<Vec<&str>> {
         let is_allowed = |c: char| c.is_ascii_alphanumeric() || matches!(c, '_' | '-');
         if let Some(invalid) = part.chars().find(|c| !is_allowed(*c)) {
             // BigQuery shows the first byte of a character.
-            let shown = if invalid.is_ascii() {
+            let is_ascii = invalid.is_ascii();
+            let shown = if is_ascii {
                 invalid
             } else {
                 char::REPLACEMENT_CHARACTER

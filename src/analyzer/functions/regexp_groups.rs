@@ -156,10 +156,8 @@ fn after_class(text: &str) -> std::result::Result<&str, String> {
             return Ok(after);
         }
         is_first = false;
-        let named = rest
-            .strip_prefix("[:")
-            .and_then(|name| name.split_once(":]"));
-        rest = match named {
+        let named = rest.strip_prefix("[:");
+        rest = match named.and_then(|name| name.split_once(":]")) {
             Some((_, after)) => after,
             None => after_character(rest)?,
         };
@@ -182,10 +180,8 @@ impl<'a> PerlGroup<'a> {
                 return Err(bad_operator(operator.len()));
             }
         }
-        if let Some(name) = text
-            .strip_prefix("(?P<")
-            .or_else(|| text.strip_prefix("(?<"))
-        {
+        let name = text.strip_prefix("(?P<");
+        if let Some(name) = name.or_else(|| text.strip_prefix("(?<")) {
             let invalid = |group: &str| format!("invalid named capture group: {group}");
             let Some((name, after)) = name.split_once('>') else {
                 return Err(invalid(text));
@@ -201,8 +197,7 @@ impl<'a> PerlGroup<'a> {
             });
         }
         let mut flags = text["(?".len()..].chars();
-        let mut negated = false;
-        let mut has_flags = false;
+        let (mut negated, mut has_flags) = (false, false);
         loop {
             match flags.next() {
                 Some('i' | 'm' | 's' | 'U') => has_flags = true,
