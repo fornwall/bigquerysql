@@ -11,7 +11,6 @@ impl Parser<'_> {
     pub(super) fn parse_gql_query(&mut self) -> Query {
         let start = self.bump();
         let graph = self.parse_path_expression();
-        self.require_graph_operation_block();
         let block = self.parse_graph_operation_block(Vec::new());
         let span = start.to(block.span);
         Query::bare(subquery::graph_query_body(Some(graph), block, span), span)
@@ -21,7 +20,6 @@ impl Parser<'_> {
         let start = self.bump();
         self.expect(TokenKind::LParen);
         let graph = self.parse_path_expression();
-        self.require_graph_operation_block();
         let mut operators = Vec::new();
         let mut body = None;
         if self.at(kw::MATCH) {

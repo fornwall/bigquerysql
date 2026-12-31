@@ -15,9 +15,7 @@ pub(super) fn generic_statement(
         S::DropEntity(drop) => (&drop.entity_type, &drop.name_path),
         _ => return Ok(()),
     };
-    let Some(entity) = Entity::of(entity_type) else {
-        return Ok(());
-    };
+    let entity = Entity::of(entity_type).expect("the parser accepts only known entities");
     match stmt {
         S::CreateEntity(create) => {
             reject_if(entity.create_mode_error(create.create_mode))?;

@@ -135,7 +135,7 @@ impl<'a> Request<'a> {
         let mut analyzer = self.analyzer();
         let mut resolved = statement::resolve(&mut analyzer, self.statement)?;
         if !keys.is_empty() {
-            set_kms_keys(&mut resolved, keys)?;
+            set_kms_keys(&mut resolved, keys);
         }
         statement::finish_analysis(
             &mut analyzer,
@@ -414,30 +414,16 @@ fn validate_kms_keys(statement: &ast::Statement, values: &[r::Value]) -> Result<
     )))
 }
 
-fn set_kms_keys(statement: &mut r::Statement, keys: Vec<r::Value>) -> Result<()> {
+fn set_kms_keys(statement: &mut r::Statement, keys: Vec<r::Value>) {
     let options = match statement {
         r::Statement::CreateTable(create) => &mut create.base.option_list,
         r::Statement::CreateMaterializedView(create) => &mut create.base.option_list,
         r::Statement::LoadData(load) => &mut load.base.option_list,
-        _ => {
-            return Err(Error::analysis(
-                AnalysisKind::CatalogFailure,
-                "Evaluated keys have no resolved option list",
-            ));
-        }
+        _ => unreachable!("`kms_keys_read_before_analysis` reads none of another statement"),
     };
-    let options: Vec<_> = options
-        .iter_mut()
-        .filter(|option| option.name.eq_ignore_case("kms_key_name"))
-        .collect();
-    if options.len() != keys.len() {
-        return Err(Error::analysis(
-            AnalysisKind::CatalogFailure,
-            "Request option evaluation count did not match resolved options",
-        ));
-    }
-    for (option, key) in options.into_iter().zip(keys) {
+    let options = options.iter_mut();
+    let options = options.filter(|option| option.name.eq_ignore_case("kms_key_name"));
+    for (option, key) in options.zip(keys) {
         option.set_evaluated_value(key);
     }
-    Ok(())
 }

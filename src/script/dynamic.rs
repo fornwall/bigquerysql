@@ -45,13 +45,9 @@ pub fn dynamic_statement<E: StepEvaluator>(
 
 /// Parses the text of a dynamic statement, the value of an expression at `at`.
 fn parse(text: Value, at: Span) -> Result<(String, ast::Statement)> {
-    let empty = || invalid!(at, "Empty EXECUTE IMMEDIATE sql string cannot be executed");
     let Value::String(text) = text else {
         reject!(at, "EXECUTE IMMEDIATE sql string cannot be NULL");
     };
-    if text.trim().is_empty() {
-        return Err(empty());
-    }
     let parsed = crate::parse_script(&text).and_then(|script| {
         super::validate(&script, &text, &[])?;
         Ok(script)
@@ -70,7 +66,9 @@ fn parse(text: Value, at: Span) -> Result<(String, ast::Statement)> {
             );
         }
     };
-    let statement = statements.pop().ok_or_else(empty)?;
+    let Some(statement) = statements.pop() else {
+        reject!(at, "Empty EXECUTE IMMEDIATE sql string cannot be executed");
+    };
     if !statements.is_empty() {
         reject!(
             at,

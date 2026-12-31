@@ -33,12 +33,6 @@ impl Parser<'_> {
             || self.at_nth(offset, kw::RETURN)
     }
 
-    pub(super) fn require_graph_operation_block(&mut self) {
-        if !self.graph_operation_block_starts_at(0) {
-            self.fail_unexpected();
-        }
-    }
-
     /// Parses the operators of a graph query, of which `operators` are already parsed.
     pub(super) fn parse_graph_operation_block(
         &mut self,

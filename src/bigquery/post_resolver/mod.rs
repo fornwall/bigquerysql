@@ -130,10 +130,10 @@ fn rules(
     if is_view {
         stored_body::temporary_objects(stmt)?;
     }
-    if let S::CreateFunction(function) = stmt {
-        if function.is_temp {
-            deferred.report(Before::Declaration)?;
-        }
+    if let S::CreateFunction(function) = stmt
+        && function.is_temp
+    {
+        deferred.report(Before::Declaration)?;
         routine::temporary_function(function)?;
     }
     if context.uses.stored_body && checks_body {
@@ -157,9 +157,8 @@ fn rules(
         collation::view_columns(query)?;
     }
     // External tables check names, duplicates and defaults with their own rules.
-    if !matches!(stmt, S::CreateExternalTable(_))
-        && let Some(columns) = declared_columns(stmt)
-    {
+    let columns = declared_columns(stmt).filter(|_| !matches!(stmt, S::CreateExternalTable(_)));
+    if let Some(columns) = columns {
         fields::ddl_field_names(columns)?;
     }
     match stmt {
@@ -171,7 +170,6 @@ fn rules(
         }
         _ => {}
     }
-    let columns = declared_columns(stmt).filter(|_| !matches!(stmt, S::CreateExternalTable(_)));
     property_graph::measures(stmt)?;
     if contents.pivot {
         pivot::pivot_expression_restrictions(stmt)?;

@@ -6,11 +6,6 @@ use std::collections::BTreeSet;
 
 /// Has the catalog analyze the stored views and functions that `stmt` reads.
 pub(super) fn read(stmt: &r::Statement, catalog: &dyn crate::catalog::Catalog) -> Result<()> {
-    match stmt {
-        S::CreateSnapshotTable(_) => return Ok(()),
-        S::CreateTable(create) if create.copied_table().is_some() => return Ok(()),
-        _ => {}
-    }
     for node in stmt.descendants() {
         match node {
             Node::Scan(r::Scan::Table(scan)) if scan.table.kind.is_view() => {
@@ -36,11 +31,10 @@ pub(super) fn read(stmt: &r::Statement, catalog: &dyn crate::catalog::Catalog) -
 /// Refuses a variable in a stored body, and a system variable in any function.
 pub(super) fn variable(stmt: &r::Statement) -> Result<()> {
     let place = match stmt {
-        S::CreateView(_) | S::CreateTableFunction(_) => String::new(),
         S::CreateFunction(function) if function.is_temp => {
             (function.name_path.last()).map_or_default(|name| format!("; in function {name}"))
         }
-        S::CreateFunction(_) => String::new(),
+        S::CreateView(_) | S::CreateTableFunction(_) | S::CreateFunction(_) => String::new(),
         _ => return Ok(()),
     };
     for node in nodes_except_options(Node::Statement(stmt)) {

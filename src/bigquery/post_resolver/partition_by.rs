@@ -5,18 +5,6 @@ use crate::analyzer::is_constant_expression;
 use crate::column_schema::PartitionKind;
 use crate::types::DateTimestampPart;
 
-const SCHEMA_PARTITION_BY_MESSAGE: &str = "PARTITION BY expression must be _PARTITIONDATE, DATE(_PARTITIONTIME), \
-     DATE(<timestamp_column>), DATE(<datetime_column>), DATETIME_TRUNC(<datetime_column>, \
-     DAY/HOUR/MONTH/YEAR), a DATE column, TIMESTAMP_TRUNC(<timestamp_column>, \
-     DAY/HOUR/MONTH/YEAR), DATE_TRUNC(<date_column>, MONTH/YEAR), or RANGE_BUCKET(<int64_column>, \
-     GENERATE_ARRAY(<int64_value>, <int64_value>[, <int64_value>]))";
-
-const QUERY_PARTITION_BY_MESSAGE: &str = "PARTITION BY expression must be DATE(<timestamp_column>), DATE(<datetime_column>), \
-     DATETIME_TRUNC(<datetime_column>, DAY/HOUR/MONTH/YEAR), a DATE column, \
-     TIMESTAMP_TRUNC(<timestamp_column>, DAY/HOUR/MONTH/YEAR), DATE_TRUNC(<date_column>, \
-     MONTH/YEAR), or RANGE_BUCKET(<int64_column>, GENERATE_ARRAY(<int64_value>, <int64_value>[, \
-     <int64_value>]))";
-
 pub(super) fn partition_by_expression(created: Created<'_>) -> Result<()> {
     let entries = created.partition_by_list;
     if entries.is_empty() {
@@ -36,10 +24,18 @@ pub(super) fn partition_by_expression(created: Created<'_>) -> Result<()> {
     if partition_by(&entries[0], names).is_some() {
         return Ok(());
     }
-    if created.declares_schema() {
-        reject!("{SCHEMA_PARTITION_BY_MESSAGE}");
-    }
-    reject!("{QUERY_PARTITION_BY_MESSAGE}")
+    let of_ingestion_time = if created.declares_schema() {
+        "_PARTITIONDATE, DATE(_PARTITIONTIME), "
+    } else {
+        ""
+    };
+    reject!(
+        "PARTITION BY expression must be {of_ingestion_time}DATE(<timestamp_column>), \
+         DATE(<datetime_column>), DATETIME_TRUNC(<datetime_column>, DAY/HOUR/MONTH/YEAR), a DATE \
+         column, TIMESTAMP_TRUNC(<timestamp_column>, DAY/HOUR/MONTH/YEAR), \
+         DATE_TRUNC(<date_column>, MONTH/YEAR), or RANGE_BUCKET(<int64_column>, \
+         GENERATE_ARRAY(<int64_value>, <int64_value>[, <int64_value>]))"
+    )
 }
 
 pub(super) fn partition_by_identity_column(created: Created<'_>) -> Result<()> {

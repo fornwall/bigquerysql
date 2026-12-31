@@ -32,9 +32,6 @@ pub(crate) fn aggregate_measures(stmt: &mut r::Statement, next_column_id: usize)
 /// The definition and the argument of a call of `AGG`.
 fn defined_measure(expr: &Expr) -> Option<(&MeasureDefinition, &Expr)> {
     let call = expr.as_aggregate_call()?;
-    if call.function != Function::Builtin(BuiltinFunction::Agg) {
-        return None;
-    }
     let [value] = &call.args[..] else { return None };
     let Type::Measure(measure) = value.ty() else {
         return None;

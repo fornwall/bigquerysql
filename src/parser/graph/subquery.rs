@@ -21,7 +21,6 @@ impl Parser<'_> {
     pub(crate) fn parse_braced_graph_subquery(&mut self) -> Query {
         let open = self.expect(TokenKind::LBrace);
         let graph = self.at(kw::GRAPH).then(|| self.parse_graph_name());
-        self.require_graph_operation_block();
         let block = self.recurse(|p| p.parse_graph_operation_block(Vec::new()));
         let span = open.to(self.expect_or(TokenKind::RBrace, &["NEXT"]));
         Query::bare(graph_query_body(graph, block, span), span)

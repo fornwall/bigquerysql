@@ -183,18 +183,11 @@ impl<'a> Analyzer<'a> {
     /// `clause`, borrowed for as long as the parse tree that it is a part of. The windows it defines
     /// are kept while the calls that name them resolve.
     fn window_clause_of_root(&self, clause: &ast::WindowClause) -> &'a ast::WindowClause {
-        let mut nodes = self.root.descendants();
-        while let Some(node) = nodes.next() {
-            let span = node.span();
-            match node {
-                Node::WindowClause(found) if std::ptr::eq(found, clause) => return found,
-                _ if clause.span.start < span.start || span.end < clause.span.end => {
-                    nodes.skip_children();
-                }
-                _ => {}
-            }
-        }
-        unreachable!("the analyzer resolves only the WINDOW clauses of its own parse tree")
+        let found = self.root.descendants().find_map(|node| match node {
+            Node::WindowClause(found) if std::ptr::eq(found, clause) => Some(found),
+            _ => None,
+        });
+        found.expect("the analyzer resolves only the WINDOW clauses of its own parse tree")
     }
 
     fn named_window(&self, name: &str) -> Option<&Window<'a>> {

@@ -12,9 +12,6 @@ use crate::catalog::{Column, TableValuedFunctionArgumentKind};
 /// What BigQuery rejects of a temporary function before it reads the stored bodies that the
 /// function uses.
 pub(super) fn temporary_function(function: &r::CreateFunctionStmt) -> Result<()> {
-    if !function.is_temp {
-        return Ok(());
-    }
     let options = &function.option_list;
     reject_if(
         first_option(options, &LANGUAGE_OPTIONS).map(|name| format!("Unknown option: {name}")),
@@ -58,10 +55,7 @@ pub(super) fn temporary_or_aggregate_language(function: &r::CreateFunctionStmt) 
 
 pub(super) fn stored_scalar_language(function: &r::CreateFunctionStmt) -> Result<()> {
     let language = function.language.as_str();
-    if function.is_temp
-        || function.is_aggregate
-        || [SQL, JAVASCRIPT, PYTHON, REMOTE].contains(&language)
-    {
+    if [SQL, JAVASCRIPT, PYTHON, REMOTE].contains(&language) {
         return Ok(());
     }
     reject!("{}", unsupported_language(language))

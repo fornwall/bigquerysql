@@ -244,11 +244,7 @@ impl Analyzer<'_> {
             *key = r::KeyColumnRef::local(replacement.column.clone());
             computed.push(replacement);
         }
-        let input = if computed.is_empty() {
-            input
-        } else {
-            wrap_in_project(input, computed)
-        };
+        let input = wrap_in_project(input, computed);
         let listed = Names::new(Vec::from_iter(names.iter().map(|name| &**name)));
         let overriding = names
             .iter()

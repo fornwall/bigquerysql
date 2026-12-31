@@ -29,7 +29,7 @@ pub fn validate<'a>(
     };
     check_nesting(&script.statements, 1)
         .and_then(|()| check_declarations(&script.statements, true, &mut declared))
-        .and_then(|()| check_re_raises(&script.statements, false))
+        .and_then(|()| check_re_raises(&script.statements))
         .and_then(|()| check_mixed_parameters(script))
         .and_then(|()| check_labels(&script.statements, &mut Vec::new()))
         .and_then(|()| check_location_is_set_first(&script.statements, true))
@@ -140,7 +140,7 @@ pub(crate) fn validate_procedure_body<'a>(
             shadowed.name
         );
     }
-    check_re_raises(&body.statements, false)?;
+    check_re_raises(&body.statements)?;
     check_labels(&body.statements, &mut Vec::new())
 }
 
@@ -295,25 +295,19 @@ fn check_nested_lists<'a>(
     }
 }
 
-fn check_re_raises(list: &ast::StatementList, in_handler: bool) -> Result<()> {
+/// Refuses a `RAISE` without a message outside of every exception handler.
+fn check_re_raises(list: &ast::StatementList) -> Result<()> {
     for statement in list {
         match &statement.kind {
-            S::Raise(raise) if raise.message.is_none() && !in_handler => {
+            S::Raise(raise) if raise.message.is_none() => {
                 reject!(
                     statement.span,
                     "Cannot re-raise an existing exception outside of an exception handler"
                 );
             }
-            S::BeginEndBlock(block) => {
-                check_re_raises(&block.statements, in_handler)?;
-                if let Some(handlers) = &block.handlers {
-                    check_re_raises(&handlers.handler.statements, true)?;
-                }
-            }
+            S::BeginEndBlock(block) => check_re_raises(&block.statements)?,
             S::CreateProcedure(_) => {}
-            _ => {
-                check_nested_lists(statement, &mut |nested| check_re_raises(nested, in_handler))?;
-            }
+            _ => check_nested_lists(statement, &mut check_re_raises)?,
         }
     }
     Ok(())

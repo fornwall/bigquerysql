@@ -111,21 +111,11 @@ fn search_index_options(
 fn indexed_types(names: &[&str]) -> Result<Vec<Type>> {
     // BigQuery calls the list of a column the same.
     let list = OptionTarget::SearchIndex.list_name();
-    let mut types = Vec::with_capacity(names.len());
-    let mut unsupported = None;
     if repeated_name(names.iter().copied()).is_some() {
         reject!("'data_types' contains duplicates; failed to set 'data_types' in {list}.");
     }
-    for name in names {
-        match indexed_type(name) {
-            Ok(ty) => types.push(ty),
-            Err(problem) => unsupported = unsupported.or(Some(problem)),
-        }
-    }
-    reject_if(
-        unsupported.map(|problem| format!("{problem}; failed to set 'data_types' in {list}.")),
-    )?;
-    Ok(types)
+    let types: std::result::Result<_, _> = names.iter().map(|name| indexed_type(name)).collect();
+    types.or_else(|problem| reject!("{problem}; failed to set 'data_types' in {list}."))
 }
 
 /// The type that `name`, one that `data_types` takes, stands for, or why a search index does not

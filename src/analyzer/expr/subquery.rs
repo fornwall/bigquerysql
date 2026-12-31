@@ -219,8 +219,7 @@ impl Analyzer<'_> {
         at: Span,
     ) -> Result<(r::Expr, r::Scan)> {
         let (lhs_ty, column_ty) = (lhs.ty(), &column.ty);
-        let is_comparable = types::supports_equality(lhs_ty)
-            && types::supports_equality(column_ty)
+        let is_comparable = types::supports_equality(column_ty)
             && (lhs_ty.equivalent(column_ty) || lhs_ty.is_numeric() && column_ty.is_numeric());
         let operands = [Arg::of(&lhs), Arg::Typed(Operand::plain(column_ty))];
         let target = is_comparable.then(|| types::unify_args(operands.into()));
@@ -233,9 +232,6 @@ impl Analyzer<'_> {
             );
         };
         let lhs = add_cast_or_convert_literal(lhs, &target, self.fold_env(), Some(at))?;
-        if target == *column_ty {
-            return Ok((lhs, subquery));
-        }
         let assignment = AssignedColumn {
             source: column,
             name: &column.name,

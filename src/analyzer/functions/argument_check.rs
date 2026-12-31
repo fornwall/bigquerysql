@@ -279,9 +279,7 @@ pub(super) fn range_constructor(call: &Arguments<'_>) -> Result<()> {
     if !typed.all(|arg| is_one_type(arg.ty(), first.ty())) {
         return call.type_mismatch("RANGE() arguments must be of the same type");
     }
-    if types::is_untyped_empty_array(first)
-        || !matches!(first.ty(), Type::Date | Type::Datetime | Type::Timestamp)
-    {
+    if !matches!(first.ty(), Type::Date | Type::Datetime | Type::Timestamp) {
         return call.type_mismatch(format!(
             "{} is not supported by RANGE()",
             argument_user_facing_name(first)

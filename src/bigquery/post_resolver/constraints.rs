@@ -29,11 +29,9 @@ pub(super) fn columns_of_keys(stmt: &r::Statement) -> Result<()> {
     } else if let Some(table) = created_table(stmt) {
         primary = table.primary_key.as_ref();
         foreign.extend(&table.foreign_key_list);
-    }
-    if primary.is_none() && foreign.is_empty() {
-        return Ok(());
-    }
-    if let Some(table) = created_table(stmt) {
+        if primary.is_none() && foreign.is_empty() {
+            return Ok(());
+        }
         created = created_columns(table);
         columns = &created;
     }

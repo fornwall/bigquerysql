@@ -316,19 +316,15 @@ impl Analyzer<'_> {
                 continue;
             }
             let value = value_of(computed.get_or_insert_with(|| computed_exprs(scan)), column);
-            let expr = if is_untyped_null(&value) {
-                r::Expr::literal(r::Value::Null, (*target).clone())
+            let (source, literal_at) = if matches!(*value, r::Expr::Literal { .. }) {
+                (
+                    value.into_owned(),
+                    self.literal_column_spans.get(&column.id).copied(),
+                )
             } else {
-                let (source, literal_at) = if matches!(*value, r::Expr::Literal { .. }) {
-                    (
-                        value.into_owned(),
-                        self.literal_column_spans.get(&column.id).copied(),
-                    )
-                } else {
-                    (r::Expr::local_column_ref(column.clone()), None)
-                };
-                add_cast_or_convert_literal(source, target, self.fold_env(), literal_at)?
+                (r::Expr::local_column_ref(column.clone()), None)
             };
+            let expr = add_cast_or_convert_literal(source, target, self.fold_env(), literal_at)?;
             let cast_producer =
                 cast_producer.get_or_insert_with(|| format!("{producer}{}_cast", index + 1));
             let cast = self.new_column_with_collation(

@@ -85,11 +85,8 @@ fn value_of_default<'v>(
 
 /// `expr` as BigQuery evaluates it to check a default value, which is for a user of its own
 /// rather than the one who sends the request.
-fn for_the_user_of_the_check(expr: &r::Expr) -> Cow<'_, r::Expr> {
+fn for_the_user_of_the_check(expr: &r::Expr) -> r::Expr {
     use r::visit::{NodeMut, VisitableMut as _};
-    if !calls(expr, is_session_user) {
-        return Cow::Borrowed(expr);
-    }
     let mut checked = expr.clone();
     checked.for_each_node_mut(|node| {
         if let NodeMut::Expr(expr) = node
@@ -98,7 +95,7 @@ fn for_the_user_of_the_check(expr: &r::Expr) -> Cow<'_, r::Expr> {
             **expr = r::Expr::literal(r::Value::String("cloud-dataengine".into()), Type::String);
         }
     });
-    Cow::Owned(checked)
+    checked
 }
 
 fn has_a_null_array_or_element(value: &r::Value, ty: &Type) -> bool {

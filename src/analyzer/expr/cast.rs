@@ -215,12 +215,11 @@ impl Analyzer<'_> {
         target: &Type,
         is_safe: bool,
     ) -> Result<Option<Cast>> {
-        let r::Expr::Literal { value, ty, .. } = literal else {
+        let r::Expr::Literal { value, .. } = literal else {
             return Ok(None);
         };
-        let converted = if ty != target && ty.equivalent(target) {
-            Some(value.clone())
-        } else if let (r::Value::Float64(_), Type::Numeric | Type::BigNumeric) = (value, target)
+        let converted = if let (r::Value::Float64(_), Type::Numeric | Type::BigNumeric) =
+            (value, target)
             && let Some(text) = literal::float_literal_text(source, self.src)
         {
             value::decimal_value(&text, target)
@@ -256,7 +255,7 @@ impl Analyzer<'_> {
                 .next()
                 .expect("explicit_cast_allowed rejects a struct target with another field count");
             match self.cast_resolved_operand(
-                explicit_where_type_agrees(field, &target_field.ty),
+                field,
                 source,
                 target_field.ty.clone(),
                 is_safe,
@@ -275,18 +274,6 @@ impl Analyzer<'_> {
             Type::Struct(Arc::clone(target_fields)),
         )))
     }
-}
-
-fn explicit_where_type_agrees(mut e: r::Expr, target: &Type) -> r::Expr {
-    if let r::Expr::Literal {
-        ty,
-        has_explicit_type,
-        ..
-    } = &mut e
-    {
-        *has_explicit_type |= ty.equals(target);
-    }
-    e
 }
 
 fn struct_constructor_field_expressions(source: &ast::Expr) -> Option<Vec<&ast::Expr>> {
