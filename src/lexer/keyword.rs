@@ -69,7 +69,7 @@ const RESERVED: [bool; Keyword::EVERY.len()] = {
         reserved[i] = i < Keyword::RESERVED_COUNT;
         let mut choice = 0;
         while choice < RESERVED_KEYWORDS.len() {
-            reserved[i] |= str_eq(Keyword::NAMES[i], RESERVED_KEYWORDS[choice]);
+            reserved[i] |= Keyword::NAMES[i].eq_ignore_ascii_case(RESERVED_KEYWORDS[choice]);
             choice += 1;
         }
         i += 1;
@@ -87,21 +87,6 @@ impl Keyword {
     pub(crate) const fn is_reserved(self) -> bool {
         RESERVED[self as usize]
     }
-}
-
-pub(crate) const fn str_eq(a: &str, b: &str) -> bool {
-    let (a, b) = (a.as_bytes(), b.as_bytes());
-    if a.len() != b.len() {
-        return false;
-    }
-    let mut i = 0;
-    while i < a.len() {
-        if a[i] != b[i] {
-            return false;
-        }
-        i += 1;
-    }
-    true
 }
 
 const MAX_LEN: usize = {
