@@ -261,9 +261,7 @@ impl Analyzer<'_> {
             }
             if option.value.as_literal().is_none() {
                 let evaluator = ConstantEvaluator::Statement;
-                let problem = not_constant(&option.value, evaluator)
-                    .or_else(|| undeclared_parameter_error(&option.value));
-                let evaluation = match problem {
+                let evaluation = match not_constant(&option.value, evaluator) {
                     Some(problem) => ConstantEvaluation::EvaluationError(problem),
                     None => evaluated_constant(self.catalog, &option.value, evaluator)?,
                 };
@@ -293,21 +291,6 @@ impl Analyzer<'_> {
         };
         problem.map_or(Ok(values), |problem| Err(invalid!(stmt.span, "{problem}")))
     }
-}
-
-/// BigQuery's error for a parameter without a value in `value`: the first of them by name.
-fn undeclared_parameter_error(value: &r::Expr) -> Option<String> {
-    let nodes = r::visit::Node::Expr(value).descendants();
-    let undeclared = nodes.filter_map(|node| match node.as_expr()? {
-        r::Expr::Parameter {
-            binding: r::ParameterBinding::Name(name),
-            declaration,
-            ..
-        } if *declaration != r::ParameterDeclaration::Declared => Some(name),
-        _ => None,
-    });
-    let name = undeclared.min()?;
-    Some(format!("Incomplete query parameters {name}"))
 }
 
 fn reject_unsupported_parameter(stmt: &ast::CreateProcedureStatement) -> Result<()> {

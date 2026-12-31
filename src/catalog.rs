@@ -2,7 +2,9 @@
 
 use crate::ascii::AsciiCase as _;
 use crate::column_schema::{DatasetId, PartitionKind};
-use crate::resolved::{Expr, ProcedureSignatureArgument, Value};
+use crate::resolved::{
+    Expr, ParameterBinding, ParameterDeclaration, ProcedureSignatureArgument, Value, visit::Node,
+};
 use crate::types::{Collation, CollationNameTree, Type, TypeParameterTree};
 use crate::{AnalysisKind, Error, Result};
 use std::any::Any;
@@ -273,6 +275,11 @@ pub(crate) fn evaluated_constant(
     value: &Expr,
     evaluator: ConstantEvaluator,
 ) -> Result<ConstantEvaluation> {
+    if let (ConstantEvaluator::Statement, Some(error)) =
+        (evaluator, undeclared_parameter_error(value))
+    {
+        return Ok(ConstantEvaluation::EvaluationError(error));
+    }
     let evaluation = catalog.evaluate_constant(value, evaluator)?;
     match &evaluation {
         ConstantEvaluation::Evaluated(result) if !result.has_type(value.ty()) => {
@@ -283,6 +290,22 @@ pub(crate) fn evaluated_constant(
         }
         _ => Ok(evaluation),
     }
+}
+
+/// BigQuery's error for evaluating `value`, if that reads a parameter without a value: it names the
+/// first of them by name.
+fn undeclared_parameter_error(value: &Expr) -> Option<String> {
+    let nodes = Node::Expr(value).descendants();
+    let undeclared = nodes.filter_map(|node| match node.as_expr()? {
+        Expr::Parameter {
+            binding: ParameterBinding::Name(name),
+            declaration,
+            ..
+        } if *declaration != ParameterDeclaration::Declared => Some(name),
+        _ => None,
+    });
+    let name = undeclared.min()?;
+    Some(format!("Incomplete query parameters {name}"))
 }
 
 /// The value of an option that a request needs; `failed` ends the error of its evaluation.
