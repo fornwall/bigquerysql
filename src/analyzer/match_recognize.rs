@@ -135,11 +135,8 @@ impl Analyzer<'_> {
         let row_number = &self.match_measures.as_ref()?.match_row_number;
         let reads_it = |arg: &r::Expr| matches!(arg, r::Expr::ColumnRef { column, .. } if column.id == row_number.id);
         (!aggregate.call.distinct || args.iter().any(reads_it)).then(|| {
-            order_by_item(
-                r::KeyColumnRef::local(row_number.clone()),
-                ast::OrderingDirection::Unspecified,
-                None,
-            )
+            let key = r::KeyColumnRef::local(row_number.clone());
+            order_by_item(key, ast::OrderingDirection::Unspecified, None)
         })
     }
 
@@ -240,15 +237,12 @@ impl Analyzer<'_> {
         }
         let input = wrap_in_project(input, computed);
         let listed = Names::new(Vec::from_iter(names.iter().map(|name| &**name)));
-        let overriding = names
-            .iter()
-            .zip(&partition.partition_by_list)
+        let overriding = names.iter().zip(&partition.partition_by_list);
+        let overriding = overriding
             .map(|(name, key)| NamedColumn::implicit(Arc::clone(name), key.column.clone()));
-        let kept = scope
-            .columns
-            .iter()
-            .filter(|named| listed.first(&named.name).is_none())
-            .map(|named| scope::exclude_using_fields(named, &listed));
+        let kept = scope.columns.iter();
+        let kept = kept.filter(|named| listed.first(&named.name).is_none());
+        let kept = kept.map(|named| scope::exclude_using_fields(named, &listed));
         let columns = shared_names(overriding.chain(kept));
         (input, scope.with_columns_shadowing(&listed, columns))
     }
@@ -311,18 +305,11 @@ impl Analyzer<'_> {
             self.new_column(MATCH_RECOGNIZE_PRODUCER, "$match_row_number", Type::Int64);
         let classifier = self.new_column(MATCH_RECOGNIZE_PRODUCER, "$classifier", Type::String);
 
-        let partition_columns: Vec<r::ResolvedColumn> = window_group
-            .partition_by
-            .iter()
-            .flat_map(|partition| &partition.partition_by_list)
-            .map(|key| key.column.clone())
-            .collect();
-        self.begin_aggregation(
-            &scope_of(MatchList::MeasuresAggregate, &input_scope),
-            None,
-            Vec::new(),
-            None,
-        );
+        let partition_by = window_group.partition_by.iter();
+        let partition_by = partition_by.flat_map(|partition| &partition.partition_by_list);
+        let partition_columns = Vec::from_iter(partition_by.map(|key| key.column.clone()));
+        let rows = scope_of(MatchList::MeasuresAggregate, &input_scope);
+        self.begin_aggregation(&rows, None, Vec::new(), None);
         self.record_partition_columns_as_grouping_keys(&partition_columns, &input);
         let enclosing = self.match_measures.replace(Measures {
             match_number: match_number.clone(),
@@ -344,21 +331,19 @@ impl Analyzer<'_> {
         };
         let measure_groups = measure_groups(aggregate_list, &ranged_over, &defined);
 
-        let mut output_names: Vec<NamedColumn> = partition_names
-            .iter()
-            .zip(&partition_columns)
-            .map(|(name, column)| NamedColumn::implicit(Arc::clone(name), column.clone()))
-            .collect();
+        let output_names = partition_names.iter().zip(&partition_columns);
+        let output_names = output_names
+            .map(|(name, column)| NamedColumn::implicit(Arc::clone(name), column.clone()));
         let measure_columns = measures.iter().map(|measure| measure.column.clone());
-        output_names.extend(measure_columns.clone().map(NamedColumn::explicit_of));
+        let output_names =
+            output_names.chain(measure_columns.clone().map(NamedColumn::explicit_of));
+        let output_names = shared_names(output_names);
 
         let mut inner_column_list = partition_columns.clone();
-        inner_column_list.extend(
-            measure_groups
-                .iter()
-                .flat_map(|group| &group.aggregate_list)
-                .map(|cc| cc.column.clone()),
-        );
+        let aggregates = measure_groups
+            .iter()
+            .flat_map(|group| &group.aggregate_list);
+        inner_column_list.extend(aggregates.map(|aggregate| aggregate.column.clone()));
         inner_column_list.extend([&match_number, &match_row_number, &classifier].map(Clone::clone));
         let match_scan = r::Scan::MatchRecognize(Box::new(r::MatchRecognizeScan {
             input,
@@ -388,8 +373,10 @@ impl Analyzer<'_> {
         };
 
         let alias = clause.alias.as_ref().map(|alias| alias.name.name.clone());
-        let names = self.scope_of(shared_names(output_names));
-        Ok((output, self.operand_scope(alias, names)))
+        Ok((
+            output,
+            self.operand_scope(alias, self.scope_of(output_names)),
+        ))
     }
 
     fn resolve_pattern_variable_definitions(
@@ -398,26 +385,25 @@ impl Analyzer<'_> {
         used: &[&ast::Identifier],
         pattern_scope: &Scope,
     ) -> Result<Vec<r::MatchRecognizeVariableDefinition>> {
+        const PREDICATE: &str = "MATCH_RECOGNIZE DEFINE predicate";
         let mut variable_definitions = Vec::with_capacity(clause.definitions.len());
         for ast::NamedExpr { expr, alias, .. } in &clause.definitions {
-            if find_variable(used, &alias.name.name).is_none() {
+            let name = &alias.name.name;
+            if find_variable(used, name).is_none() {
                 reject!(
                     alias.span,
-                    "Pattern variable `{}` is defined but not used in the pattern",
-                    alias.name.name
+                    "Pattern variable `{name}` is defined but not used in the pattern"
                 );
             }
             let context = ExprContext {
-                clause: "MATCH_RECOGNIZE DEFINE predicate",
+                clause: PREDICATE,
                 navigation: Navigation::Allowed,
                 ..ExprContext::default()
             };
             let resolved = self.resolve_expr_in(context, expr, pattern_scope)?;
-            let predicate =
-                self.coerce_to_bool(resolved, "MATCH_RECOGNIZE DEFINE predicate", expr.span())?;
             variable_definitions.push(r::MatchRecognizeVariableDefinition {
-                name: alias.name.name.to_string(),
-                predicate,
+                name: name.to_string(),
+                predicate: self.coerce_to_bool(resolved, PREDICATE, expr.span())?,
             });
         }
         Ok(variable_definitions)
@@ -431,16 +417,13 @@ impl Analyzer<'_> {
         let mut measures = Vec::with_capacity(clause.measures.len());
         for ast::NamedExpr { expr, alias, .. } in &clause.measures {
             self.aggregation_mut().row_range = None;
-            let resolved = self.resolve_expr_in(
-                ExprContext {
-                    clause: "MATCH_RECOGNIZE MEASURES clause",
-                    allows_aggregation: true,
-                    stage: Stage::AfterGrouping,
-                    ..ExprContext::default()
-                },
-                expr,
-                measures_scope,
-            )?;
+            let context = ExprContext {
+                clause: "MATCH_RECOGNIZE MEASURES clause",
+                allows_aggregation: true,
+                stage: Stage::AfterGrouping,
+                ..ExprContext::default()
+            };
+            let resolved = self.resolve_expr_in(context, expr, measures_scope)?;
             let name = Arc::clone(&alias.name.name);
             measures.push(self.compute_column(MATCH_RECOGNIZE_PRODUCER, name, resolved));
         }
@@ -471,13 +454,11 @@ impl Analyzer<'_> {
                 r::MatchRecognizePatternExpr::VariableRef(definition.name.to_string())
             }
             ast::RowPatternKind::Operation { op, inputs } => {
-                let operand_list = inputs
-                    .iter()
-                    .map(|input| self.resolve_pattern(input, defined, used))
-                    .collect::<Result<Vec<_>>>()?;
+                let operands =
+                    (inputs.iter()).map(|input| self.resolve_pattern(input, defined, used));
                 r::MatchRecognizePatternExpr::Operation {
                     op_type: *op,
-                    operand_list,
+                    operand_list: operands.collect::<Result<_>>()?,
                 }
             }
             ast::RowPatternKind::Quantification {
@@ -487,11 +468,9 @@ impl Analyzer<'_> {
                 let operand = Box::new(self.resolve_pattern(operand, defined, used)?);
                 let (lower_bound, upper_bound) =
                     self.resolve_quantifier(quantifier, "MATCH_RECOGNIZE quantifier bound")?;
-                if let (
-                    r::Expr::Literal { value: lower, .. },
-                    Some(r::Expr::Literal { value: upper, .. }),
-                ) = (&lower_bound, &upper_bound)
-                    && let (r::Value::Int64(lower), r::Value::Int64(upper)) = (lower, upper)
+                if let Some(r::Value::Int64(lower)) = lower_bound.as_literal()
+                    && let Some(upper) = &upper_bound
+                    && let Some(r::Value::Int64(upper)) = upper.as_literal()
                     && upper < lower
                 {
                     reject!(
@@ -551,11 +530,11 @@ impl Analyzer<'_> {
 fn pattern_variables(clause: &ast::MatchRecognizeClause) -> Result<Vec<&ast::Identifier>> {
     let mut variables = Vec::with_capacity(clause.definitions.len());
     for ast::NamedExpr { alias, .. } in &clause.definitions {
-        if find_variable(&variables, &alias.name.name).is_some() {
+        let name = &alias.name.name;
+        if find_variable(&variables, name).is_some() {
             reject!(
                 alias.span,
-                "Pattern variable `{}` is defined multiple times",
-                alias.name.name
+                "Pattern variable `{name}` is defined multiple times"
             );
         }
         variables.push(&alias.name);
@@ -578,35 +557,28 @@ fn measure_groups(
     for aggregate in aggregate_list {
         let mut ranged_over = ranged_over.iter();
         let ranged_over = ranged_over.find(|(id, _)| *id == aggregate.column.id);
-        let variable = ranged_over
-            .and_then(|(_, variable)| find_variable(defined, variable))
-            .map(|variable| variable.name.to_string());
-        match groups.binary_search_by(|group| group.pattern_variable_ref.cmp(&variable)) {
-            Ok(at) => groups[at].aggregate_list.push(aggregate),
-            Err(at) => groups.insert(
-                at,
-                r::MeasureGroup {
-                    pattern_variable_ref: variable,
-                    aggregate_list: vec![aggregate],
-                },
-            ),
-        }
+        let variable = ranged_over.and_then(|(_, variable)| find_variable(defined, variable));
+        let variable = variable.map(|variable| variable.name.to_string());
+        let place = groups.binary_search_by(|group| group.pattern_variable_ref.cmp(&variable));
+        let at = place.unwrap_or_else(|at| {
+            let group = r::MeasureGroup {
+                pattern_variable_ref: variable,
+                aggregate_list: Vec::new(),
+            };
+            groups.insert(at, group);
+            at
+        });
+        groups[at].aggregate_list.push(aggregate);
     }
     groups
 }
 
 fn partition_names(partition_by: Option<&ast::PartitionBy>) -> Vec<Arc<str>> {
-    partition_by.map_or_else(Vec::new, |partition_by| {
-        partition_by
-            .exprs
-            .iter()
-            .enumerate()
-            .map(|(index, expr)| {
-                implicit_field_name(expr).map_or_else(
-                    || numbered_name("$partition_by_col", index + 1),
-                    |name| Arc::clone(&name.name),
-                )
-            })
-            .collect()
-    })
+    let exprs = partition_by.map_or(&[][..], |partition_by| &partition_by.exprs);
+    let names = exprs.iter().enumerate();
+    let names = names.map(|(index, expr)| match implicit_field_name(expr) {
+        Some(name) => Arc::clone(&name.name),
+        None => numbered_name("$partition_by_col", index + 1),
+    });
+    names.collect()
 }

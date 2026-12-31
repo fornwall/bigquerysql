@@ -580,15 +580,8 @@ mod tests {
 
     #[test]
     fn value_table_field_visibility_is_independent_of_star_expansion_and_column_replacement() {
-        let ty = Type::Struct(
-            ["x", "y"]
-                .map(|name| StructField {
-                    name: Some(name.to_string()),
-                    ty: Type::Int64,
-                })
-                .to_vec()
-                .into(),
-        );
+        let fields = ["x", "y"].map(|name| StructField::named(name, Type::Int64));
+        let ty = Type::Struct(fields.to_vec().into());
         let column = r::ResolvedColumn::new(1, "t", "a", ty.clone());
         let mut named = exclude_using_fields(&NamedColumn::value_table("a", column), &["x"]);
         assert!(matches!(named.lookup_field("y"), Lookup::FieldOf(_)));
@@ -606,11 +599,7 @@ mod tests {
 
     #[test]
     fn a_star_expands_the_fields_of_a_value_table_only_of_a_struct_with_fields() {
-        let field = |name: &str| StructField {
-            name: Some(name.to_string()),
-            ty: Type::Int64,
-        };
-        let one_field = Type::Struct(vec![field("a")].into());
+        let one_field = Type::Struct(vec![StructField::named("a", Type::Int64)].into());
         let counts = |ty: Type| {
             let column = r::ResolvedColumn::new(1, "t", "v", ty);
             let names = NameList::new(vec![NamedColumn::value_table("v", column)]);
@@ -632,13 +621,8 @@ mod tests {
             (["x", "Y"], &["X", "Y"]),
         ] {
             column = exclude_using_fields(&column, &using);
-            assert_eq!(
-                column.excluded_field_names,
-                hidden
-                    .iter()
-                    .map(|&name| name.into())
-                    .collect::<Vec<Arc<str>>>()
-            );
+            let excluded = column.excluded_field_names.iter().map(|name| &**name);
+            assert!(excluded.eq(hidden.iter().copied()), "{using:?}");
         }
     }
 

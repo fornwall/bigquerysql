@@ -176,19 +176,15 @@ impl Analyzer<'_> {
             if self.privacy_policy.read_by(&scan) {
                 self.privacy_policy.with_entries.push(unique_alias.clone());
             }
-            entries.push(r::WithEntry {
-                name: unique_alias,
-                subquery: scan,
-            });
+            let (name, subquery) = (unique_alias, scan);
+            entries.push(r::WithEntry { name, subquery });
         }
         Ok(entries)
     }
 
     pub(super) fn find_named_subquery(&self, names: &[impl AsRef<str>]) -> Option<usize> {
-        self.with_clauses
-            .subqueries
-            .iter()
-            .rposition(|entry| ascii::same_names(&entry.path, names))
+        let mut entries = self.with_clauses.subqueries.iter();
+        entries.rposition(|entry| ascii::same_names(&entry.path, names))
     }
 
     pub(super) fn starts_from_named_subquery(&self, names: &[impl AsRef<str>]) -> bool {
@@ -219,18 +215,16 @@ impl Analyzer<'_> {
         let producer: Arc<str> = subquery.unique_alias.as_str().into();
         let first_id = self.next_column_id;
         self.next_column_id += subquery.column_list.len();
-        let columns: Vec<r::ResolvedColumn> = (first_id..)
-            .zip(&subquery.column_list)
-            .map(|(id, old)| {
-                r::ResolvedColumn::new_with_collation(
-                    id,
-                    Arc::clone(&producer),
-                    Arc::clone(names[*positions.get(&old.id).expect("a listed column")]),
-                    old.ty.clone(),
-                    old.collation.clone(),
-                )
-            })
-            .collect();
+        let columns = (first_id..).zip(&subquery.column_list).map(|(id, old)| {
+            r::ResolvedColumn::new_with_collation(
+                id,
+                Arc::clone(&producer),
+                Arc::clone(names[*positions.get(&old.id).expect("a listed column")]),
+                old.ty.clone(),
+                old.collation.clone(),
+            )
+        });
+        let columns = Vec::from_iter(columns);
         self.recorded_column_access.extend(&columns);
         let is_value_table = subquery.namelist.is_value_table();
         let namelist = shared_names(subquery.namelist.iter().map(|named| {
@@ -285,10 +279,10 @@ fn sort_recursive_entries<'a>(
     entries: &[&'a ast::AliasedQuery],
     span: Span,
 ) -> Result<Vec<(&'a ast::AliasedQuery, bool)>> {
-    let references = entries.iter();
-    let references: Vec<Vec<usize>> = references
-        .map(|entry| entry_references(&entry.query, entries))
-        .collect();
+    let references = entries
+        .iter()
+        .map(|entry| entry_references(&entry.query, entries));
+    let references: Vec<Vec<usize>> = references.collect();
     let mut is_sorted = vec![false; entries.len()];
     // The entries that wait for one another, each for the next.
     let mut chain: Vec<usize> = Vec::new();

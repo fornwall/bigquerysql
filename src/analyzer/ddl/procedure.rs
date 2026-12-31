@@ -71,16 +71,15 @@ impl Analyzer<'_> {
         is_checked: bool,
     ) -> Result<r::Statement> {
         let create_mode = create_mode(stmt.span, stmt.head, "CREATE PROCEDURE")?;
-        let arguments: Vec<_> = self
-            .resolve_function_parameters(&stmt.parameters, DeclarationKind::Procedure, false)?
-            .into_iter()
-            .zip(&stmt.parameters.parameters)
-            .map(|(argument, parameter)| r::ProcedureSignatureArgument {
-                ty: argument.signature_type(),
-                name: argument.name,
-                mode: parameter.mode,
-            })
-            .collect();
+        let kind = DeclarationKind::Procedure;
+        let arguments = self.resolve_function_parameters(&stmt.parameters, kind, false)?;
+        let arguments = arguments.into_iter().zip(&stmt.parameters.parameters);
+        let arguments = arguments.map(|(argument, parameter)| r::ProcedureSignatureArgument {
+            ty: argument.signature_type(),
+            name: argument.name,
+            mode: parameter.mode,
+        });
+        let arguments = Vec::from_iter(arguments);
 
         if stmt.external_security != ast::SqlSecurity::Unspecified && stmt.body.is_some() {
             reject!(
@@ -89,10 +88,10 @@ impl Analyzer<'_> {
             );
         }
 
-        let connection = match &stmt.connection {
-            Some(clause) => Some(self.resolve_named_connection(clause)?),
-            None => None,
-        };
+        let connection = stmt.connection.as_ref();
+        let connection = connection
+            .map(|clause| self.resolve_named_connection(clause))
+            .transpose()?;
 
         if let Some(body) = &stmt.body {
             let parameter = body.parameters.first().cloned();
@@ -247,12 +246,8 @@ impl Analyzer<'_> {
             else {
                 reject!(entry.name.span, "{}", unknown_option_message(&entry.name));
             };
-            option.value = self.coerce_option_value(
-                option.value.clone(),
-                &entry.name,
-                &entry.value,
-                &declared,
-            )?;
+            let value = option.value.clone();
+            option.value = self.coerce_option_value(value, &entry.name, &entry.value, &declared)?;
             reject_change_of_option(entry)?;
             declared_options.push(declared);
         }
@@ -296,10 +291,7 @@ impl Analyzer<'_> {
                 format!("\"property\" Spark Procedure OPTIONS has duplicate key \"{key}\"")
             }),
         };
-        match problem {
-            Some(problem) => Err(invalid!(stmt.span, "{problem}")),
-            None => Ok(values),
-        }
+        problem.map_or(Ok(values), |problem| Err(invalid!(stmt.span, "{problem}")))
     }
 }
 
@@ -370,10 +362,8 @@ fn strict_mode(stmt: &ast::CreateProcedureStatement) -> Option<&ast::Expr> {
 
 /// Whether BigQuery does not check the procedure's statements when it is created.
 fn strict_mode_is_off(stmt: &ast::CreateProcedureStatement) -> bool {
-    matches!(
-        strict_mode(stmt),
-        Some(ast::Expr::BoolLiteral { value: false, .. })
-    )
+    let mode = strict_mode(stmt);
+    matches!(mode, Some(ast::Expr::BoolLiteral { value: false, .. }))
 }
 
 /// The first lower-case `strict_mode` of a SQL procedure has to be written `TRUE` or `FALSE`.
@@ -397,9 +387,8 @@ pub fn check_script_step(statement: &ast::Statement, sql: &str) -> Result<()> {
 /// BigQuery resolves neither in the options of a procedure that it checks.
 fn reject_call_or_parameter(value: &ast::Expr) -> Result<()> {
     use ast::Expr as E;
-    let mut expressions = ast::visit::Node::Expr(value)
-        .descendants()
-        .filter_map(ast::visit::Node::as_expr);
+    let nodes = ast::visit::Node::Expr(value).descendants();
+    let mut expressions = nodes.filter_map(ast::visit::Node::as_expr);
     let Some(expr) = expressions.find(|expr| !calls_nothing(expr)) else {
         return Ok(());
     };

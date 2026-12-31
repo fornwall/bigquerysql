@@ -137,8 +137,7 @@ impl Analyzer<'_> {
         let Some(hint) = hint else {
             return Ok(Vec::new());
         };
-        let mut options =
-            Vec::with_capacity(hint.entries.len() + usize::from(hint.shard_count.is_some()));
+        let mut options = Vec::with_capacity(hint.entries.len() + 1);
         if let Some(shard_count) = &hint.shard_count {
             options.push(r::ResolvedOption {
                 qualifier: None,
@@ -148,11 +147,9 @@ impl Analyzer<'_> {
             });
         }
         for entry in &hint.entries {
+            let qualifier = entry.qualifier.as_ref();
             options.push(r::ResolvedOption {
-                qualifier: entry
-                    .qualifier
-                    .as_ref()
-                    .map(|qualifier| qualifier.name.to_string()),
+                qualifier: qualifier.map(|qualifier| qualifier.name.to_string()),
                 name: entry.name.name.to_string(),
                 value: self.resolve_option_value(&entry.value, HINT_CLAUSE)?,
                 assignment_op: ast::AssignmentOp::Assign,
@@ -167,24 +164,22 @@ impl Analyzer<'_> {
         value: &ast::Expr,
         clause: &'static str,
     ) -> Result<r::Expr> {
-        match value {
-            ast::Expr::Path(path) if path.names.len() == 1 => {
-                let name = &path.names[0].name;
-                if self.analyze_options.variables.find(name).is_some() {
-                    reject!(
-                        value.span(),
-                        "Unable to determine if {name} is a string or expression.  If a string is \
-                         intended, please enclose it with quotation marks.  If an expression is \
-                         intended, please enclose it with parentheses."
-                    );
-                }
-                Ok(r::Expr::literal(
-                    r::Value::String(name.to_string()),
-                    Type::String,
-                ))
-            }
-            _ => self.resolve_expr_in(clause, value, &Scope::default()),
+        let ast::Expr::Path(path) = value else {
+            return self.resolve_expr_in(clause, value, &Scope::default());
+        };
+        let [ast::Identifier { name, span }] = &path.names[..] else {
+            return self.resolve_expr_in(clause, value, &Scope::default());
+        };
+        if self.analyze_options.variables.find(name).is_some() {
+            reject!(
+                *span,
+                "Unable to determine if {name} is a string or expression.  If a string is \
+                 intended, please enclose it with quotation marks.  If an expression is intended, \
+                 please enclose it with parentheses."
+            );
         }
+        let value = r::Value::String(name.to_string());
+        Ok(r::Expr::literal(value, Type::String))
     }
 
     pub(super) fn coerce_option_value(
@@ -278,14 +273,12 @@ fn resolve_num_shards(expr: &ast::Expr, src: &str) -> Result<r::Expr> {
     let ast::Expr::IntLiteral { value, span } = expr else {
         unreachable!("the parser restricts @N to an integer literal")
     };
-    let value = value
-        .and_then(|value| i64::try_from(value).ok())
-        .ok_or_else(|| {
-            invalid!(
-                *span,
-                "Invalid INT64 literal in @{NUM_SHARDS} hint: {}",
-                span.text(src)
-            )
-        })?;
+    let Some(value) = value.and_then(|value| i64::try_from(value).ok()) else {
+        let written = span.text(src);
+        reject!(
+            *span,
+            "Invalid INT64 literal in @{NUM_SHARDS} hint: {written}"
+        );
+    };
     Ok(r::Expr::literal(r::Value::Int64(value), Type::Int64))
 }

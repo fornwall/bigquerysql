@@ -1,4 +1,5 @@
 use super::*;
+use crate::bigquery::type_name::TypeNames;
 use std::mem::discriminant;
 
 impl Analyzer<'_> {
@@ -18,31 +19,23 @@ impl Analyzer<'_> {
             names.insert(&definition.name);
         }
         for (at, column) in columns.iter().enumerate() {
-            if !names.insert(&column.name.name) {
-                reject!(
-                    column.span,
-                    "Duplicate column name {} in {statement}",
-                    column.name.name
-                );
+            let name = &column.name.name;
+            if !names.insert(name) {
+                reject!(column.span, "Duplicate column name {name} in {statement}");
             }
             if column.schema.info.is_none() {
                 let scope = Scope::default();
-                resolved[at] = Some(self.resolve_column_definition(
-                    column,
-                    table_name,
-                    &scope,
-                    option_target,
-                )?);
+                let column =
+                    self.resolve_column_definition(column, table_name, &scope, option_target)?;
+                resolved[at] = Some(column);
             }
         }
         for (at, column) in columns.iter().enumerate() {
             if let Some(ast::ColumnInfo::Default(_)) = column.schema.info.as_deref() {
-                resolved[at] = Some(self.resolve_column_definition(
-                    column,
-                    table_name,
-                    &default_scope,
-                    option_target,
-                )?);
+                let scope = &default_scope;
+                let column =
+                    self.resolve_column_definition(column, table_name, scope, option_target)?;
+                resolved[at] = Some(column);
             }
         }
         if resolved.iter().any(Option::is_none) {
@@ -55,14 +48,7 @@ impl Analyzer<'_> {
                     enclosing.query_parameter_error =
                         Some("Query parameters cannot be used inside generated columns");
                 },
-                |analyzer| {
-                    analyzer.resolve_generated_columns(
-                        columns,
-                        &mut resolved,
-                        table_name,
-                        option_target,
-                    )
-                },
+                |a| a.resolve_generated_columns(columns, &mut resolved, table_name, option_target),
             )?;
         }
         Ok(resolved.into_iter().flatten().collect())
@@ -94,15 +80,14 @@ impl Analyzer<'_> {
             .map(|expr| self.resolve_column_default_value(expr, Some(&ty), scope))
             .transpose()?;
         let resolved = self.new_column(table_name, column.name.name.clone(), ty.clone());
-        let is_hidden = column_attributes(schema)
-            .any(|attribute| matches!(attribute, ast::ColumnAttribute::Hidden { .. }));
+        let mut attributes = column_attributes(schema);
+        let is_hidden = attributes.any(|it| matches!(it, ast::ColumnAttribute::Hidden { .. }));
         let (identity, generated, generation_error) = match generated {
             None => (None, None, None),
             Some(generated) => match &generated.value {
                 ast::GeneratedColumnValue::Identity(clause) => {
-                    let mode = generated.generated_mode;
-                    let (identity, error) =
-                        self.resolve_identity(mode, clause, Some(&ty), false)?;
+                    let (mode, ty) = (generated.generated_mode, Some(&ty));
+                    let (identity, error) = self.resolve_identity(mode, clause, ty, false)?;
                     (Some(identity), None, error)
                 }
                 ast::GeneratedColumnValue::Expr(_) => {
@@ -154,40 +139,33 @@ impl Analyzer<'_> {
             }
         }
         reject_repeated_attributes(schema)?;
-        let not_null = column_attributes(schema)
-            .any(|attribute| matches!(attribute, ast::ColumnAttribute::NotNull { .. }));
+        let mut attributes = column_attributes(schema);
+        let not_null = attributes.any(|it| matches!(it, ast::ColumnAttribute::NotNull { .. }));
         let option_list = self.resolve_options_list(schema.options.as_ref(), option_target)?;
         let mut child_list: Vec<r::ColumnAnnotations> = Vec::new();
 
         let ty = match &schema.kind {
-            ast::ColumnSchemaKind::Simple(path) => types::resolve_type_path(
-                path,
-                schema.span,
-                crate::bigquery::type_name::TypeNames::WithInt64Aliases,
-            )?,
+            ast::ColumnSchemaKind::Simple(path) => {
+                types::resolve_type_path(path, schema.span, TypeNames::WithInt64Aliases)?
+            }
             ast::ColumnSchemaKind::Array(element) => {
                 let (element_ty, element_annotations) =
                     self.resolve_column_schema(element, annotations_allowed, option_target)?;
-                if let Some(a) = element_annotations {
-                    child_list.push(a);
-                }
+                child_list.extend(element_annotations);
                 types::array_of(element_ty, schema.span)?
             }
             ast::ColumnSchemaKind::Struct(fields) => {
                 let mut resolved = Vec::with_capacity(fields.len());
-                for (index, field) in fields.iter().enumerate() {
-                    let (field_ty, field_annotations) = self.resolve_column_schema(
-                        &field.schema,
-                        annotations_allowed,
-                        option_target,
-                    )?;
-                    resolved.push(StructField {
-                        name: field.name.as_ref().map(|n| n.name.to_string()),
-                        ty: field_ty,
-                    });
-                    if let Some(a) = field_annotations {
-                        child_list.resize(index + 1, r::ColumnAnnotations::default());
-                        child_list[index] = a;
+                for (index, ast::StructColumnField { name, schema, .. }) in
+                    fields.iter().enumerate()
+                {
+                    let (ty, annotations) =
+                        self.resolve_column_schema(schema, annotations_allowed, option_target)?;
+                    let name = name.as_ref().map(|name| name.name.to_string());
+                    resolved.push(StructField { name, ty });
+                    if let Some(annotations) = annotations {
+                        child_list.resize(index, r::ColumnAnnotations::default());
+                        child_list.push(annotations);
                     }
                 }
                 Type::Struct(resolved.into())
@@ -208,15 +186,11 @@ impl Analyzer<'_> {
                 reject!(schema.span, "MAP type is not supported");
             }
         };
-        let type_parameters = schema
-            .parameters
-            .as_ref()
-            .map(|list| type_parameters::resolve(list, &ty, self.src))
-            .transpose()?
-            .unwrap_or_default();
-        let collation_name = schema
-            .collate
-            .as_ref()
+        let type_parameters = match &schema.parameters {
+            Some(list) => type_parameters::resolve(list, &ty, self.src)?,
+            None => crate::types::TypeParameters::default(),
+        };
+        let collation_name = (schema.collate.as_ref())
             .map(|collate| resolve_column_collation(collate, &ty))
             .transpose()?;
 
@@ -261,13 +235,11 @@ pub(crate) fn resolve_column_collation(
 }
 
 pub(super) fn column_definitions(elements: &[ast::TableElement]) -> Vec<&ast::ColumnDefinition> {
-    elements
-        .iter()
-        .filter_map(|element| match element {
-            ast::TableElement::Column(column) => Some(&**column),
-            ast::TableElement::Constraint(_) => None,
-        })
-        .collect()
+    let columns = elements.iter().filter_map(|element| match element {
+        ast::TableElement::Column(column) => Some(&**column),
+        ast::TableElement::Constraint(_) => None,
+    });
+    columns.collect()
 }
 
 /// Rejects generated columns in `list`, where a dry run does not show how BigQuery treats them.
@@ -275,13 +247,8 @@ pub(super) fn reject_generated_columns(
     columns: &[&ast::ColumnDefinition],
     list: &str,
 ) -> Result<()> {
-    let is_generated = |column: &&ast::ColumnDefinition| {
-        matches!(
-            column.schema.info.as_deref(),
-            Some(ast::ColumnInfo::Generated(_))
-        )
-    };
-    if columns.iter().any(is_generated) {
+    let mut infos = columns.iter().map(|column| column.schema.info.as_deref());
+    if infos.any(|info| matches!(info, Some(ast::ColumnInfo::Generated(_)))) {
         return Err(Error::unsupported(format!("generated columns in {list}")));
     }
     Ok(())
@@ -304,10 +271,8 @@ fn reject_repeated_attributes(schema: &ast::ColumnSchema) -> Result<()> {
             ast::ColumnAttribute::PrimaryKey { span, .. } => ("PRIMARY KEY", span),
             ast::ColumnAttribute::ForeignKey { .. } => continue,
         };
-        let is_repeated = column_attributes(schema)
-            .take(index)
-            .any(|earlier| discriminant(earlier) == discriminant(attribute));
-        if is_repeated {
+        let mut earlier = column_attributes(schema).take(index);
+        if earlier.any(|earlier| discriminant(earlier) == discriminant(attribute)) {
             reject!(*span, "The {name} attribute was specified multiple times");
         }
     }

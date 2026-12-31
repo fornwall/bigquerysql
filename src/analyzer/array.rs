@@ -52,23 +52,23 @@ impl Analyzer<'_> {
                 "{head} ambiguously references multiple columns in previous FROM clause tables"
             )
         };
-        match scope.lookup(head) {
+        Err(match scope.lookup(head) {
             Lookup::NotFound => {
                 let mut items = self.earlier_select_items(path);
                 match (items.next(), items.next()) {
-                    (Some(_), Some(_)) => Err(ambiguous()),
-                    (Some(item), None) if !item.has_alias => Err(refers_to("column", "columns")),
-                    _ => Ok(()),
+                    (Some(_), Some(_)) => ambiguous(),
+                    (Some(item), None) if !item.has_alias => refers_to("column", "columns"),
+                    _ => return Ok(()),
                 }
             }
             Lookup::Variable(_) | Lookup::Alias(_) | Lookup::Range(_) | Lookup::AccessError(_) => {
-                Ok(())
+                return Ok(());
             }
-            Lookup::Column(column) if column.is_explicit => Ok(()),
-            Lookup::Column(_) => Err(refers_to("column", "columns")),
-            Lookup::FieldOf(_) => Err(refers_to("field", "columns or fields")),
-            Lookup::Ambiguous => Err(ambiguous()),
-        }
+            Lookup::Column(column) if column.is_explicit => return Ok(()),
+            Lookup::Column(_) => refers_to("column", "columns"),
+            Lookup::FieldOf(_) => refers_to("field", "columns or fields"),
+            Lookup::Ambiguous => ambiguous(),
+        })
     }
 
     pub(super) fn resolve_array_scan(
@@ -85,14 +85,10 @@ impl Analyzer<'_> {
         } = input;
         hint_list.extend(self.resolve_hint(tp.hint.as_deref())?);
         if let Some(clause) = &tp.for_system_time {
+            let scans = if input.is_some() { "scan" } else { "scans" };
             reject!(
                 clause.span,
-                "{}",
-                if input.is_some() {
-                    "FOR SYSTEM_TIME AS OF is not allowed with array scan"
-                } else {
-                    "FOR SYSTEM_TIME AS OF is not allowed with array scans"
-                }
+                "FOR SYSTEM_TIME AS OF is not allowed with array {scans}"
             );
         }
         // BigQuery, like upstream without DISALLOW_PIVOT_AND_UNPIVOT_ON_ARRAY_SCANS, drops the
@@ -123,9 +119,7 @@ impl Analyzer<'_> {
             }
             ast::TablePathBase::Path(path) => {
                 self.reject_array_path_with_invalid_head(path, &scope)?;
-                let array = self.in_context(FROM_CLAUSE, |analyzer| {
-                    analyzer.resolve_path(path, &scope, None)
-                })?;
+                let array = self.in_context(FROM_CLAUSE, |a| a.resolve_path(path, &scope, None))?;
                 (array, path.span, Some(path))
             }
             ast::TablePathBase::StringLiteral(_) => unreachable!("an unsupported table"),
@@ -177,8 +171,8 @@ impl Analyzer<'_> {
 
         let (join_expr, using_fields) = match condition {
             Some(ast::JoinCondition::Using { columns, span }) => {
-                let using =
-                    self.resolve_using(columns, scope, right_scope, UsingRight::Array, *span)?;
+                let operand = UsingRight::Array;
+                let using = self.resolve_using(columns, scope, right_scope, operand, *span)?;
                 scope = using.scope;
                 (Some(using.join_expr), using.left_fields)
             }
@@ -190,9 +184,8 @@ impl Analyzer<'_> {
             None => (None, Vec::new()),
         };
 
-        let mut column_list: Vec<r::ResolvedColumn> = input
-            .as_ref()
-            .map_or_else(Vec::new, |scan| scan.column_list().to_vec());
+        let input_columns = input.as_ref().map_or(&[][..], r::Scan::column_list);
+        let mut column_list = input_columns.to_vec();
         column_list.push(element.clone());
         column_list.extend(offset.as_ref().map(|(c, _)| c.clone()));
         column_list.extend(using_fields.iter().map(|field| field.column.clone()));
@@ -219,7 +212,7 @@ fn validate_unnest_arguments(unnest: &ast::UnnestExpression) -> Result<()> {
             "The UNNEST operator supports exactly one argument"
         );
     }
-    if let Some(alias) = unnest.args[0].alias.as_ref() {
+    if let Some(alias) = &unnest.args[0].alias {
         reject!(
             alias.span,
             "Argument alias is not supported in the UNNEST operator"

@@ -6,16 +6,15 @@ pub(super) fn layout_scope<'d>(
     columns: impl IntoIterator<Item = &'d r::ColumnDefinition>,
     pseudo_columns: &[r::ResolvedColumn],
 ) -> Scope {
-    let explicit = |definition: &r::ColumnDefinition| {
+    let columns = columns.into_iter().map(|definition| {
         NamedColumn::explicit(definition.name.as_str(), definition.column.clone())
-    };
+    });
+    let pseudo_columns = pseudo_columns.iter();
+    let pseudo_columns = pseudo_columns
+        .map(|column| NamedColumn::implicit(Arc::clone(&column.name), column.clone()));
     Scope {
-        columns: shared_names(columns.into_iter().map(explicit)),
-        pseudo_columns: shared_names(
-            pseudo_columns
-                .iter()
-                .map(|column| NamedColumn::implicit(Arc::clone(&column.name), column.clone())),
-        ),
+        columns: shared_names(columns),
+        pseudo_columns: shared_names(pseudo_columns),
         ..Scope::default()
     }
 }
@@ -45,17 +44,13 @@ impl Analyzer<'_> {
         cluster_by: Option<&ast::ClusterBy>,
         scope: &Scope,
     ) -> Result<(Vec<r::Expr>, Vec<r::Expr>)> {
-        let partition_by_list = self.resolve_partitioning(
-            partition_by.map_or(&[], |clause| &clause.exprs),
-            "PARTITION BY",
-            scope,
-        )?;
-        let cluster_by_list = self.resolve_partitioning(
-            cluster_by.map_or(&[], |clause| &clause.exprs),
-            CLUSTER_BY,
-            scope,
-        )?;
-        Ok((partition_by_list, cluster_by_list))
+        let partition_by = partition_by.map_or(&[][..], |clause| &clause.exprs);
+        let cluster_by = cluster_by.map_or(&[][..], |clause| &clause.exprs);
+        let partition_by = self.resolve_partitioning(partition_by, "PARTITION BY", scope)?;
+        Ok((
+            partition_by,
+            self.resolve_partitioning(cluster_by, CLUSTER_BY, scope)?,
+        ))
     }
 
     pub(crate) fn resolve_partitioning(
@@ -76,11 +71,9 @@ impl Analyzer<'_> {
                     "{clause} expression may not be a floating point type"
                 ));
             }
-            let geography_clustering =
-                clause == CLUSTER_BY && matches!(resolved.ty(), Type::Geography);
-            if !geography_clustering
-                && let Some(what) = types::ungroupable_description(resolved.ty())
-            {
+            let clusters_geography = clause == CLUSTER_BY && *resolved.ty() == Type::Geography;
+            let problem = types::ungroupable_description(resolved.ty());
+            if let Some(what) = problem.filter(|_| !clusters_geography) {
                 return Err(mismatch!(
                     expr.span(),
                     "{clause} expression must be groupable, but type is {what}"

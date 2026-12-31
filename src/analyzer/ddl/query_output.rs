@@ -7,10 +7,8 @@ const CREATE_AS_CAST_PRODUCER: &str = "$create_as_cast";
 impl Analyzer<'_> {
     pub(crate) fn defer_value_table_error(&mut self, object: &str, is_value_table: bool) {
         if is_value_table {
-            self.deferred_errors.defer(
-                Before::Declaration,
-                invalid!("CREATE {object} AS SELECT AS [VALUE|STRUCT] is unsupported"),
-            );
+            let error = invalid!("CREATE {object} AS SELECT AS [VALUE|STRUCT] is unsupported");
+            self.deferred_errors.defer(Before::Declaration, error);
         }
     }
 
@@ -33,14 +31,12 @@ impl Analyzer<'_> {
         table_name: &str,
     ) -> Vec<r::ColumnDefinition> {
         let outputs = query.output_columns.iter();
-        outputs
-            .map(|r::OutputColumn { name, column }| {
-                let (ty, collation) = (column.ty.clone(), column.collation.clone());
-                let column =
-                    self.new_column_with_collation(table_name, name.clone(), ty, collation);
-                r::ColumnDefinition::plain(name.to_string(), column)
-            })
-            .collect()
+        let columns = outputs.map(|r::OutputColumn { name, column }| {
+            let (ty, collation) = (column.ty.clone(), column.collation.clone());
+            let column = self.new_column_with_collation(table_name, name.clone(), ty, collation);
+            r::ColumnDefinition::plain(name.to_string(), column)
+        });
+        columns.collect()
     }
 
     /// Resolves a query whose output columns are assigned to `definitions`.
@@ -98,12 +94,11 @@ impl Analyzer<'_> {
         mismatch: impl Fn(usize, &Type, &r::ResolvedColumn) -> Error,
     ) -> Result<r::QueryStmt> {
         let assignments = output.iter().zip(targets);
+        let is_untyped = |expr| is_untyped_null(expr) || types::is_untyped_empty_array(expr);
         for (i, (from, (to, _))) in assignments.clone().enumerate() {
             if !from.ty.equals(&to.ty)
                 && !types::type_is_assignable(&from.ty, &to.ty)
-                && !column_producing_expr(&scan, from).is_some_and(|expr| {
-                    is_untyped_null(expr) || types::is_untyped_empty_array(expr)
-                })
+                && !column_producing_expr(&scan, from).is_some_and(is_untyped)
             {
                 return Err(mismatch(i, &from.ty, to));
             }
@@ -155,19 +150,16 @@ impl Analyzer<'_> {
                     self.fold_env(),
                     self.literal_column_spans.get(&source.id).copied(),
                 )?;
-                let source_name = Arc::clone(&source.name);
-                column =
-                    self.new_column_with_collation(producer, source_name, ty.clone(), collation);
+                let (name, ty) = (Arc::clone(&source.name), ty.clone());
+                column = self.new_column_with_collation(producer, name, ty, collation);
                 self.recorded_column_access.insert(column.id);
                 exprs.push(r::ComputedColumn {
                     column: column.clone(),
                     expr,
                 });
             }
-            query.output_columns.push(r::OutputColumn {
-                name: Arc::clone(name),
-                column,
-            });
+            let name = Arc::clone(name);
+            query.output_columns.push(r::OutputColumn { name, column });
         }
         if projects {
             let columns = query.output_columns.iter();

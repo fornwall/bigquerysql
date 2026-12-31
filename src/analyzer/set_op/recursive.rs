@@ -82,12 +82,8 @@ impl Analyzer<'_> {
             .extend(branch.namelist.iter().map(|named| &named.column));
         let producer = (syntax.op_type.producer(), seed_count);
         let recursive_term = self.item_of_branch(branch, &column_list, producer)?;
-        check_recursive_scan_collations(
-            syntax.span,
-            at,
-            &column_list,
-            &recursive_term.output_column_list,
-        )?;
+        let term_columns = &recursive_term.output_column_list;
+        check_recursive_scan_collations(syntax.span, at, &column_list, term_columns)?;
 
         let recursive = r::Scan::Recursive(Box::new(r::RecursiveScan {
             hint_list,
@@ -156,23 +152,15 @@ fn reject_uncoercible_recursive_columns(
     at: Span,
 ) -> Result<()> {
     let computed = computed_exprs(&branch.scan);
-    let names = branch
-        .positions
-        .is_some()
-        .then(|| BranchNames::new(0, non_recursive));
     for (index, column) in branch.namelist.iter().enumerate() {
-        let (source_label, target, target_label) = match &names {
-            Some(names) => {
-                let target = &non_recursive[names
-                    .position(&column.name)
-                    .expect("strict name matching established every recursive column")];
-                let label = to_identifier_literal(&target.name);
-                (to_identifier_literal(&column.name), target, label)
-            }
-            None => {
-                let label = (index + 1).to_string();
-                (label.clone(), &non_recursive[index], label)
-            }
+        let (source_label, target, target_label) = if branch.positions.is_some() {
+            let target = non_recursive.first(&column.name);
+            let target = target.expect("strict name matching established every recursive column");
+            let label = to_identifier_literal(&target.name);
+            (to_identifier_literal(&column.name), target, label)
+        } else {
+            let label = (index + 1).to_string();
+            (label.clone(), &non_recursive[index], label)
         };
         let value = value_of(&computed, &column.column);
         let target_ty = &target.column.ty;
@@ -198,12 +186,8 @@ fn check_recursive_scan_collations(
     let pairs = || non_recursive.iter().zip(recursive).enumerate();
     for (index, (seed, term)) in pairs() {
         let place = || format!("column {}, item 2 of recursive scan", index + 1);
-        merge_collation(
-            &mut seed.collation.clone(),
-            &term.collation,
-            scan_at,
-            &place,
-        )?;
+        let mut merged = seed.collation.clone();
+        merge_collation(&mut merged, &term.collation, scan_at, &place)?;
     }
     for (index, (seed, term)) in pairs() {
         if seed.collation != term.collation {
@@ -290,13 +274,9 @@ fn validate_recursive_term(
     while let Some((node, passed)) = stack.pop() {
         let entered = match node {
             Node::Scan(r::Scan::RecursiveRef(reference)) => {
-                let first_column_id = reference
-                    .column_list
-                    .first()
-                    .expect("a recursive reference has at least one column")
-                    .id;
-                let info = with.recursive_refs[first_reference..]
-                    .iter()
+                let first_column_id = reference.column_list[0].id;
+                let mut references = with.recursive_refs[first_reference..].iter();
+                let info = references
                     .find(|info| info.first_column_id == first_column_id)
                     .expect("every RecursiveRefScan has analyzer source information");
                 let is_view = with.subqueries[info.subquery].is_view;
@@ -323,10 +303,8 @@ fn validate_recursive_term(
                 continue;
             }
             Node::Scan(r::Scan::Recursive(recursive)) => {
-                stack.push((
-                    Node::SetOperationItem(&recursive.non_recursive_term),
-                    passed,
-                ));
+                let term = Node::SetOperationItem(&recursive.non_recursive_term);
+                stack.push((term, passed));
                 continue;
             }
             Node::Scan(r::Scan::SetOperation(set_op)) => {

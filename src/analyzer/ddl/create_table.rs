@@ -76,10 +76,8 @@ impl Analyzer<'_> {
                 }
                 let scan = self.resolve_clone_or_copy_source(source, snapshot)?;
                 if scan.table.partitioning.is_none() {
-                    self.deferred_errors.defer(
-                        Before::Query,
-                        option_of_unpartitioned_table(&base.option_list, &scan.table.name),
-                    );
+                    let error = option_of_unpartitioned_table(&base.option_list, &scan.table.name);
+                    self.deferred_errors.defer(Before::Query, error);
                 }
                 Some(if source.is_copy {
                     r::CreateTableSource::Copy(scan)
@@ -130,12 +128,11 @@ impl Analyzer<'_> {
             &base.column_definition_list,
         )?;
         base.connection = self.resolve_with_connection_clause(stmt.with_connection.as_ref())?;
-        Ok(r::Statement::CreateExternalTable(
-            r::CreateExternalTableStmt {
-                base,
-                with_partition_columns,
-            },
-        ))
+        let statement = r::CreateExternalTableStmt {
+            base,
+            with_partition_columns,
+        };
+        Ok(r::Statement::CreateExternalTable(statement))
     }
 
     pub(crate) fn resolve_create_snapshot_table(
@@ -147,17 +144,14 @@ impl Analyzer<'_> {
         let source = &stmt.clone_from;
         let snapshot = self.source_snapshot(source)?;
         self.report_lookup_failure(&stmt.name)?;
-        let clone_from = self.resolve_clone_or_copy_source(source, snapshot)?;
-        let option_list =
-            self.resolve_options_list(stmt.options.as_ref(), OptionTarget::SnapshotTable)?;
-        Ok(r::Statement::CreateSnapshotTable(
-            r::CreateSnapshotTableStmt {
-                name_path: identifier_vector(&stmt.name),
-                create_mode,
-                clone_from,
-                option_list,
-            },
-        ))
+        let statement = r::CreateSnapshotTableStmt {
+            name_path: identifier_vector(&stmt.name),
+            create_mode,
+            clone_from: self.resolve_clone_or_copy_source(source, snapshot)?,
+            option_list: self
+                .resolve_options_list(stmt.options.as_ref(), OptionTarget::SnapshotTable)?,
+        };
+        Ok(r::Statement::CreateSnapshotTable(statement))
     }
 
     /// Resolves a table up to its columns and its query. The caller resolves the later clauses.
@@ -237,12 +231,11 @@ impl Analyzer<'_> {
             }
         };
 
-        refuse(
-            table_constraints(elements).find_map(|constraint| match constraint {
-                ast::TableConstraint::Check(check) => Some(check),
-                _ => None,
-            }),
-        )?;
+        let check = table_constraints(elements).find_map(|constraint| match constraint {
+            ast::TableConstraint::Check(check) => Some(check),
+            _ => None,
+        });
+        refuse(check)?;
 
         let base = r::CreateTableBase {
             name_path: identifier_vector(ast.name),
@@ -269,10 +262,8 @@ impl Analyzer<'_> {
     ) -> Scope {
         if !has_query {
             let producer = to_path_literal(&table.name_path);
-            table.pseudo_column_list = PSEUDO_COLUMNS
-                .into_iter()
-                .map(|(name, ty)| self.new_column(&producer, name, ty))
-                .collect();
+            let columns = PSEUDO_COLUMNS.map(|(name, ty)| self.new_column(&producer, name, ty));
+            table.pseudo_column_list = columns.into();
         }
         let columns = table.column_definition_list.iter().chain(columns_in_paths);
         layout_scope(columns, &table.pseudo_column_list)
@@ -283,17 +274,16 @@ impl Analyzer<'_> {
         table: &Arc<dyn crate::catalog::Table>,
         table_name: &str,
     ) -> Vec<r::ColumnDefinition> {
-        (table.columns.iter())
-            .map(|column| {
-                let (ty, collation) = (column.ty.clone(), column.collation.clone());
-                let name = column.name.clone();
-                let resolved = self.new_column_with_collation(table_name, name, ty, collation);
-                r::ColumnDefinition {
-                    annotations: annotations_of_copied_collation(&resolved.collation),
-                    ..r::ColumnDefinition::plain(column.name.to_string(), resolved)
-                }
-            })
-            .collect()
+        let columns = table.columns.iter().map(|column| {
+            let (ty, collation) = (column.ty.clone(), column.collation.clone());
+            let name = column.name.clone();
+            let resolved = self.new_column_with_collation(table_name, name, ty, collation);
+            r::ColumnDefinition {
+                annotations: annotations_of_copied_collation(&resolved.collation),
+                ..r::ColumnDefinition::plain(column.name.to_string(), resolved)
+            }
+        });
+        columns.collect()
     }
 
     pub(crate) fn resolve_with_partition_columns(
@@ -328,13 +318,9 @@ impl Analyzer<'_> {
             );
         }
         let columns = column_definitions(elements);
-        let column_definition_list = self.resolve_column_definitions(
-            &columns,
-            &table.to_sql(),
-            statement,
-            OptionTarget::ExternalTableColumn,
-            already_defined,
-        )?;
+        let (table, target) = (table.to_sql(), OptionTarget::ExternalTableColumn);
+        let column_definition_list =
+            self.resolve_column_definitions(&columns, &table, statement, target, already_defined)?;
         reject_generated_columns(&columns, "WITH PARTITION COLUMNS")?;
         Ok(Some(r::WithPartitionColumns {
             column_definition_list,

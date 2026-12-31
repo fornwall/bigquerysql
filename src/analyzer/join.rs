@@ -50,13 +50,11 @@ impl Analyzer<'_> {
     fn resolve_join_hints(&mut self, join: &ast::Join) -> Result<Vec<r::ResolvedOption>> {
         let mut hints = Vec::new();
         if let Some(keyword) = join.join_hint {
+            let join_type = r::Value::String(format!("{}_JOIN", keyword.label()));
             hints.push(r::ResolvedOption {
                 qualifier: None,
                 name: "join_type".to_string(),
-                value: r::Expr::literal(
-                    r::Value::String(format!("{}_JOIN", keyword.label())),
-                    Type::String,
-                ),
+                value: r::Expr::literal(join_type, Type::String),
                 assignment_op: ast::AssignmentOp::Assign,
             });
         }
@@ -186,13 +184,8 @@ impl Analyzer<'_> {
 
         let (scope, join_expr, full_join_columns) =
             if let Some(ast::JoinCondition::Using { columns, span }) = &join.condition {
-                let using = self.resolve_using(
-                    columns,
-                    left_scope,
-                    right_scope,
-                    UsingRight::Scan(kind.resolved),
-                    *span,
-                )?;
+                let operand = UsingRight::Scan(kind.resolved);
+                let using = self.resolve_using(columns, left_scope, right_scope, operand, *span)?;
                 left_scan = wrap_in_project(left_scan, using.left_fields);
                 right_scan = wrap_in_project(right_scan, using.right_fields);
                 (using.scope, Some(using.join_expr), using.full_join_columns)
@@ -259,19 +252,14 @@ impl Analyzer<'_> {
         for name in names {
             let lhs = self.materialized_using_column(&left, name, "left", &mut left_fields)?;
             let lhs = r::Expr::local_column_ref(lhs);
-            let rhs =
-                match right_operand {
-                    UsingRight::Scan(_) => r::Expr::local_column_ref(
-                        self.materialized_using_column(&right, name, "right", &mut right_fields)?,
-                    ),
-                    UsingRight::Array => {
-                        let (column, field) = self.using_column(&right, name, "right")?;
-                        match field {
-                            Some(field) => field.expr,
-                            None => r::Expr::local_column_ref(column),
-                        }
-                    }
-                };
+            let rhs = if matches!(right_operand, UsingRight::Array) {
+                let (column, field) = self.using_column(&right, name, "right")?;
+                field.map_or_else(|| r::Expr::local_column_ref(column), |field| field.expr)
+            } else {
+                let fields = &mut right_fields;
+                let rhs = self.materialized_using_column(&right, name, "right", fields)?;
+                r::Expr::local_column_ref(rhs)
+            };
             predicates.push(self.using_equality(name, lhs.clone(), rhs.clone())?);
 
             if seen.first(&name.name).is_some() {
@@ -283,12 +271,9 @@ impl Analyzer<'_> {
                 UsingRight::Array | UsingRight::Scan(r::JoinType::Inner | r::JoinType::Left) => lhs,
                 UsingRight::Scan(r::JoinType::Right) => rhs,
                 UsingRight::Scan(r::JoinType::Full) => {
-                    let coalesce = self.resolve_operator(
-                        BuiltinFunction::Coalesce,
-                        vec![lhs, rhs],
-                        ArgumentSpans::UNKNOWN,
-                        name.span,
-                    )?;
+                    let (coalesce, spans) = (BuiltinFunction::Coalesce, ArgumentSpans::UNKNOWN);
+                    let coalesce =
+                        self.resolve_operator(coalesce, vec![lhs, rhs], spans, name.span)?;
                     let computed = self.compute_column("$full_join", name.name.clone(), coalesce);
                     let column = computed.column.clone();
                     full_join_columns.push(computed);
@@ -302,12 +287,10 @@ impl Analyzer<'_> {
         }
 
         let scope = finish_using_scope(left, right, &seen, output, using_at)?;
-        let join_expr = self
-            .conjunction(predicates, names[0].span)?
-            .expect("USING names a column");
+        let join_expr = self.conjunction(predicates, names[0].span)?;
         Ok(UsingResolution {
             scope,
-            join_expr,
+            join_expr: join_expr.expect("USING names a column"),
             full_join_columns,
             left_fields,
             right_fields,
@@ -335,11 +318,9 @@ impl Analyzer<'_> {
         side: &'static str,
         fields: &mut Vec<r::ComputedColumn>,
     ) -> Result<r::ResolvedColumn> {
-        if let Some(field) = fields
-            .iter()
-            .find(|field| field.column.name.eq_ignore_case(&name.name))
-        {
-            return Ok(field.column.clone());
+        let mut known = fields.iter().map(|field| &field.column);
+        if let Some(column) = known.find(|column| column.name.eq_ignore_case(&name.name)) {
+            return Ok(column.clone());
         }
         let (column, field) = self.using_column(scope, name, side)?;
         fields.extend(field);
@@ -366,13 +347,10 @@ impl Analyzer<'_> {
         match found {
             Lookup::Column(named) => Ok((named.column.clone(), None)),
             Lookup::FieldOf(base) => {
-                let expr =
-                    expr::name::get_struct_field(r::Expr::local_column_ref(base.clone()), name)?;
-                let producer = if side == "left" {
-                    "$join_left"
-                } else {
-                    "$join_right"
-                };
+                let base = r::Expr::local_column_ref(base.clone());
+                let expr = expr::name::get_struct_field(base, name)?;
+                let is_left = side == "left";
+                let producer = if is_left { "$join_left" } else { "$join_right" };
                 let field = self.compute_column(producer, name.name.clone(), expr);
                 Ok((field.column.clone(), Some(field)))
             }
@@ -396,28 +374,24 @@ impl Analyzer<'_> {
         lhs: r::Expr,
         rhs: r::Expr,
     ) -> Result<r::Expr> {
-        let lhs_ty = lhs.ty().clone();
-        let rhs_ty = rhs.ty().clone();
-        match self.resolve_operator(
-            BuiltinFunction::InternalEqual,
-            vec![lhs, rhs],
-            ArgumentSpans::UNKNOWN,
-            name.span,
-        ) {
-            Ok(equal) => Ok(equal),
-            Err(error) if error.is_unsupported() => Err(error),
-            Err(_) if lhs_ty.equivalent(&rhs_ty) => Err(mismatch!(
-                name.span,
-                "Column '{}' in USING has types that do not support equality comparison: {lhs_ty:#}",
-                to_identifier_literal(&name.name)
-            )),
-            Err(_) => Err(mismatch!(
-                name.span,
-                "Column '{}' in USING has incompatible types that cannot be directly compared \
-                     using equality on either side of the join: {lhs_ty:#} and {rhs_ty:#}",
-                to_identifier_literal(&name.name)
-            )),
-        }
+        let (lhs_ty, rhs_ty) = (lhs.ty().clone(), rhs.ty().clone());
+        let (equal, spans) = (BuiltinFunction::InternalEqual, ArgumentSpans::UNKNOWN);
+        let resolved = self.resolve_operator(equal, vec![lhs, rhs], spans, name.span);
+        resolved.map_err(|error| {
+            if error.is_unsupported() {
+                return error;
+            }
+            let problem = if lhs_ty.equivalent(&rhs_ty) {
+                format!("types that do not support equality comparison: {lhs_ty:#}")
+            } else {
+                format!(
+                    "incompatible types that cannot be directly compared using equality on either \
+                     side of the join: {lhs_ty:#} and {rhs_ty:#}"
+                )
+            };
+            let column = to_identifier_literal(&name.name);
+            mismatch!(name.span, "Column '{column}' in USING has {problem}")
+        })
     }
 
     fn add_array_scan(
@@ -442,17 +416,14 @@ impl Analyzer<'_> {
                 "Array scan is not allowed with {kind}: {operand}"
             );
         }
-        let hint_list = self.resolve_join_hints(join)?;
-        self.resolve_array_scan(
-            array,
-            ArrayInput {
-                scan: Some(left_scan),
-                scope: left_scope,
-                condition: join.condition.as_ref(),
-                is_outer: join.join_type == AstJoinType::Left,
-                hint_list,
-            },
-        )
+        let input = ArrayInput {
+            scan: Some(left_scan),
+            scope: left_scope,
+            condition: join.condition.as_ref(),
+            is_outer: join.join_type == AstJoinType::Left,
+            hint_list: self.resolve_join_hints(join)?,
+        };
+        self.resolve_array_scan(array, input)
     }
 }
 
@@ -472,23 +443,15 @@ pub(super) struct UsingResolution {
 }
 
 fn reject_unusable_join_condition(join: &ast::Join, kind: &JoinKind) -> Result<()> {
-    if join.natural {
-        reject!(
-            join.op_loc.span,
-            "{}",
-            if kind.takes_condition {
-                "Natural join not supported".to_string()
-            } else {
-                format!("NATURAL cannot be used with {}", kind.name)
-            }
-        );
+    let at = join.op_loc.span;
+    match &join.condition {
+        _ if join.natural && kind.takes_condition => reject!(at, "Natural join not supported"),
+        _ if join.natural => reject!(at, "NATURAL cannot be used with {}", kind.name),
+        Some(ast::JoinCondition::Using { span, .. }) if !kind.takes_condition => {
+            reject!(*span, "USING clause cannot be used with {}", kind.name)
+        }
+        _ => Ok(()),
     }
-    if let Some(ast::JoinCondition::Using { span, .. }) = &join.condition
-        && !kind.takes_condition
-    {
-        reject!(*span, "USING clause cannot be used with {}", kind.name);
-    }
-    Ok(())
 }
 
 fn is_lateral(te: &ast::TableExpr) -> bool {
@@ -526,14 +489,15 @@ fn merge_scopes(left: Scope, right: &Scope, at: Span) -> Result<Scope> {
 }
 
 fn alias_location(te: &ast::TableExpr) -> Span {
-    match te {
-        ast::TableExpr::Path(tp) => tp.alias.as_ref().map_or(tp.span, |a| a.name.span),
-        ast::TableExpr::Tvf(t) => t.alias.as_ref().map_or(t.span, |a| a.name.span),
-        ast::TableExpr::Subquery(s) => s.alias.as_ref().map_or(s.span, |a| a.name.span),
-        ast::TableExpr::GroupRows(g) => g.alias.as_ref().map_or(g.span, |a| a.name.span),
+    let alias = match te {
+        ast::TableExpr::Path(path) => path.alias.as_ref(),
+        ast::TableExpr::Tvf(tvf) => tvf.alias.as_ref(),
+        ast::TableExpr::Subquery(subquery) => subquery.alias.as_ref(),
+        ast::TableExpr::GroupRows(rows) => rows.alias.as_ref(),
         ast::TableExpr::ParenthesizedJoin(_)
         | ast::TableExpr::Join(_)
         | ast::TableExpr::GraphTable(_)
-        | ast::TableExpr::PipeJoinLhsPlaceholder { .. } => te.span(),
-    }
+        | ast::TableExpr::PipeJoinLhsPlaceholder { .. } => None,
+    };
+    alias.map_or_else(|| te.span(), |alias| alias.name.span)
 }

@@ -38,14 +38,9 @@ impl Analyzer<'_> {
         if reads_catalog {
             self.reject_hidden_table(path)?;
         }
-        let snapshot = if reads_catalog {
-            tp.for_system_time
-                .as_deref()
-                .map(|clause| self.resolve_query_for_system_time(path, clause))
-                .transpose()?
-        } else {
-            None
-        };
+        let snapshot = (tp.for_system_time.as_deref().filter(|_| reads_catalog))
+            .map(|clause| self.resolve_query_for_system_time(path, clause))
+            .transpose()?;
         if tp.with_offset.is_some() {
             reject!(tp.span, "WITH OFFSET can only be used with array scans");
         }
@@ -103,12 +98,8 @@ impl Analyzer<'_> {
             let message = self.table_not_found_sentence(path);
             Error::analysis_of(AnalysisKind::TableNotFound, path.span, message)
         };
-        found
-            .and_then(|table| table.ok_or_else(not_found))
-            .map_err(|error| {
-                let error = error.or_at(Some(path.span));
-                error.with_object_path(lookup.iter().copied())
-            })
+        let found = found.and_then(|table| table.ok_or_else(not_found));
+        found.map_err(|error| table_error(error, path, &lookup))
     }
 
     /// The earlier items named by the first of `path`, in the innermost query that has any.
@@ -166,12 +157,8 @@ impl Analyzer<'_> {
         let Some(project) = self.templated_functions.default_project else {
             return Ok(names);
         };
-        self.catalog
-            .table_path_in_project(&names, project)
-            .map_err(|error| {
-                let error = error.or_at(Some(path.span));
-                error.with_object_path(names.iter().copied())
-            })
+        let found = self.catalog.table_path_in_project(&names, project);
+        found.map_err(|error| table_error(error, path, &names))
     }
 
     pub(super) fn table_not_found_sentence(&self, path: &ast::PathExpression) -> String {
@@ -204,23 +191,15 @@ impl Analyzer<'_> {
         let mut resolved = Vec::with_capacity(columns.len());
         let mut names = Vec::with_capacity(columns.len());
         for (index, column) in columns.iter().enumerate() {
-            let name = if is_value_table && index == 0 {
-                "$value_column".into()
+            let (name, named): (_, fn(_) -> _) = if is_value_table && index == 0 {
+                ("$value_column".into(), NamedColumn::value_table_of)
             } else {
-                Arc::clone(&column.name)
+                (Arc::clone(&column.name), NamedColumn::explicit_of)
             };
-            let column = self.new_column_with_collation(
-                &argument.name,
-                name,
-                column.ty.clone(),
-                column.collation.clone(),
-            );
+            let (ty, collation) = (column.ty.clone(), column.collation.clone());
+            let column = self.new_column_with_collation(&argument.name, name, ty, collation);
             resolved.push(column.clone());
-            names.push(if is_value_table && index == 0 {
-                NamedColumn::value_table_of(column)
-            } else {
-                NamedColumn::explicit_of(column)
-            });
+            names.push(named(column));
         }
         let scan = r::Scan::RelationArgument(r::RelationArgumentScan {
             name: argument.name,
@@ -276,19 +255,16 @@ impl Analyzer<'_> {
         self.privacy_policy.any_table |= table.has_privacy_unit_column;
 
         let table_name: Arc<str> = table.name.as_str().into();
-        let columns: Vec<r::ResolvedColumn> = table
-            .columns
-            .iter()
-            .map(|c| {
-                r::ResolvedColumn::new_with_collation(
-                    self.new_column_id(),
-                    Arc::clone(&table_name),
-                    Arc::clone(&c.name),
-                    c.ty.clone(),
-                    c.collation.clone(),
-                )
-            })
-            .collect();
+        let columns = table.columns.iter().map(|c| {
+            r::ResolvedColumn::new_with_collation(
+                self.new_column_id(),
+                Arc::clone(&table_name),
+                Arc::clone(&c.name),
+                c.ty.clone(),
+                c.collation.clone(),
+            )
+        });
+        let columns = Vec::from_iter(columns);
         let column_index_list: Vec<usize> = (0..columns.len()).collect();
 
         let (mut names, mut pseudo_columns) = (Vec::with_capacity(columns.len()), Vec::new());
@@ -304,21 +280,25 @@ impl Analyzer<'_> {
                 names.push(named);
             }
         }
-        Ok((
-            r::TableScan {
-                hint_list: Vec::new(),
-                table,
-                path: path.names.join(".").into(),
-                for_system_time_expr: None,
-                alias,
-                column_list: columns,
-                column_index_list,
-                node_source: None,
-            },
-            Scope {
-                pseudo_columns: shared_names(pseudo_columns),
-                ..self.scope_of(shared_names(names))
-            },
-        ))
+        let scan = r::TableScan {
+            hint_list: Vec::new(),
+            table,
+            path: path.names.join(".").into(),
+            for_system_time_expr: None,
+            alias,
+            column_list: columns,
+            column_index_list,
+            node_source: None,
+        };
+        let scope = Scope {
+            pseudo_columns: shared_names(pseudo_columns),
+            ..self.scope_of(shared_names(names))
+        };
+        Ok((scan, scope))
     }
+}
+
+fn table_error(error: Error, path: &ast::PathExpression, lookup: &[&str]) -> Error {
+    let error = error.or_at(Some(path.span));
+    error.with_object_path(lookup.iter().copied())
 }

@@ -38,19 +38,21 @@ impl Analyzer<'_> {
         reject_unsupported_model_clauses(stmt)?;
 
         let model_name = stmt.name.to_sql();
-        let (input_column_definition_list, output_column_definition_list) = match &stmt.input_output
-        {
-            None => (Vec::new(), Vec::new()),
-            Some(clause) => (
-                self.resolve_model_columns(&clause.input, &model_name)?,
-                self.resolve_model_columns(&clause.output, &model_name)?,
-            ),
-        };
+        let [
+            mut input_column_definition_list,
+            mut output_column_definition_list,
+        ] = [const { Vec::new() }; 2];
+        if let Some(clause) = &stmt.input_output {
+            input_column_definition_list =
+                self.resolve_model_columns(&clause.input, &model_name)?;
+            output_column_definition_list =
+                self.resolve_model_columns(&clause.output, &model_name)?;
+        }
 
         let connection = self.resolve_with_connection_clause(stmt.with_connection.as_ref())?;
 
         let mut query = (stmt.query.as_ref())
-            .map(|query| self.resolve_model_query(query, CREATE_AS_PRODUCER))
+            .map(|query| self.resolve_stored_query(query, "MODEL", CREATE_AS_PRODUCER))
             .transpose()?;
         if let Some(transform) = &stmt.transform {
             query = query
@@ -62,15 +64,13 @@ impl Analyzer<'_> {
         for aliased in stmt.queries.iter().flat_map(|list| list.iter()) {
             aliased_query_list.push(r::CreateModelAliasedQuery {
                 alias: aliased.name.name.to_string(),
-                query: self.resolve_model_query(&aliased.query, &aliased.name.name)?,
+                query: self.resolve_stored_query(&aliased.query, "MODEL", &aliased.name.name)?,
             });
         }
 
-        let trains_with = aliased_query_list
-            .iter()
-            .find(|aliased| aliased.alias == "training_data")
-            .map(|aliased| &aliased.query)
-            .or(query.as_ref());
+        let mut aliased = aliased_query_list.iter();
+        let trains_with = aliased.find(|aliased| aliased.alias == "training_data");
+        let trains_with = trains_with.map(|aliased| &aliased.query).or(query.as_ref());
         let trains_with = trains_with.map_or_default(|query| &query.output_columns[..]);
         if (query.is_some() || !aliased_query_list.is_empty())
             && let Err(error) = (training.check_columns(trains_with, stmt.transform.as_ref()))
@@ -98,16 +98,10 @@ impl Analyzer<'_> {
         &mut self,
         entry: &ast::OptionsEntry,
     ) -> Result<Option<r::Expr>> {
-        let ast::Expr::FunctionCall(ast::FunctionCall {
-            name, args, span, ..
-        }) = entry.value.unparenthesized()
-        else {
+        let ast::Expr::FunctionCall(call) = entry.value.unparenthesized() else {
             return Ok(None);
         };
-        let function = match &*name.names {
-            [function] => function.name.to_ascii_uppercase(),
-            _ => return Ok(None),
-        };
+        let function = call.name.to_string().to_ascii_uppercase();
         if !matches!(function.as_str(), "HPARAM_RANGE" | "HPARAM_CANDIDATES") {
             return Ok(None);
         }
@@ -127,14 +121,14 @@ impl Analyzer<'_> {
                  HPARAM_CANDIDATES(ARRAY<STRING>))",
             )
         };
-        if args.len() != arity {
+        if call.args.len() != arity {
             reject!(
-                *span,
+                call.span,
                 "No matching signature for function {function}. Supported signatures: {signatures}"
             );
         }
         let mut values = Vec::with_capacity(arity);
-        for arg in args {
+        for arg in &call.args {
             let value = self.resolve_expr_in(OPTION_CLAUSE, arg, &Scope::default())?;
             let (is_supported, supported) = match (hyperparameter, value.ty()) {
                 (Hyperparameter::Integer, ty) if is_range => {
@@ -171,21 +165,16 @@ impl Analyzer<'_> {
             }
             values.push(value);
         }
-        Ok(Some(if is_range {
-            let fields = values
-                .iter()
-                .map(|value| StructField::unnamed(value.ty().clone()));
-            r::Expr::MakeStruct {
-                ty: Type::Struct(Arc::new(fields.collect())),
-                fields: values,
-            }
-        } else {
-            values.swap_remove(0)
+        if !is_range {
+            return Ok(values.pop());
+        }
+        let fields = values
+            .iter()
+            .map(|value| StructField::unnamed(value.ty().clone()));
+        Ok(Some(r::Expr::MakeStruct {
+            ty: Type::Struct(Arc::new(fields.collect())),
+            fields: values,
         }))
-    }
-
-    fn resolve_model_query(&mut self, query: &ast::Query, producer: &str) -> Result<r::QueryStmt> {
-        self.resolve_stored_query(query, "MODEL", producer)
     }
 
     fn resolve_transform(
@@ -213,18 +202,10 @@ impl Analyzer<'_> {
         list: &ast::TableElementList,
         model_name: &str,
     ) -> Result<Vec<r::ColumnDefinition>> {
-        assert!(
-            !list.has_constraints(),
-            "the parser rejects constraints in INPUT and OUTPUT",
-        );
-        let columns = column_definitions(list);
-        let resolved = self.resolve_column_definitions(
-            &columns,
-            model_name,
-            "CREATE MODEL",
-            OptionTarget::Column,
-            &[],
-        )?;
+        // The parser rejects constraints here.
+        let (columns, target) = (column_definitions(list), OptionTarget::Column);
+        let resolved =
+            self.resolve_column_definitions(&columns, model_name, "CREATE MODEL", target, &[])?;
         reject_generated_columns(&columns, "INPUT and OUTPUT of a model")?;
         Ok(resolved)
     }

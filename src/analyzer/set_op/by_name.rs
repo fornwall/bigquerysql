@@ -35,20 +35,19 @@ pub(super) fn match_branches(
     syntax: &SetOperationSyntax<'_>,
     branches: &mut [Branch],
 ) -> Result<Vec<Arc<str>>> {
-    let by_name: Vec<BranchNames<'_>> = branches
-        .iter()
-        .enumerate()
-        .map(|(index, branch)| BranchNames::new(index, &branch.namelist))
-        .collect();
+    let by_name = branches.iter().enumerate();
+    let by_name = by_name.map(|(index, branch)| BranchNames::new(index, &branch.namelist));
+    let by_name = Vec::from_iter(by_name);
     reject_value_tables(syntax, &by_name)?;
     let names = match &syntax.first().column_list {
         Some(list) => names_from_list(syntax, list, &by_name)?,
         None => names_from_branches(syntax, &by_name)?,
     };
-    let positions: Vec<Vec<Option<usize>>> = by_name
-        .iter()
-        .map(|branch| names.iter().map(|name| branch.position(name)).collect())
-        .collect();
+    let positions = by_name.iter().map(|branch| {
+        let positions = names.iter().map(|name| branch.position(name));
+        positions.collect()
+    });
+    let positions: Vec<Vec<Option<usize>>> = positions.collect();
     for (branch, positions) in branches.iter_mut().zip(positions) {
         branch.positions = Some(positions);
     }
@@ -56,15 +55,13 @@ pub(super) fn match_branches(
 }
 
 fn mode_name(metadata: &ast::SetOperationMetadata) -> &'static str {
-    if is_by_name(metadata) {
-        "BY NAME"
-    } else {
-        "CORRESPONDING"
-    }
+    let by_name = is_by_name(metadata);
+    if by_name { "BY NAME" } else { "CORRESPONDING" }
 }
 
 pub(super) fn list_name(metadata: &ast::SetOperationMetadata) -> &'static str {
-    if is_by_name(metadata) {
+    let by_name = is_by_name(metadata);
+    if by_name {
         "BY NAME ON"
     } else {
         "CORRESPONDING BY"
@@ -82,26 +79,26 @@ fn matching_sql(metadata: &ast::SetOperationMetadata) -> String {
 
 /// The names in brackets, as errors list them.
 pub(in crate::analyzer) fn column_names_to_string(columns: &NameList) -> String {
-    let names: Vec<String> = columns
+    let names = columns
         .iter()
-        .map(|column| to_identifier_literal(&column.name))
-        .collect();
-    format!("[{}]", names.join(", "))
+        .map(|column| to_identifier_literal(&column.name));
+    format!("[{}]", Vec::from_iter(names).join(", "))
 }
 
 pub(super) fn reject_value_tables(
     syntax: &SetOperationSyntax<'_>,
     branches: &[BranchNames<'_>],
 ) -> Result<()> {
-    let value_table = |b: &&BranchNames<'_>| b.columns.is_value_table();
-    branches.iter().find(value_table).map_or(Ok(()), |branch| {
-        Err(invalid!(
+    let mut branches = branches.iter();
+    if let Some(branch) = branches.find(|branch| branch.columns.is_value_table()) {
+        reject!(
             syntax.first().op.span,
             "Value table type not allowed in set operations when {} is used: {}",
             mode_name(syntax.first()),
             syntax.branch_label(branch.branch)
-        ))
-    })
+        );
+    }
+    Ok(())
 }
 
 /// The names of the set operation's columns when no list gives them.
@@ -148,31 +145,27 @@ pub(super) fn names_from_branches(
                 )
             })
         }
-        P::Left => others
-            .iter()
-            .find(|branch| !names.iter().any(|name| branch.has(name)))
-            .map(|branch| {
+        P::Left => {
+            let shares_none = |b: &&BranchNames<'_>| !names.iter().any(|name| b.has(name));
+            others.iter().find(shares_none).map(|branch| {
                 format!(
                     "{} of the set operation with LEFT mode does not share any common columns \
                      with {}",
                     syntax.capitalized_branch_label(branch.branch),
                     syntax.branch_label(0),
                 )
-            }),
+            })
+        }
         P::Full => {
             let mut seen = NameSet::default();
-            names = branches
-                .iter()
-                .flat_map(|branch| branch.columns.iter())
-                .filter(|column| seen.insert(&column.name))
-                .map(|column| column.name.clone())
-                .collect();
+            let columns = branches.iter().flat_map(|branch| branch.columns.iter());
+            let columns = columns.filter(|column| seen.insert(&column.name));
+            names = columns.map(|column| column.name.clone()).collect();
             None
         }
-        P::Strict => others
-            .iter()
-            .find(|branch| !branch.has_exactly(names.iter()))
-            .map(|branch| {
+        P::Strict => {
+            let differs = |branch: &&BranchNames<'_>| !branch.has_exactly(names.iter());
+            others.iter().find(differs).map(|branch| {
                 format!(
                     "{} requires all input queries to have identical column names, but {} has {} \
                      and {} has {}",
@@ -182,7 +175,8 @@ pub(super) fn names_from_branches(
                     syntax.branch_label(branch.branch),
                     column_names_to_string(branch.columns),
                 )
-            }),
+            })
+        }
     };
     match mismatch {
         None => Ok(names),

@@ -15,10 +15,8 @@ impl Analyzer<'_> {
         };
         let is_materialized = stmt.kind == ast::ViewKind::Materialized;
         if is_materialized && stmt.columns.is_some() {
-            self.deferred_errors.defer(
-                Before::Declaration,
-                invalid!("Explicit column lists not supported for MATERIALIZED VIEW"),
-            );
+            let error = invalid!("Explicit column lists not supported for MATERIALIZED VIEW");
+            self.deferred_errors.defer(Before::Declaration, error);
         }
         let base = self.resolve_create_view_base(stmt, option_target)?;
         let (source, scope) = match &stmt.source {
@@ -31,26 +29,20 @@ impl Analyzer<'_> {
                 (r::MaterializedViewSource::Query(body), scope)
             }
             ast::ViewSource::ReplicaOf(path) => {
-                let (table, _) = self.scan_table(path, None)?;
-                (
-                    r::MaterializedViewSource::ReplicaOf(table),
-                    Scope::default(),
-                )
+                let source = r::MaterializedViewSource::ReplicaOf(self.scan_table(path, None)?.0);
+                (source, Scope::default())
             }
         };
-        let (partition_by_list, cluster_by_list) = self.resolve_partition_and_cluster(
-            stmt.partition_by.as_ref(),
-            stmt.cluster_by.as_ref(),
-            &scope,
-        )?;
-        Ok(r::Statement::CreateMaterializedView(
-            r::CreateMaterializedViewStmt {
-                base,
-                source,
-                partition_by_list,
-                cluster_by_list,
-            },
-        ))
+        let (partition_by, cluster_by) = (stmt.partition_by.as_ref(), stmt.cluster_by.as_ref());
+        let (partition_by_list, cluster_by_list) =
+            self.resolve_partition_and_cluster(partition_by, cluster_by, &scope)?;
+        let statement = r::CreateMaterializedViewStmt {
+            base,
+            source,
+            partition_by_list,
+            cluster_by_list,
+        };
+        Ok(r::Statement::CreateMaterializedView(statement))
     }
 
     fn resolve_create_view_base(
@@ -107,10 +99,9 @@ impl Analyzer<'_> {
         )?;
         self.defer_value_table_error(object_type, query.is_value_table);
         if self.analyze_options.follows_temporary_function {
-            self.deferred_errors.defer(
-                Before::Rules,
-                invalid!("Creating views with temporary user-defined functions is not supported"),
-            );
+            let error =
+                invalid!("Creating views with temporary user-defined functions is not supported");
+            self.deferred_errors.defer(Before::Rules, error);
         }
         let unsupported = if stmt.recursive {
             let object_type = object_type.replace("VIEW", "RECURSIVE VIEW");
