@@ -3,7 +3,7 @@
 pub use crate::descendants::Descendants;
 
 use super::dump::Dumper;
-use super::tree_types::{Field, Fields, VisitorMut};
+use super::tree_types::{Field, Fields, Visitor, VisitorMut};
 use super::*;
 
 /// Defines [`Node`] and [`NodeMut`] with one variant per listed type.
@@ -60,20 +60,11 @@ macro_rules! nodes {
                 }
             }
 
-            /// Appends this node's direct children to `out`, in field order.
-            pub fn children(self, out: &mut Vec<Node<'a>>) {
+            fn visit_fields(self, visitor: &mut Visitor<'_, 'a>) {
                 match self {
                     // A table scan is a node of its own only as a statement's target.
-                    Node::Scan(Scan::Table(table)) => table.push_children(out),
-                    $( Node::$ty(node) => node.push_children(out), )*
-                }
-            }
-
-            /// Appends the columns this node itself reads, not those its child nodes read.
-            pub fn referenced_columns(self, out: &mut Vec<&'a ResolvedColumn>) {
-                match self {
-                    Node::Scan(Scan::Table(table)) => table.push_columns_read(out),
-                    $( Node::$ty(node) => node.push_columns_read(out), )*
+                    Node::Scan(Scan::Table(table)) => table.visit_fields(visitor),
+                    $( Node::$ty(node) => node.visit_fields(visitor), )*
                 }
             }
         }
@@ -127,8 +118,10 @@ macro_rules! nodes {
                     d.nodes(name, slice);
                 }
 
-                fn push_nodes<'a>(&'a self, out: &mut Vec<Node<'a>>) {
-                    out.push(Node::$ty(self));
+                fn visit<'a>(&'a self, visitor: &mut Visitor<'_, 'a>) {
+                    if let Some(nodes) = &mut visitor.nodes {
+                        nodes.push(Node::$ty(self));
+                    }
                 }
 
                 fn visit_mut<'a>(&'a mut self, visitor: &mut VisitorMut<'_, 'a>) {
@@ -173,12 +166,8 @@ macro_rules! node_parts {
                 d.part(name, self);
             }
 
-            fn push_nodes<'a>(&'a self, out: &mut Vec<Node<'a>>) {
-                self.push_children(out);
-            }
-
-            fn push_read_by_part<'a>(&'a self, out: &mut Vec<&'a ResolvedColumn>) {
-                self.push_columns_read(out);
+            fn visit<'a>(&'a self, visitor: &mut Visitor<'_, 'a>) {
+                self.visit_fields(visitor);
             }
 
             fn visit_mut<'a>(&'a mut self, visitor: &mut VisitorMut<'_, 'a>) {
@@ -207,6 +196,22 @@ node_parts! {
 }
 
 impl<'a> Node<'a> {
+    /// Appends this node's direct children to `out`, in field order.
+    pub fn children(self, out: &mut Vec<Node<'a>>) {
+        self.visit_fields(&mut Visitor {
+            nodes: Some(out),
+            columns: None,
+        });
+    }
+
+    /// Appends the columns this node itself reads, not those its child nodes read.
+    pub fn referenced_columns(self, out: &mut Vec<&'a ResolvedColumn>) {
+        self.visit_fields(&mut Visitor {
+            nodes: None,
+            columns: Some(out),
+        });
+    }
+
     /// Walks this node and its descendants in depth-first preorder.
     pub fn descendants(self) -> Descendants<Node<'a>> {
         Descendants::new(self, Node::children)
@@ -247,8 +252,10 @@ impl<'a> Node<'a> {
             observe(node);
             // A grouping set repeats columns that the keys of its GROUP BY read.
             if !matches!(node, Node::GroupingSet(_)) {
-                node.children(&mut nodes);
-                node.referenced_columns(&mut columns);
+                node.visit_fields(&mut Visitor {
+                    nodes: Some(&mut nodes),
+                    columns: Some(&mut columns),
+                });
             }
         }
         columns
