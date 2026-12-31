@@ -1,8 +1,8 @@
 use super::*;
 use crate::analyzer::expr::name::implicit_field_name;
 use crate::analyzer::types::{
-    Arg, implicitly_coerces_to, no_supertype_of_measures, resolve_constructor_array_type,
-    resolve_constructor_struct_type, unify_args,
+    Arg, no_supertype_of_measures, resolve_constructor_array_type, resolve_constructor_struct_type,
+    unify_args,
 };
 
 impl Analyzer<'_> {
@@ -150,23 +150,12 @@ impl Analyzer<'_> {
             let mut e = self.resolve_expr(arg, scope)?;
             match declared_fields.as_ref().map(|fields| &fields[i].ty) {
                 Some(target) => {
-                    if !e.ty().equals(target) {
-                        if !implicitly_coerces_to(&e, target) {
-                            return Err(mismatch!(
-                                arg.span(),
-                                "Struct field {} has type {} which does not coerce to {}",
-                                i + 1,
-                                functions::argument_user_facing_name(&e),
-                                target.short_type_name()
-                            ));
-                        }
-                        e = add_cast_or_convert_literal(
-                            e,
-                            target,
-                            self.fold_env(),
-                            Some(arg.span()),
-                        )?;
-                    }
+                    e = self.coerce_expr_to_type(e, target, Some(arg.span()), &|target, found| {
+                        format!(
+                            "Struct field {} has type {found} which does not coerce to {target}",
+                            i + 1
+                        )
+                    })?;
                     if let r::Expr::Literal {
                         has_explicit_type, ..
                     } = &mut e

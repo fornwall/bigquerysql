@@ -429,13 +429,13 @@ impl Analyzer<'_> {
     fn fold_env(&self) -> value::FoldEnv<'_> {
         let statement_time_zone = &self.analyze_options.default_time_zone;
         let request_time_zone = self.request_time_zone.as_ref();
-        value::FoldEnv::new(
-            request_time_zone.unwrap_or(statement_time_zone),
-            self.analyze_options.time_zone_offsets.as_deref(),
-            Some(&self.undeclared),
-            self.src,
-        )
-        .with_struct_field_spans(&self.struct_field_spans)
+        value::FoldEnv {
+            default_time_zone: request_time_zone.unwrap_or(statement_time_zone),
+            time_zone_offsets: self.analyze_options.time_zone_offsets.as_deref(),
+            undeclared: Some(&self.undeclared),
+            sql: self.src,
+            struct_field_spans: Some(&self.struct_field_spans),
+        }
     }
 
     fn new_column_id(&mut self) -> usize {

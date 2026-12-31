@@ -80,43 +80,14 @@ fn literal_double_debug_string(value: f64) -> String {
 /// What converting a literal reads besides its value.
 #[derive(Clone, Copy)]
 pub(super) struct FoldEnv<'a> {
-    default_time_zone: &'a crate::TimeZone,
-    time_zone_offsets: Option<&'a dyn crate::TimeZoneOffsets>,
-    undeclared: Option<&'a undeclared::UndeclaredParameterLog>,
-    sql: &'a str,
-    struct_field_spans: Option<&'a HashMap<usize, Vec<Span>>>,
+    pub(super) default_time_zone: &'a crate::TimeZone,
+    pub(super) time_zone_offsets: Option<&'a dyn crate::TimeZoneOffsets>,
+    pub(super) undeclared: Option<&'a undeclared::UndeclaredParameterLog>,
+    pub(super) sql: &'a str,
+    pub(super) struct_field_spans: Option<&'a HashMap<usize, Vec<Span>>>,
 }
 
-impl<'a> FoldEnv<'a> {
-    pub(super) fn new(
-        default_time_zone: &'a crate::TimeZone,
-        time_zone_offsets: Option<&'a dyn crate::TimeZoneOffsets>,
-        undeclared: Option<&'a undeclared::UndeclaredParameterLog>,
-        sql: &'a str,
-    ) -> Self {
-        FoldEnv {
-            default_time_zone,
-            time_zone_offsets,
-            undeclared,
-            sql,
-            struct_field_spans: None,
-        }
-    }
-
-    pub(super) fn with_struct_field_spans(self, spans: &'a HashMap<usize, Vec<Span>>) -> Self {
-        FoldEnv {
-            struct_field_spans: Some(spans),
-            ..self
-        }
-    }
-
-    pub(super) fn without_struct_field_spans(self) -> Self {
-        FoldEnv {
-            struct_field_spans: None,
-            ..self
-        }
-    }
-
+impl FoldEnv<'_> {
     pub(super) fn struct_field_span(self, at: Option<Span>, index: usize) -> Option<Span> {
         let at = at?;
         self.struct_field_spans

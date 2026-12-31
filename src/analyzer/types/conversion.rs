@@ -32,7 +32,10 @@ pub(crate) fn add_cast_or_convert_literal(
                 fields.into_iter().zip(target_fields.iter()).enumerate()
             {
                 let at = env.struct_field_span(at, index);
-                let env = env.without_struct_field_spans();
+                let env = FoldEnv {
+                    struct_field_spans: None,
+                    ..env
+                };
                 let field = add_cast_or_convert_literal(field, &target_field.ty, env, at);
                 coerced.push(field.map_err(|error| error.or_at(at))?);
             }
