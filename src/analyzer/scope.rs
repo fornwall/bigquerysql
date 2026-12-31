@@ -280,30 +280,6 @@ impl Deref for NameList {
 
 pub(super) type SharedNames = Rc<NameList>;
 
-/// The columns of a FROM operand.
-pub(super) struct TableNames {
-    pub(super) columns: SharedNames,
-    pub(super) pseudo_columns: SharedNames,
-}
-
-impl From<SharedNames> for TableNames {
-    fn from(columns: SharedNames) -> Self {
-        TableNames {
-            columns,
-            pseudo_columns: no_columns(),
-        }
-    }
-}
-
-impl From<Scope> for TableNames {
-    fn from(scope: Scope) -> Self {
-        TableNames {
-            columns: scope.columns,
-            pseudo_columns: scope.pseudo_columns,
-        }
-    }
-}
-
 /// What a name stands for.
 #[derive(Clone, Copy)]
 pub(super) enum Lookup<'a> {
@@ -405,12 +381,13 @@ impl Analyzer<'_> {
         }
     }
 
-    /// The scope of a FROM operand without an alias that names it.
-    pub(super) fn operand_scope(&self, name: Option<Arc<str>>, names: TableNames) -> Scope {
-        let TableNames {
+    /// The scope of a FROM operand with the columns of `rows`, which `name` names.
+    pub(super) fn operand_scope(&self, name: Option<Arc<str>>, rows: Scope) -> Scope {
+        let Scope {
             mut columns,
             pseudo_columns,
-        } = names;
+            ..
+        } = rows;
         let Some(name) = name else {
             return self.scope_of(columns);
         };
@@ -435,22 +412,20 @@ impl Analyzer<'_> {
 
     /// The scope of rows that `alias` names, whose names `inner` had. A column that its name did
     /// not find there, and the field of a value table, is hidden.
-    pub(super) fn aliased_scope(&self, alias: &Arc<str>, inner: Scope) -> Scope {
-        let range_vars = Rc::clone(&inner.range_vars);
-        let mut names = TableNames::from(inner);
-        if names.columns.is_value_table() {
-            return self.operand_scope(Some(Arc::clone(alias)), names);
+    pub(super) fn aliased_scope(&self, alias: &Arc<str>, mut inner: Scope) -> Scope {
+        if inner.columns.is_value_table() {
+            return self.operand_scope(Some(Arc::clone(alias)), inner);
         }
         let hides = |column: &NamedColumn| {
-            column.is_value_table_column || range_vars.first(&column.name).is_some()
+            column.is_value_table_column || inner.range_vars.first(&column.name).is_some()
         };
-        if names.columns.iter().any(hides) {
-            names.columns = shared_names(names.columns.iter().map(|column| NamedColumn {
+        if inner.columns.iter().any(hides) {
+            inner.columns = shared_names(inner.columns.iter().map(|column| NamedColumn {
                 hidden: column.hidden || hides(column),
                 ..column.clone()
             }));
         }
-        let mut scope = self.operand_scope(Some(Arc::clone(alias)), names);
+        let mut scope = self.operand_scope(Some(Arc::clone(alias)), inner);
         let excludes = |column: &NamedColumn| !column.excluded_field_names.is_empty();
         if scope.columns.iter().any(excludes) {
             let mut range = scope.range_vars[0].clone();

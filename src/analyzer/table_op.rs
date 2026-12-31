@@ -298,7 +298,7 @@ impl Analyzer<'_> {
     fn table_op_scope(&self, alias: Option<&ast::Alias>, columns: &[r::ResolvedColumn]) -> Scope {
         let names = columns.iter().cloned().map(NamedColumn::explicit_of);
         let alias = alias.map(|alias| alias.name.name.clone());
-        self.operand_scope(alias, shared_names(names).into())
+        self.operand_scope(alias, self.scope_of(shared_names(names)))
     }
 }
 

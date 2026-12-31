@@ -12,39 +12,24 @@ pub(super) struct ArrayInput<'a> {
     pub(super) hint_list: Vec<r::ResolvedOption>,
 }
 
-#[derive(Clone, Copy)]
-pub(super) enum ArraySource<'a> {
-    Unnest(&'a ast::UnnestExpression),
-    FieldPath(&'a ast::PathExpression),
-}
-
-impl ArraySource<'_> {
-    pub(super) fn error_label(self) -> String {
-        match self {
-            ArraySource::Unnest(_) => "UNNEST expression".to_string(),
-            ArraySource::FieldPath(path) => path.to_sql(),
-        }
-    }
-}
-
 pub(super) fn path_starts_from_preceding_scan(path: &ast::PathExpression, scope: &Scope) -> bool {
     path.names.len() >= 2 && !matches!(scope.lookup(&path.names[0].name), Lookup::NotFound)
 }
 
-impl<'a> ArraySource<'a> {
-    /// The array that `te` scans after the operands in `scope`, if it scans one.
-    pub(super) fn of_operand(te: &'a ast::TableExpr, scope: &Scope) -> Option<Self> {
-        let ast::TableExpr::Path(tp) = te else {
-            return None;
-        };
-        match &tp.base {
-            ast::TablePathBase::Unnest(unnest) => Some(ArraySource::Unnest(unnest)),
-            ast::TablePathBase::Path(path) => {
-                path_starts_from_preceding_scan(path, scope).then_some(ArraySource::FieldPath(path))
-            }
-            ast::TablePathBase::StringLiteral(_) => None,
-        }
-    }
+/// `operand` if it scans an array, after the operands in `scope`.
+pub(super) fn array_operand<'a>(
+    operand: &'a ast::TableExpr,
+    scope: &Scope,
+) -> Option<&'a ast::TablePathExpression> {
+    let ast::TableExpr::Path(operand) = operand else {
+        return None;
+    };
+    let is_array = match &operand.base {
+        ast::TablePathBase::Unnest(_) => true,
+        ast::TablePathBase::Path(path) => path_starts_from_preceding_scan(path, scope),
+        ast::TablePathBase::StringLiteral(_) => false,
+    };
+    is_array.then_some(operand)
 }
 
 impl Analyzer<'_> {
@@ -90,7 +75,6 @@ impl Analyzer<'_> {
     pub(super) fn resolve_array_scan(
         &mut self,
         tp: &ast::TablePathExpression,
-        source: ArraySource<'_>,
         input: ArrayInput<'_>,
     ) -> Result<(r::Scan, Scope)> {
         let ArrayInput {
@@ -131,37 +115,29 @@ impl Analyzer<'_> {
             reject!(op.span(), "{name} is not allowed with array scans");
         }
 
-        let array = match source {
-            ArraySource::Unnest(unnest) => {
+        let (array, at, path) = match &tp.base {
+            ast::TablePathBase::Unnest(unnest) => {
                 validate_unnest_arguments(unnest)?;
-                self.resolve_expr_in("UNNEST", &unnest.args[0].expr, &scope)?
+                let operand = &unnest.args[0].expr;
+                let array = self.resolve_expr_in("UNNEST", operand, &scope)?;
+                (array, operand.span(), None)
             }
-            ArraySource::FieldPath(path) => {
+            ast::TablePathBase::Path(path) => {
                 self.reject_array_path_with_invalid_head(path, &scope)?;
-                self.in_context(FROM_CLAUSE, |analyzer| {
+                let array = self.in_context(FROM_CLAUSE, |analyzer| {
                     analyzer.resolve_path(path, &scope, None)
-                })?
+                })?;
+                (array, path.span, Some(path))
             }
+            ast::TablePathBase::StringLiteral(_) => unreachable!("an unsupported table"),
         };
         let Type::Array(element_type) = array.ty().clone() else {
-            let ty = array.ty().short_type_name();
-            let (at, message) = match source {
-                ArraySource::Unnest(unnest) => (
-                    unnest.args[0].expr.span(),
-                    format!(
-                        "Values referenced in UNNEST must be arrays. UNNEST contains expression \
-                         of type {ty}"
-                    ),
-                ),
-                ArraySource::FieldPath(path) => (
-                    path.span,
-                    format!(
-                        "Values referenced in FROM clause must be arrays. {} has type {ty}",
-                        path.to_sql()
-                    ),
-                ),
+            let problem = match path {
+                Some(path) => format!("FROM clause must be arrays. {} has", path.to_sql()),
+                None => "UNNEST must be arrays. UNNEST contains expression of".to_owned(),
             };
-            return Err(mismatch!(at, "{message}"));
+            let ty = array.ty().short_type_name();
+            return Err(mismatch!(at, "Values referenced in {problem} type {ty}"));
         };
         if matches!(*element_type, Type::Array(_)) {
             return Err(Error::unsupported(
@@ -169,17 +145,10 @@ impl Analyzer<'_> {
             ));
         }
 
-        let (element_alias, element_at) = match (&tp.alias, source) {
+        let (element_alias, element_at) = match (&tp.alias, path) {
             (Some(alias), _) => (alias.name.name.clone(), alias.span),
-            (None, ArraySource::FieldPath(path)) => (
-                path.names
-                    .last()
-                    .expect("the grammar gives a path expression at least one name")
-                    .name
-                    .clone(),
-                tp.span,
-            ),
-            (None, ArraySource::Unnest(_)) => (self.new_unnest_alias(), tp.span),
+            (None, Some(path)) => (path.names[path.names.len() - 1].name.clone(), tp.span),
+            (None, None) => (self.new_unnest_alias(), tp.span),
         };
         let element = self.new_column_with_collation(
             "$array",

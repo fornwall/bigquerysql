@@ -84,7 +84,8 @@ impl Analyzer<'_> {
                 let (scan, table) = self.scan_table(&alter.stmt.name, None)?;
                 alter.table_scan = Some(Box::new(scan));
                 let range_variable = range_variable_name(None, &alter.stmt.name);
-                let mut scope = self.operand_scope(Some(range_variable), table.columns.into());
+                let columns = self.scope_of(table.columns);
+                let mut scope = self.operand_scope(Some(range_variable), columns);
                 Rc::make_mut(&mut scope.columns).extend(alter.added_columns.iter().cloned());
                 scope
             }

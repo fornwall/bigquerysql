@@ -398,10 +398,8 @@ impl Analyzer<'_> {
         };
 
         let alias = clause.alias.as_ref().map(|alias| alias.name.name.clone());
-        Ok((
-            output,
-            self.operand_scope(alias, shared_names(output_names).into()),
-        ))
+        let names = self.scope_of(shared_names(output_names));
+        Ok((output, self.operand_scope(alias, names)))
     }
 
     fn resolve_pattern_variable_definitions(

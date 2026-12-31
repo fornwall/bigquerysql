@@ -78,8 +78,8 @@ use order_by::{
 };
 pub(crate) use request::Request;
 use scope::{
-    CorrelationScope, Lookup, NameList, NamedColumn, RangeVariable, Scope, SharedNames, TableNames,
-    columns_of, is_internal_alias, no_columns, numbered_name, shared_names,
+    CorrelationScope, Lookup, NameList, NamedColumn, RangeVariable, Scope, SharedNames, columns_of,
+    is_internal_alias, no_columns, numbered_name, shared_names,
 };
 use select::dot_star::DotStarSource;
 use select::star::StarNames;

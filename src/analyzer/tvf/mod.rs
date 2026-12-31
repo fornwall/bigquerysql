@@ -308,16 +308,14 @@ impl Analyzer<'_> {
             | ast::TableClauseSource::Query(_) => unreachable!("an unsupported TABLE clause"),
             ast::TableClauseSource::Tvf(inner) => self.resolve_tvf(inner, scope, None)?,
             ast::TableClauseSource::Path(path) => {
-                if let Some(index) = self.find_named_subquery(&path.names) {
-                    let range_var = range_variable_name(None, path);
-                    let (scan, scope) = self.with_ref_scan(index, range_var, path)?;
-                    (scan, scope.columns)
-                } else if let Some((scan, names)) = self.scan_relation_argument(&path.names) {
-                    (scan, names.columns)
+                let (scan, scope) = if let Some(index) = self.find_named_subquery(&path.names) {
+                    self.with_ref_scan(index, range_variable_name(None, path), path)?
+                } else if let Some(argument) = self.scan_relation_argument(&path.names) {
+                    argument
                 } else {
-                    let (scan, names) = self.scan_queried_table(path, None, None)?;
-                    (scan, names.columns)
-                }
+                    self.scan_queried_table(path, None, None)?
+                };
+                (scan, scope.columns)
             }
         };
         scan.set_node_source(r::NodeSource::TableClause);

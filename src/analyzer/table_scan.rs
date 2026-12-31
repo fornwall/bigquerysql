@@ -1,4 +1,4 @@
-use super::array::path_starts_from_preceding_scan;
+use super::array::{ArrayInput, path_starts_from_preceding_scan};
 use super::select::EarlierItem;
 use super::time_travel::AcceptedSnapshot;
 use super::*;
@@ -15,21 +15,19 @@ impl Analyzer<'_> {
         if let Some(error) = unsupported_table(Node::TablePathExpression(tp)) {
             return Err(error);
         }
-        let input = array::ArrayInput {
+        let input = ArrayInput {
             scope: self.scope_of(no_columns()),
-            ..array::ArrayInput::default()
+            ..ArrayInput::default()
         };
         let path = match &tp.base {
-            ast::TablePathBase::Unnest(unnest) => {
-                return self.resolve_array_scan(tp, array::ArraySource::Unnest(unnest), input);
-            }
+            ast::TablePathBase::Unnest(_) => return self.resolve_array_scan(tp, input),
             ast::TablePathBase::StringLiteral(_) => unreachable!("an unsupported table"),
             ast::TablePathBase::Path(path) => path,
         };
         if path_starts_from_preceding_scan(path, &input.scope)
             || path.names.len() >= 2 && self.earlier_select_items(path).next().is_some()
         {
-            return self.resolve_array_scan(tp, array::ArraySource::FieldPath(path), input);
+            return self.resolve_array_scan(tp, input);
         }
         let hints = self.resolve_hint(tp.hint.as_deref())?;
         let names = &path.names;
@@ -206,7 +204,7 @@ impl Analyzer<'_> {
     pub(super) fn scan_relation_argument(
         &mut self,
         path: &[ast::Identifier],
-    ) -> Option<(r::Scan, TableNames)> {
+    ) -> Option<(r::Scan, Scope)> {
         let [name] = path else {
             return None;
         };
@@ -243,7 +241,7 @@ impl Analyzer<'_> {
             node_source: None,
             column_list: resolved,
         });
-        Some((scan, shared_names(names).into()))
+        Some((scan, self.scope_of(shared_names(names))))
     }
 
     pub(super) fn scan_table_operand(
@@ -264,7 +262,7 @@ impl Analyzer<'_> {
         path: &ast::PathExpression,
         alias: Option<Arc<str>>,
         snapshot: Option<Box<AcceptedSnapshot>>,
-    ) -> Result<(r::Scan, TableNames)> {
+    ) -> Result<(r::Scan, Scope)> {
         let (mut scan, names) = self.scan_table_at(path, alias, snapshot.as_deref())?;
         self.read_view_body(path, &*scan.table)?;
         scan.for_system_time_expr =
@@ -277,7 +275,7 @@ impl Analyzer<'_> {
         &mut self,
         path: &ast::PathExpression,
         alias: Option<Arc<str>>,
-    ) -> Result<(r::TableScan, TableNames)> {
+    ) -> Result<(r::TableScan, Scope)> {
         self.scan_table_at(path, alias, None)
     }
 
@@ -288,7 +286,7 @@ impl Analyzer<'_> {
         path: &ast::PathExpression,
         alias: Option<Arc<str>>,
         snapshot: Option<&AcceptedSnapshot>,
-    ) -> Result<(r::TableScan, TableNames)> {
+    ) -> Result<(r::TableScan, Scope)> {
         let table = self.find_table_at(path, snapshot)?;
         self.uses.stored_body |= table.kind.is_view();
         self.privacy_policy.any_table |= table.has_privacy_unit_column;
@@ -333,9 +331,9 @@ impl Analyzer<'_> {
                 column_index_list,
                 node_source: None,
             },
-            TableNames {
-                columns: shared_names(names),
+            Scope {
                 pseudo_columns: shared_names(pseudo_columns),
+                ..self.scope_of(shared_names(names))
             },
         ))
     }

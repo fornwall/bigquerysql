@@ -1,5 +1,5 @@
 use super::*;
-use crate::analyzer::array::{ArrayInput, ArraySource};
+use crate::analyzer::array::{ArrayInput, array_operand};
 use crate::analyzer::functions::ArgumentSpans;
 use crate::analyzer::index::Names;
 use crate::ast::JoinType as AstJoinType;
@@ -134,7 +134,7 @@ impl Analyzer<'_> {
             );
         }
         let alias = tvf.alias.as_ref().map(|alias| alias.name.name.clone());
-        Ok((scan, self.operand_scope(alias, names.into())))
+        Ok((scan, self.operand_scope(alias, self.scope_of(names))))
     }
 
     fn resolve_graph_table_operand(
@@ -143,7 +143,7 @@ impl Analyzer<'_> {
     ) -> Result<(r::Scan, Scope)> {
         let alias = graph.alias.as_ref().map(|alias| alias.name.name.clone());
         let (scan, scope) = self.resolve_graph_table(graph)?;
-        Ok((scan, self.operand_scope(alias, scope.columns.into())))
+        Ok((scan, self.operand_scope(alias, scope)))
     }
 
     fn resolve_table_subquery(&mut self, ts: &ast::TableSubquery) -> Result<(r::Scan, Scope)> {
@@ -178,8 +178,8 @@ impl Analyzer<'_> {
         mut left_scan: r::Scan,
         left_scope: Scope,
     ) -> Result<(r::Scan, Scope)> {
-        if let Some(source) = ArraySource::of_operand(&join.right, &left_scope) {
-            return self.add_array_scan(join, source, left_scan, left_scope);
+        if let Some(array) = array_operand(&join.right, &left_scope) {
+            return self.add_array_scan(join, array, left_scan, left_scope);
         }
         let (mut right_scan, right_scope) = self.resolve_table_expr(&join.right)?;
         let kind = JoinKind::of(join.join_type);
@@ -201,7 +201,11 @@ impl Analyzer<'_> {
                 let scope = merge_scopes(left_scope, &right_scope, alias_location(&join.right))?;
                 let expr = match &join.condition {
                     Some(ast::JoinCondition::On { expr, span }) => {
-                        self.resolve_on_condition(expr, *span, &kind, &scope)?
+                        if !kind.takes_condition {
+                            reject!(*span, "ON clause cannot be used with {}", kind.name);
+                        }
+                        let on = self.resolve_expr_in(JOIN_ON_CLAUSE, expr, &scope)?;
+                        Some(self.coerce_to_bool(on, JOIN_ON_CLAUSE, expr.span())?)
                     }
                     _ if kind.takes_condition => {
                         reject!(
@@ -426,37 +430,28 @@ impl Analyzer<'_> {
     fn add_array_scan(
         &mut self,
         join: &ast::Join,
-        source: ArraySource<'_>,
+        array: &ast::TablePathExpression,
         left_scan: r::Scan,
         left_scope: Scope,
     ) -> Result<(r::Scan, Scope)> {
-        let at = Some(join.right.span());
-        let outer_kind = match join.join_type {
+        let refused_kind = match join.join_type {
             AstJoinType::Right => Some("RIGHT JOIN"),
             AstJoinType::Full => Some("FULL JOIN"),
-            _ => None,
+            _ => join.natural.then_some("NATURAL JOIN"),
         };
-        if let Some(kind) = outer_kind {
+        if let Some(kind) = refused_kind {
+            let operand = match &array.base {
+                ast::TablePathBase::Path(path) => path.to_sql(),
+                _ => "UNNEST expression".to_owned(),
+            };
             reject!(
-                at,
-                "Array scan is not allowed with {kind}: {}",
-                source.error_label()
-            );
-        }
-        if join.natural {
-            reject!(
-                at,
-                "Array scan is not allowed with NATURAL JOIN: {}",
-                source.error_label()
+                array.span,
+                "Array scan is not allowed with {kind}: {operand}"
             );
         }
         let hint_list = self.resolve_join_hints(join)?;
-        let ast::TableExpr::Path(tp) = &join.right else {
-            unreachable!("an array operand is always a table path expression")
-        };
         self.resolve_array_scan(
-            tp,
-            source,
+            array,
             ArrayInput {
                 scan: Some(left_scan),
                 scope: left_scope,
@@ -465,21 +460,6 @@ impl Analyzer<'_> {
                 hint_list,
             },
         )
-    }
-
-    fn resolve_on_condition(
-        &mut self,
-        expr: &ast::Expr,
-        span: Span,
-        kind: &JoinKind,
-        scope: &Scope,
-    ) -> Result<Option<r::Expr>> {
-        if !kind.takes_condition {
-            reject!(span, "ON clause cannot be used with {}", kind.name);
-        }
-        let resolved = self.resolve_expr_in(JOIN_ON_CLAUSE, expr, scope)?;
-        let resolved = self.coerce_to_bool(resolved, JOIN_ON_CLAUSE, expr.span())?;
-        Ok(Some(resolved))
     }
 }
 
