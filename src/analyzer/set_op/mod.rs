@@ -93,17 +93,17 @@ pub(super) struct Branch {
 
 impl Branch {
     pub(super) fn new((scan, namelist): (r::Scan, SharedNames)) -> Self {
+        let positions = None;
         Branch {
             scan,
             namelist,
-            positions: None,
+            positions,
         }
     }
 
     fn position(&self, index: usize) -> Option<usize> {
-        self.positions
-            .as_ref()
-            .map_or(Some(index), |positions| positions[index])
+        let positions = self.positions.as_ref();
+        positions.map_or(Some(index), |positions| positions[index])
     }
 
     fn column(&self, index: usize) -> Option<&NamedColumn> {
@@ -164,8 +164,8 @@ impl Analyzer<'_> {
         SharedNames,
     )> {
         for branch in &branches {
-            self.recorded_column_access
-                .extend(branch.namelist.iter().map(|named| &named.column));
+            let columns = branch.namelist.iter().map(|named| &named.column);
+            self.recorded_column_access.extend(columns);
         }
         let by_name = syntax.first().column_match.is_some();
         let names = if by_name {
@@ -184,21 +184,14 @@ impl Analyzer<'_> {
                 (index + 1).to_string()
             }
         };
-        let supertypes = column_supertypes(
-            &branches,
-            names.len(),
-            &label,
-            syntax.op_type,
-            syntax.branch_span(1),
-        )?;
-        let collations = merge_collations(syntax, &branches, names.len())?;
+        let (count, at) = (names.len(), syntax.branch_span(1));
+        let supertypes = column_supertypes(&branches, count, &label, syntax.op_type, at)?;
+        let collations = merge_collations(syntax, &branches, count)?;
 
         let producer = syntax.op_type.producer();
         let value_table = branches[0].namelist.is_value_table();
-        let columns = names
-            .into_iter()
-            .zip(supertypes.into_iter().zip(collations))
-            .enumerate();
+        let types = supertypes.into_iter().zip(collations);
+        let columns = names.into_iter().zip(types).enumerate();
         let namelist = shared_names(columns.map(|(index, (name, (ty, collation)))| {
             let column = self.new_column_with_collation(producer, name.clone(), ty, collation);
             match branches[0].column(index) {
@@ -237,9 +230,10 @@ impl Analyzer<'_> {
             scan = project_scan(scan, exprs, columns.clone());
         }
         let Some(positions) = &branch.positions else {
+            let (scan, output_column_list) = (r::Spine::new(scan), columns);
             return Ok(r::SetOperationItem {
-                scan: r::Spine::new(scan),
-                output_column_list: columns,
+                scan,
+                output_column_list,
             });
         };
         let mut exprs = Vec::new();
@@ -265,8 +259,9 @@ impl Analyzer<'_> {
                 node_source: Some(r::NodeSource::SetOperationCorresponding),
             });
         }
+        let scan = r::Spine::new(scan);
         Ok(r::SetOperationItem {
-            scan: r::Spine::new(scan),
+            scan,
             output_column_list,
         })
     }
@@ -297,18 +292,12 @@ impl Analyzer<'_> {
             let expr = add_cast_or_convert_literal(source, target, self.fold_env(), literal_at)?;
             let cast_producer =
                 cast_producer.get_or_insert_with(|| format!("{producer}{}_cast", index + 1));
-            let cast = self.new_column_with_collation(
-                cast_producer,
-                column.name.clone(),
-                (*target).clone(),
-                column.collation.clone(),
-            );
-            self.recorded_column_access.insert(cast.id);
-            casts.push(r::ComputedColumn {
-                column: cast.clone(),
-                expr,
-            });
-            *column = cast;
+            let (name, ty) = (column.name.clone(), Type::clone(target));
+            let collation = column.collation.clone();
+            *column = self.new_column_with_collation(cast_producer, name, ty, collation);
+            self.recorded_column_access.insert(column.id);
+            let column = column.clone();
+            casts.push(r::ComputedColumn { column, expr });
         }
         Ok((casts, columns))
     }
@@ -316,26 +305,27 @@ impl Analyzer<'_> {
 
 /// The set operations that compare their rows have refused the type already.
 fn reject_measures(columns: &NameList, syntax: &SetOperationSyntax<'_>) -> Result<()> {
-    let mut columns = columns.iter().zip(1..);
-    let Some((named, position)) = columns.find(|(named, _)| named.column.ty.contains_measure())
-    else {
-        return Ok(());
-    };
-    let ty = &named.column.ty;
-    reject!(
-        syntax.span,
-        "Column {} of type {ty} cannot propagate through {}{}",
-        if is_internal_alias(&named.name) || named.name.is_empty() {
+    for (NamedColumn { name, column, .. }, position) in columns.iter().zip(1..) {
+        let ty = &column.ty;
+        if !ty.contains_measure() {
+            continue;
+        }
+        let column = if is_internal_alias(name) || name.is_empty() {
             format!("at position {position}")
         } else {
-            named.name.to_string()
-        },
-        syntax.op_type.sql().replace(' ', "_"),
-        match ty {
+            name.to_string()
+        };
+        let operation = syntax.op_type.sql().replace(' ', "_");
+        let why = match ty {
             Type::Measure(_) => "",
             _ => " because it contains a MEASURE type",
-        }
-    );
+        };
+        reject!(
+            syntax.span,
+            "Column {column} of type {ty} cannot propagate through {operation}{why}"
+        );
+    }
+    Ok(())
 }
 
 fn set_operation_scan(
@@ -392,9 +382,7 @@ fn computed_exprs(scan: &r::Scan) -> HashMap<usize, &r::Expr> {
     match scan {
         r::Scan::Project(project) => {
             let computed = project.exprs.iter();
-            computed
-                .map(|computed| (computed.column.id, &computed.expr))
-                .collect()
+            computed.map(|it| (it.column.id, &it.expr)).collect()
         }
         r::Scan::GraphLinear(linear) => linear.scan_list.last().map_or_default(computed_exprs),
         _ => HashMap::default(),
@@ -438,12 +426,12 @@ fn merge_collation(
     place: &dyn Fn() -> String,
 ) -> Result<()> {
     functions::merge_collation(accumulated, collation).map_err(|(incoming, accumulated)| {
+        let [incoming, accumulated] =
+            [&incoming, &accumulated].map(functions::scalar_collation_name);
+        let place = place();
         mismatch!(
             scan,
-            "Collation conflict: \"{}\" vs. \"{}\"; in {}",
-            functions::scalar_collation_name(&incoming),
-            functions::scalar_collation_name(&accumulated),
-            place()
+            "Collation conflict: \"{incoming}\" vs. \"{accumulated}\"; in {place}"
         )
     })
 }
@@ -597,14 +585,12 @@ fn check_column_count(
     branch: &NameList,
 ) -> Result<()> {
     if branch.len() != first.len() {
+        let operation = syntax.op_type.sql();
+        let [first, branch] = [(0, first), (index, branch)]
+            .map(|(at, columns)| syntax.branch_label(at) + &format_column_count(columns));
         reject!(
             syntax.branch_span(index),
-            "Queries in {} have mismatched column count; {}{}, {}{}",
-            syntax.op_type.sql(),
-            syntax.branch_label(0),
-            format_column_count(first),
-            syntax.branch_label(index),
-            format_column_count(branch)
+            "Queries in {operation} have mismatched column count; {first}, {branch}"
         );
     }
     Ok(())

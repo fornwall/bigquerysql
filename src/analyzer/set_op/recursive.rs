@@ -1,4 +1,4 @@
-use super::by_name::{BranchNames, names_from_branches, reject_value_tables};
+use super::by_name::{names_from_branches, reject_value_tables};
 use super::*;
 use crate::analyzer::types::implicitly_coerces_to;
 use crate::analyzer::with::{NamedSubquery, RecursiveRefInfo, SubqueryState};
@@ -24,11 +24,9 @@ impl Analyzer<'_> {
         let by_name = syntax.first().column_match.is_some();
         let mut seeds = Vec::new();
         if let Inputs::Pipe(arguments) = syntax.inputs {
-            let (scan, scope) = self.resolve_query_with_operators(
-                query,
-                &format!("{}1", syntax.op_type.producer()),
-                &query.pipe_operators[..query.pipe_operators.len() - 1],
-            )?;
+            let alias = format!("{}1", syntax.op_type.producer());
+            let operators = &query.pipe_operators[..query.pipe_operators.len() - 1];
+            let (scan, scope) = self.resolve_query_with_operators(query, &alias, operators)?;
             if arguments.len() > 1 {
                 reject!(
                     syntax.branch_span(2),
@@ -64,15 +62,11 @@ impl Analyzer<'_> {
 
         let at = syntax.branch_span(seed_count);
         if by_name {
-            let names = [
-                BranchNames::new(0, &namelist),
-                BranchNames::new(seed_count, &branch.namelist),
-            ];
+            let names = [(0, &*namelist), (seed_count, &*branch.namelist)];
             reject_value_tables(&syntax, &names)?;
             names_from_branches(&syntax, &names)?;
-            let positions = namelist
-                .iter()
-                .map(|column| names[1].position(&column.name));
+            let names = namelist.iter().map(|column| &column.name);
+            let positions = names.map(|name| branch.namelist.position(name));
             branch.positions = Some(positions.collect());
         } else {
             check_column_count(&syntax, &namelist, seed_count, &branch.namelist)?;
@@ -163,14 +157,12 @@ fn reject_uncoercible_recursive_columns(
             (label.clone(), &non_recursive[index], label)
         };
         let value = value_of(&computed, &column.column);
-        let target_ty = &target.column.ty;
-        if target_ty.contains_measure() || !implicitly_coerces_to(&value, target_ty) {
+        let (ty, target) = (value.ty(), &target.column.ty);
+        if target.contains_measure() || !implicitly_coerces_to(&value, target) {
             return Err(mismatch!(
                 at,
-                "Cannot coerce type ({}) of column {source_label} in the recursive term to \
-                     type ({}) of column {target_label} in non-recursive term",
-                value.ty(),
-                target_ty
+                "Cannot coerce type ({ty}) of column {source_label} in the recursive term to type \
+                 ({target}) of column {target_label} in non-recursive term"
             ));
         }
     }
@@ -191,12 +183,13 @@ fn check_recursive_scan_collations(
     }
     for (index, (seed, term)) in pairs() {
         if seed.collation != term.collation {
+            let collations = [&seed.collation, &term.collation];
+            let [seed, term] = collations.map(functions::annotation_map_debug);
+            let column = index + 1;
             return Err(mismatch!(
                 recursive_at,
-                "Collation conflict: \"{}\" vs. \"{}\"; in column {} of recursive scan",
-                functions::annotation_map_debug(&seed.collation),
-                functions::annotation_map_debug(&term.collation),
-                index + 1
+                "Collation conflict: \"{seed}\" vs. \"{term}\"; in column {column} of recursive \
+                 scan"
             ));
         }
     }
@@ -276,9 +269,8 @@ fn validate_recursive_term(
             Node::Scan(r::Scan::RecursiveRef(reference)) => {
                 let first_column_id = reference.column_list[0].id;
                 let mut references = with.recursive_refs[first_reference..].iter();
-                let info = references
-                    .find(|info| info.first_column_id == first_column_id)
-                    .expect("every RecursiveRefScan has analyzer source information");
+                let info = references.find(|info| info.first_column_id == first_column_id);
+                let info = info.expect("the analysis notes each RecursiveRefScan");
                 let is_view = with.subqueries[info.subquery].is_view;
                 let message = if info.subquery != own {
                     RecursionBarrier::NestedWithEntry.message(info, is_view)

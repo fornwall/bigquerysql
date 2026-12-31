@@ -30,29 +30,26 @@ impl Analyzer<'_> {
         }
         input = wrap_in_project(input, pre_aggregate);
 
-        let for_expr = self.resolve_expr_in("PIVOT", &pivot.for_expr, input_scope)?;
-        if let Some(no_grouping_type) = types::ungroupable_description(for_expr.ty()) {
+        let expr = self.resolve_expr_in("PIVOT", &pivot.for_expr, input_scope)?;
+        let parse_location = pivot.for_expr.span();
+        if let Some(ty) = types::ungroupable_description(expr.ty()) {
             return Err(mismatch!(
-                pivot.for_expr.span(),
-                "Type {no_grouping_type} cannot be used as a FOR expression because it is not \
-                     groupable"
+                parse_location,
+                "Type {ty} cannot be used as a FOR expression because it is not groupable"
             ));
         }
         let for_expr = r::PivotExpr {
-            expr: for_expr,
-            parse_location: pivot.for_expr.span(),
+            expr,
+            parse_location,
         };
 
         let mut pivot_value_list = Vec::with_capacity(pivot.values.len());
         for value in &pivot.values {
             let resolved = self.resolve_expr_in("IN clause", &value.expr, input_scope)?;
-            if !is_constant_expression(&resolved) {
-                reject!(
-                    value.expr.span(),
-                    "IN expression in PIVOT clause must be constant"
-                );
-            }
             let (target, at) = (for_expr.expr.ty(), Some(value.expr.span()));
+            if !is_constant_expression(&resolved) {
+                reject!(at, "IN expression in PIVOT clause must be constant");
+            }
             let message = |target: &str, found: &str| {
                 format!(
                     "PIVOT IN list item must be type {target} to match the PIVOT FOR expression; \
@@ -68,19 +65,18 @@ impl Analyzer<'_> {
         }
 
         for (position, named) in input_scope.columns.iter().enumerate() {
-            if referenced.contains(named.column.id) {
-                continue;
-            }
-            if let Some(no_grouping_type) = types::ungroupable_description(&named.column.ty) {
+            if !referenced.contains(named.column.id)
+                && let Some(ty) = types::ungroupable_description(&named.column.ty)
+            {
                 let column = if is_internal_alias(&named.name) {
-                    format!("{}", position + 1)
+                    (position + 1).to_string()
                 } else {
                     named.name.to_string()
                 };
                 return Err(mismatch!(
                     pivot.span,
-                    "Column {column} of type {no_grouping_type} cannot be used as an implicit \
-                         grouping column of a PIVOT clause"
+                    "Column {column} of type {ty} cannot be used as an implicit grouping column of \
+                     a PIVOT clause"
                 ));
             }
         }
@@ -133,9 +129,10 @@ impl Analyzer<'_> {
             let mut column_list = Vec::with_capacity(group_width);
             let mut column_names = Vec::with_capacity(group_width);
             for expr in &item.columns {
+                let at = expr.span();
                 let ast::Expr::Path(path) = expr else {
                     // The grammar takes only a path or a `**` here.
-                    return Err(unpack_is_not_supported(expr.span()));
+                    return Err(unpack_is_not_supported(at));
                 };
                 column_names.extend(path.names.last().map(ast::Identifier::as_str));
                 let resolved = self.resolve_expr_in("IN clause", expr, input_scope)?;
@@ -145,39 +142,36 @@ impl Analyzer<'_> {
                 } = resolved
                 else {
                     reject!(
-                        expr.span(),
+                        at,
                         "UNPIVOT IN clause cannot have expressions, only column names are allowed"
                     );
                 };
                 if !input_ids.contains(column.id) || is_correlated {
                     reject!(
-                        expr.span(),
+                        at,
                         "Correlated column references in UNPIVOT IN clause are not allowed"
                     );
                 }
                 let first = unpivot_arg_list.first();
-                if let Some(wanted) = first.and_then(|arg| arg.column_list.get(column_list.len()))
-                    && column.ty != *wanted.ty()
+                let wanted = first.and_then(|arg| arg.column_list.get(column_list.len()));
+                if let Some(wanted) = wanted.map(r::Expr::ty)
+                    && column.ty != *wanted
                 {
+                    let ty = &column.ty;
                     return Err(mismatch!(
-                        expr.span(),
-                        "The datatype of column does not match other datatypes in the IN \
-                             clause. Expected {}, Found {}",
-                        wanted.ty().short_type_name(),
-                        column.ty.short_type_name()
+                        at,
+                        "The datatype of column does not match other datatypes in the IN clause. \
+                         Expected {wanted:#}, Found {ty:#}"
                     ));
                 }
                 if !referenced.insert(column.id) {
-                    reject!(
-                        expr.span(),
-                        "Column names in UNPIVOT IN clause cannot be repeated"
-                    );
+                    reject!(at, "Column names in UNPIVOT IN clause cannot be repeated");
                 }
                 if column.collation.is_specified() {
+                    let collation = collation_debug(&column.collation);
                     reject!(
-                        expr.span(),
-                        "Collation {} in UNPIVOT IN clause is not supported",
-                        collation_debug(&column.collation)
+                        at,
+                        "Collation {collation} in UNPIVOT IN clause is not supported"
                     );
                 }
                 column_list.push(r::Expr::local_column_ref(column));
@@ -227,9 +221,8 @@ impl Analyzer<'_> {
 
         let projected_input_column_list =
             self.unreferenced_columns(UNPIVOT_PRODUCER, input_scope, &referenced);
-        let projected = projected_input_column_list
-            .iter()
-            .map(|computed| &computed.column);
+        let projected = projected_input_column_list.iter();
+        let projected = projected.map(|computed| &computed.column);
         let column_list = projected.chain(&value_column_list).chain([&label_column]);
         let column_list = Vec::from_iter(column_list.cloned());
         let output_scope = self.table_op_scope(unpivot.alias.as_ref(), &column_list);
@@ -295,10 +288,10 @@ fn only_name<'a>(path: &'a ast::PathExpression, message: &str) -> Result<&'a str
 
 fn resolve_unpivot_label(expr: &ast::Expr) -> Result<r::Expr> {
     match expr {
-        ast::Expr::StringLiteral { value, .. } => {
-            let value = r::Value::String(value.clone());
-            Ok(r::Expr::literal(value, Type::String))
-        }
+        ast::Expr::StringLiteral { value, .. } => Ok(r::Expr::literal(
+            r::Value::String(value.clone()),
+            Type::String,
+        )),
         ast::Expr::IntLiteral { value, span } => {
             let Some(value) = value.and_then(|value| i64::try_from(value).ok()) else {
                 reject!(*span, "Invalid integer label for UNPIVOT clause");

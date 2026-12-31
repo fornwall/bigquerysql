@@ -38,26 +38,12 @@ impl Analyzer<'_> {
         scope: &Scope,
     ) -> Result<()> {
         let head = &path.names[0].name;
-        let refers_to = |kind: &str, unusable: &str| {
-            invalid!(
-                path.span,
-                "Aliases referenced in the from clause must refer to preceding scans, and cannot \
-                 refer to {unusable} on those scans. {head} refers to a {kind} and must be \
-                 qualified with a table name."
-            )
-        };
-        let ambiguous = || {
-            invalid!(
-                path.span,
-                "{head} ambiguously references multiple columns in previous FROM clause tables"
-            )
-        };
-        Err(match scope.lookup(head) {
+        let refers_to = match scope.lookup(head) {
             Lookup::NotFound => {
                 let mut items = self.earlier_select_items(path);
                 match (items.next(), items.next()) {
-                    (Some(_), Some(_)) => ambiguous(),
-                    (Some(item), None) if !item.has_alias => refers_to("column", "columns"),
+                    (Some(_), Some(_)) => None,
+                    (Some(item), None) if !item.has_alias => Some(("column", "columns")),
                     _ => return Ok(()),
                 }
             }
@@ -65,10 +51,22 @@ impl Analyzer<'_> {
                 return Ok(());
             }
             Lookup::Column(column) if column.is_explicit => return Ok(()),
-            Lookup::Column(_) => refers_to("column", "columns"),
-            Lookup::FieldOf(_) => refers_to("field", "columns or fields"),
-            Lookup::Ambiguous => ambiguous(),
-        })
+            Lookup::Column(_) => Some(("column", "columns")),
+            Lookup::FieldOf(_) => Some(("field", "columns or fields")),
+            Lookup::Ambiguous => None,
+        };
+        let Some((kind, unusable)) = refers_to else {
+            reject!(
+                path.span,
+                "{head} ambiguously references multiple columns in previous FROM clause tables"
+            );
+        };
+        reject!(
+            path.span,
+            "Aliases referenced in the from clause must refer to preceding scans, and cannot refer \
+             to {unusable} on those scans. {head} refers to a {kind} and must be qualified with a \
+             table name."
+        )
     }
 
     pub(super) fn resolve_array_scan(
@@ -85,10 +83,10 @@ impl Analyzer<'_> {
         } = input;
         hint_list.extend(self.resolve_hint(tp.hint.as_deref())?);
         if let Some(clause) = &tp.for_system_time {
-            let scans = if input.is_some() { "scan" } else { "scans" };
+            let (at, s) = (clause.span, if input.is_some() { "" } else { "s" });
             reject!(
-                clause.span,
-                "FOR SYSTEM_TIME AS OF is not allowed with array {scans}"
+                at,
+                "FOR SYSTEM_TIME AS OF is not allowed with array scan{s}"
             );
         }
         // BigQuery, like upstream without DISALLOW_PIVOT_AND_UNPIVOT_ON_ARRAY_SCANS, drops the
