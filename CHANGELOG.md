@@ -23,6 +23,8 @@ and what is new. How each answer moved closer to BigQuery's is in the history of
   `NotSupportedStatement`.
 - `head` of a `CREATE` statement in the parse tree, a `CreateHead`, holds the `scope`,
   `is_or_replace` and `is_if_not_exists` that were fields of the statement.
+- `ast::Expr::Variadic` holds a chain of `AND`, `OR` or `||` with its operator, in place of `And`, `Or`
+  and `Concat`, and `ast::Expr::Binary` also a shift, in place of `BitwiseShift`.
 - `Catalog::resolve_external_query` is gone. `EXTERNAL_QUERY` is unsupported once its arguments are
   checked.
 

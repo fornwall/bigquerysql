@@ -144,12 +144,7 @@ impl Formatter<'_> {
             Expr::Binary {
                 op, left, right, ..
             } => self.separated([&**left, right], op.symbol()),
-            Expr::BitwiseShift {
-                op, left, right, ..
-            } => self.separated([&**left, right], op.symbol()),
-            Expr::And { conjuncts, .. } => self.separated(conjuncts, "AND"),
-            Expr::Or { disjuncts, .. } => self.separated(disjuncts, "OR"),
-            Expr::Concat { operands, .. } => self.separated(operands, "||"),
+            Expr::Variadic { op, operands, .. } => self.separated(operands, op.symbol()),
             Expr::Between {
                 operand,
                 low,

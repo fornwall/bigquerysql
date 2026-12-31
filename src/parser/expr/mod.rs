@@ -61,67 +61,45 @@ struct PredicateState {
     pending_reduction: Option<Error>,
 }
 
-/// An operator whose node the next operand of the same operator joins rather than nesting it.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum VariadicOp {
-    Concat,
-    And,
-    Or,
-}
-
 #[derive(Clone, Copy)]
 enum InfixOperator {
     Binary(BinaryOp),
-    Variadic(VariadicOp),
     Predicate(Predicate),
     /// `NOT DISTINCT`, which starts no predicate.
     NotDistinct,
 }
 
-fn binary(op: BinaryOp, left: Expr, right: Expr) -> Expr {
+fn binary(op: BinaryOp, left: Expr, shift_loc: Option<Location>, right: Expr) -> Expr {
     Expr::Binary {
         span: left
             .span_with_parentheses()
             .to(right.span_with_parentheses()),
         op,
         left: Spine::new(left),
+        shift_loc,
         right: Box::new(right),
     }
 }
 
 /// Applies `op` to `left` and `right`, or adds `right` to the operands of `left` if that is
 /// an unparenthesized `op`.
-fn variadic(op: VariadicOp, mut left: Expr, right: Expr, left_is_op: bool) -> Expr {
+fn variadic(op: BinaryOp, mut left: Expr, right: Expr) -> Expr {
     let joined = left
         .span_with_parentheses()
         .to(right.span_with_parentheses());
-    if left_is_op
-        && let Expr::Concat { operands, span }
-        | Expr::And {
-            conjuncts: operands,
-            span,
-        }
-        | Expr::Or {
-            disjuncts: operands,
-            span,
-        } = &mut left
-    {
-        operands.push(right);
-        *span = joined;
-        return left;
-    }
-    let operands = vec![left, right];
-    match op {
-        VariadicOp::Concat => Expr::Concat {
+    match &mut left {
+        Expr::Variadic {
+            op: of_left,
             operands,
-            span: joined,
-        },
-        VariadicOp::And => Expr::And {
-            conjuncts: operands,
-            span: joined,
-        },
-        VariadicOp::Or => Expr::Or {
-            disjuncts: operands,
+            span,
+        } if *of_left == op => {
+            operands.push(right);
+            *span = joined;
+            left
+        }
+        _ => Expr::Variadic {
+            op,
+            operands: vec![left, right],
             span: joined,
         },
     }
@@ -149,7 +127,6 @@ impl Parser<'_> {
             left: NonassocLeft::None,
             pending_reduction: None,
         };
-        let mut left_variadic = None;
 
         loop {
             let infix = self
@@ -177,7 +154,6 @@ impl Parser<'_> {
                     }
                     left = self.parse_predicate(left, predicate, deferred, &mut state);
                     left = self.suffix_closed_predicate(left, &mut state.left, context);
-                    left_variadic = None;
                 }
                 InfixOperator::NotDistinct => {
                     if state.left == NonassocLeft::Open {
@@ -187,34 +163,21 @@ impl Parser<'_> {
                     self.fail_expected(&["BETWEEN", "IN", "LIKE"]);
                 }
                 InfixOperator::Binary(op) => {
-                    let shift_loc = self.bump();
+                    let span = self.bump();
                     let right = self.parse_expr(binding_power + 1);
-                    self.reject_unparenthesized_not(&right);
-                    left = if matches!(op, BinaryOp::Shl | BinaryOp::Shr) {
-                        Expr::BitwiseShift {
-                            span: left
-                                .span_with_parentheses()
-                                .to(right.span_with_parentheses()),
-                            op,
-                            left: Spine::new(left),
-                            right: Box::new(right),
-                            shift_loc: Location { span: shift_loc },
-                        }
-                    } else {
-                        binary(op, left, right)
-                    };
-                    state.left = NonassocLeft::None;
-                    left_variadic = None;
-                }
-                InfixOperator::Variadic(op) => {
-                    self.bump();
-                    let right = self.parse_expr(binding_power + 1);
-                    if op == VariadicOp::Concat {
+                    if !matches!(op, BinaryOp::And | BinaryOp::Or) {
                         self.reject_unparenthesized_not(&right);
                     }
-                    left = variadic(op, left, right, left_variadic == Some(op));
+                    left = match op {
+                        BinaryOp::And | BinaryOp::Or | BinaryOp::Concat => {
+                            variadic(op, left, right)
+                        }
+                        BinaryOp::Shl | BinaryOp::Shr => {
+                            binary(op, left, Some(Location { span }), right)
+                        }
+                        _ => binary(op, left, None, right),
+                    };
                     state.left = NonassocLeft::None;
-                    left_variadic = Some(op);
                 }
             }
         }
@@ -287,7 +250,6 @@ impl Parser<'_> {
             )
         };
         let binary = |op, binding_power| (InfixOperator::Binary(op), binding_power);
-        let variadic = |op, binding_power| (InfixOperator::Variadic(op), binding_power);
         Some(match self.kind() {
             TokenKind::Keyword(keyword) => return self.peek_infix_keyword(keyword),
             TokenKind::Eq => comparison(BinaryOp::Eq),
@@ -306,17 +268,15 @@ impl Parser<'_> {
             TokenKind::Minus => binary(BinaryOp::Sub, binding_power::ADDITIVE),
             TokenKind::Star => binary(BinaryOp::Mul, binding_power::MULTIPLICATIVE),
             TokenKind::Slash => binary(BinaryOp::Div, binding_power::MULTIPLICATIVE),
-            TokenKind::ConcatOp => variadic(VariadicOp::Concat, binding_power::CONCAT),
+            TokenKind::ConcatOp => binary(BinaryOp::Concat, binding_power::CONCAT),
             _ => return None,
         })
     }
 
     fn peek_infix_keyword(&self, keyword: Keyword) -> Option<(InfixOperator, u8)> {
         let predicate = match keyword {
-            kw::AND => {
-                return Some((InfixOperator::Variadic(VariadicOp::And), binding_power::AND));
-            }
-            kw::OR => return Some((InfixOperator::Variadic(VariadicOp::Or), binding_power::OR)),
+            kw::AND => return Some((InfixOperator::Binary(BinaryOp::And), binding_power::AND)),
+            kw::OR => return Some((InfixOperator::Binary(BinaryOp::Or), binding_power::OR)),
             kw::IS => InfixOperator::Predicate(Predicate::Is),
             kw::NOT if self.at_nth(1, kw::DISTINCT) => InfixOperator::NotDistinct,
             _ => InfixOperator::Predicate(match (keyword, self.peek_kind(1)) {

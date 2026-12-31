@@ -40,17 +40,16 @@ node! {
         Parenthesized { inner: Box<Expr> } as "",
         /// A prefix operator, or a postfix `IS [NOT] UNKNOWN`.
         Unary { -op: UnaryOp, operand: Spine<Expr> } as format!("UnaryExpression({})", op.symbol()),
-        /// A binary operator other than `AND`, `OR`, `||`, `<<` and `>>`.
+        /// A binary operator other than `AND`, `OR` and `||`; `shift_loc` spans a `<<` or `>>`.
         Binary {
-            -op: BinaryOp, left: Spine<Expr>, right: Box<Expr>,
-        } as format!("BinaryExpression({})", op.symbol()),
-        /// `left << right` or `left >> right`; `shift_loc` spans the operator.
-        BitwiseShift {
             -op: BinaryOp,
             left: Spine<Expr>,
-            shift_loc: Location,
+            shift_loc: Option<Location>,
             right: Box<Expr>,
-        } as format!("BitwiseShiftExpression({})", op.symbol()),
+        } as match shift_loc {
+            Some(_) => format!("BitwiseShiftExpression({})", op.symbol()),
+            None => format!("BinaryExpression({})", op.symbol()),
+        },
         /// A function call without `OVER` or `WITHIN`.
         FunctionCall(FunctionCall),
         /// `function_call OVER window`.
@@ -66,12 +65,12 @@ node! {
         Star {} as "Star(*)",
         /// `name => value` as a function argument.
         NamedArgument { name: Identifier, value: Box<Expr> },
-        /// `a || b || ...`, flattened.
-        Concat { operands: Vec<Expr> } as "ConcatExpr",
-        /// `a AND b AND ...`, flattened.
-        And { conjuncts: Vec<Expr> } as "AndExpr",
-        /// `a OR b OR ...`, flattened.
-        Or { disjuncts: Vec<Expr> } as "OrExpr",
+        /// `a AND b AND ...`, `a OR b OR ...` or `a || b || ...`, flattened.
+        Variadic { -op: BinaryOp, operands: Vec<Expr> } as match op {
+            BinaryOp::And => "AndExpr",
+            BinaryOp::Or => "OrExpr",
+            _ => "ConcatExpr",
+        },
         /// `operand [NOT] BETWEEN low AND high`; `between_loc` spans `BETWEEN`.
         Between {
             operand: Box<Expr>,
@@ -218,6 +217,27 @@ impl Expr {
         SyntaxNode::node_span(self)
     }
 
+    /// Where BigQuery reports an error of the operator that this expression applies.
+    pub(crate) fn operator_span(&self) -> Span {
+        match self {
+            Expr::Binary {
+                shift_loc: Some(operator),
+                ..
+            }
+            | Expr::Between {
+                between_loc: operator,
+                ..
+            }
+            | Expr::In {
+                in_loc: operator, ..
+            }
+            | Expr::Quantified {
+                op_loc: operator, ..
+            } => operator.span,
+            _ => self.span_with_parentheses(),
+        }
+    }
+
     /// The expression inside any enclosing parentheses.
     pub fn unparenthesized(&self) -> &Expr {
         let mut e = self;
@@ -236,7 +256,6 @@ macro_rules! chained {
             operand: $operand,
             ..
         } | Expr::Binary { left: $operand, .. }
-            | Expr::BitwiseShift { left: $operand, .. }
             | Expr::GraphIsLabeled { expr: $operand, .. }
             | Expr::ArrayElement {
                 array: $operand,
@@ -299,9 +318,8 @@ labelled_enum! {
 }
 
 labelled_enum! {
-    /// The operator of an [`Expr::Binary`] or [`Expr::BitwiseShift`], or the comparison of a
-    /// quantified comparison. The parser represents `AND` and `OR` chains as [`Expr::And`] and
-    /// [`Expr::Or`].
+    /// The operator of an [`Expr::Binary`] or an [`Expr::Variadic`], or the comparison of a
+    /// quantified comparison.
     pub enum BinaryOp {
         /// `+`
         Add => "+",
@@ -329,6 +347,8 @@ labelled_enum! {
         And => "AND",
         /// `OR`
         Or => "OR",
+        /// `||`
+        Concat => "||",
         /// `IS`, as in `x IS NULL` or `x IS TRUE`.
         Is => "IS",
         /// `IS NOT`

@@ -69,17 +69,16 @@ impl Analyzer<'_> {
         scope: &Scope,
     ) -> Result<r::Expr> {
         let mut enclosing = Vec::new();
+        let mut innermost = operator.1[0];
         while let ast::Expr::Binary {
-            op,
-            left,
-            right,
-            span,
-        } = operator.1[0]
+            op, left, right, ..
+        } = innermost
         {
             enclosing.push(operator);
-            operator = (*op, [left, right], *span);
+            operator = (*op, [left, right], innermost.operator_span());
+            innermost = left;
         }
-        let mut result = self.resolve_operand_below(enclosing.len(), operator.1[0], scope)?;
+        let mut result = self.resolve_operand_below(enclosing.len(), innermost, scope)?;
         loop {
             let (op, operands, span) = operator;
             let right = self.resolve_operand_below(enclosing.len(), operands[1], scope)?;
@@ -114,7 +113,7 @@ impl Analyzer<'_> {
         let function = binary_operator_function(op, operands[1]);
         let operands = CallArguments::pair(operands[0], operands[1]);
         let null_operands = match op {
-            Is | IsNot | IsDistinctFrom | IsNotDistinctFrom => Ok(()),
+            Is | IsNot | IsDistinctFrom | IsNotDistinctFrom | Shl | Shr => Ok(()),
             _ => check_no_null_operand(op.symbol(), &args, operands),
         };
         if matches!(op, Is | IsNot) {
@@ -126,60 +125,32 @@ impl Analyzer<'_> {
         self.negate_if(negated, call, span)
     }
 
-    pub(super) fn resolve_logical_expr(
+    /// Resolves a chain of `AND`, `OR` or `||`.
+    pub(super) fn resolve_variadic_expr(
         &mut self,
         op: BinaryOp,
-        operands: &[ast::Expr],
-        scope: &Scope,
-    ) -> Result<r::Expr> {
-        let arguments = CallArguments::new(None, operands);
-        let args = self.resolve_arguments(arguments, scope)?;
-        let last = &operands[operands.len() - 1];
-        let function = binary_operator_function(op, last);
-        let span = operands[0]
-            .span_with_parentheses()
-            .to(last.span_with_parentheses());
-        self.resolve_operator(function, args, arguments.into(), span)
-    }
-
-    pub(super) fn resolve_shift_expr(
-        &mut self,
-        op: BinaryOp,
-        left: &ast::Expr,
-        right: &ast::Expr,
-        shift_loc: Span,
-        scope: &Scope,
-    ) -> Result<r::Expr> {
-        let operands = CallArguments::pair(left, right);
-        let args = self.resolve_arguments(operands, scope)?;
-        let function = binary_operator_function(op, right);
-        self.resolve_operator(function, args, operands.into(), shift_loc)
-    }
-
-    pub(super) fn resolve_concat_expr(
-        &mut self,
         operands: &[ast::Expr],
         span: Span,
         scope: &Scope,
     ) -> Result<r::Expr> {
-        let operands = CallArguments::new(None, operands);
-        let args = self.resolve_arguments(operands, scope)?;
-        let null_operands = check_no_null_operand("||", &args, operands);
-        let mut call = self.resolve_operator(
-            BuiltinFunction::InternalConcatOp,
-            args,
-            operands.into(),
-            span,
-        )?;
-        null_operands?;
-        let r::Expr::FunctionCall { function, ty, .. } = &mut call else {
-            unreachable!("`resolve_operator` builds a FunctionCall");
+        let arguments = CallArguments::new(None, operands);
+        let args = self.resolve_arguments(arguments, scope)?;
+        let null_operands = match op {
+            BinaryOp::Concat => check_no_null_operand(op.symbol(), &args, arguments),
+            _ => Ok(()),
         };
-        *function = Function::Builtin(match ty {
-            Type::Array(_) => BuiltinFunction::ArrayConcat,
-            Type::GraphPath(_) => BuiltinFunction::InternalPathConcat,
-            _ => BuiltinFunction::Concat,
-        });
+        let function = binary_operator_function(op, &operands[1]);
+        let mut call = self.resolve_operator(function, args, arguments.into(), span)?;
+        null_operands?;
+        if op == BinaryOp::Concat
+            && let r::Expr::FunctionCall { function, ty, .. } = &mut call
+        {
+            *function = Function::Builtin(match ty {
+                Type::Array(_) => BuiltinFunction::ArrayConcat,
+                Type::GraphPath(_) => BuiltinFunction::InternalPathConcat,
+                _ => BuiltinFunction::Concat,
+            });
+        }
         Ok(call)
     }
 }
@@ -230,6 +201,7 @@ pub(crate) fn binary_operator_function(op: BinaryOp, right: &ast::Expr) -> Built
         BinaryOp::GtEq => BuiltinFunction::InternalGreaterOrEqual,
         BinaryOp::And => BuiltinFunction::InternalAnd,
         BinaryOp::Or => BuiltinFunction::InternalOr,
+        BinaryOp::Concat => BuiltinFunction::InternalConcatOp,
         BinaryOp::Like | BinaryOp::NotLike => BuiltinFunction::InternalLike,
         BinaryOp::IsDistinctFrom => BuiltinFunction::InternalIsDistinctFrom,
         BinaryOp::IsNotDistinctFrom => BuiltinFunction::InternalIsNotDistinctFrom,

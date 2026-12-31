@@ -31,17 +31,17 @@ enum PredicateKind {
 fn is_allowed_in_comparison(expr: &Expr) -> bool {
     match expr {
         Expr::Parenthesized { .. } => true,
-        Expr::And { .. }
-        | Expr::Or { .. }
-        | Expr::In { .. }
+        Expr::In { .. }
         | Expr::Between { .. }
         | Expr::Quantified { .. }
         | Expr::Unary {
             op: UnaryOp::Not, ..
         } => false,
-        Expr::Binary { op, .. } => !matches!(
+        Expr::Binary { op, .. } | Expr::Variadic { op, .. } => !matches!(
             op,
-            BinaryOp::Like
+            BinaryOp::And
+                | BinaryOp::Or
+                | BinaryOp::Like
                 | BinaryOp::NotLike
                 | BinaryOp::Is
                 | BinaryOp::IsNot
@@ -97,7 +97,7 @@ impl Parser<'_> {
         self.reject_unparenthesized_not(&right);
         state.pending_reduction = deferred;
         state.left = NonassocLeft::Open;
-        binary(op, left, right)
+        binary(op, left, None, right)
     }
 
     fn parse_is_predicate(
@@ -128,7 +128,7 @@ impl Parser<'_> {
         if let Some(operators) = operators {
             let right = self.parse_expr(binding_power::COMPARISON + 1);
             *class = NonassocLeft::Open;
-            return binary(operators[usize::from(negated)], left, right);
+            return binary(operators[usize::from(negated)], left, None, right);
         }
         if self.eat(kw::LABELED) {
             let label = self.parse_graph_label_expr(0);
@@ -173,7 +173,7 @@ impl Parser<'_> {
         } else {
             BinaryOp::Is
         };
-        binary(op, left, right)
+        binary(op, left, None, right)
     }
 
     fn parse_between(

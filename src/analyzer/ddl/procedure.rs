@@ -519,7 +519,7 @@ fn calls_nothing(expr: &ast::Expr) -> bool {
 fn missing_function(expr: &ast::Expr) -> Option<(String, Span)> {
     use BuiltinFunction as B;
     use ast::Expr as E;
-    let (function, span) = match expr {
+    let function = match expr {
         E::FunctionCall(ast::FunctionCall { name, args, .. }) => {
             let mut names = name.name_strs();
             if let ([name], [E::Star { .. }]) = (&*names, &**args)
@@ -534,28 +534,17 @@ fn missing_function(expr: &ast::Expr) -> Option<(String, Span)> {
             let names = Vec::from_iter(names.into_iter().map(to_identifier_literal));
             return Some((names.join("."), name.span));
         }
-        E::Unary { op, span, .. } => (unary_operator_function(*op)?, *span),
-        E::Binary {
-            op, right, span, ..
-        }
-        | E::BitwiseShift {
-            op,
-            right,
-            shift_loc: ast::Location { span },
-            ..
-        } => (binary_operator_function(*op, right), *span),
-        E::And { span, .. } => (B::InternalAnd, *span),
-        E::Or { span, .. } => (B::InternalOr, *span),
-        E::Concat { span, .. } => (B::InternalConcatOp, *span),
-        E::Between { between_loc, .. } => (B::InternalBetween, between_loc.span),
-        E::In { rhs, in_loc, .. } => match rhs {
-            ast::PredicateRhs::List(_) => (B::InternalIn, in_loc.span),
-            ast::PredicateRhs::Unnest(_) => (B::InternalInArray, in_loc.span),
+        E::Unary { op, .. } => unary_operator_function(*op)?,
+        E::Binary { op, right, .. } => binary_operator_function(*op, right),
+        E::Variadic { op, operands, .. } => binary_operator_function(*op, &operands[1]),
+        E::Between { .. } => B::InternalBetween,
+        E::In { rhs, .. } => match rhs {
+            ast::PredicateRhs::List(_) => B::InternalIn,
+            ast::PredicateRhs::Unnest(_) => B::InternalInArray,
             ast::PredicateRhs::Subquery(_) => return None,
         },
         E::Quantified {
             op: ast::QuantifiedOp::Like { negated },
-            op_loc,
             quantifier,
             rhs,
             ..
@@ -565,16 +554,15 @@ fn missing_function(expr: &ast::Expr) -> Option<(String, Span)> {
                 ast::PredicateRhs::Unnest(_) => true,
                 ast::PredicateRhs::Subquery(_) => return None,
             };
-            let function = quantified_like_function(quantifier.op, *negated, is_array);
-            (function, op_loc.span)
+            quantified_like_function(quantifier.op, *negated, is_array)
         }
-        E::Case { operand, span, .. } => match operand {
-            Some(_) => (B::InternalCaseWithValue, *span),
-            None => (B::InternalCaseNoValue, *span),
+        E::Case { operand, .. } => match operand {
+            Some(_) => B::InternalCaseWithValue,
+            None => B::InternalCaseNoValue,
         },
-        E::Extract { span, .. } => (B::InternalExtract, *span),
-        E::IntervalExpr { span, .. } => (B::InternalInterval, *span),
+        E::Extract { .. } => B::InternalExtract,
+        E::IntervalExpr { .. } => B::InternalInterval,
         _ => return None,
     };
-    Some((to_identifier_literal(function.name()), span))
+    Some((to_identifier_literal(function.name()), expr.operator_span()))
 }

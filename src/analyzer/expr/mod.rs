@@ -141,25 +141,11 @@ impl Analyzer<'_> {
             E::Parenthesized { inner, .. } => self.resolve_expr(inner, scope),
             E::GraphIsLabeled { expr, label, .. } => self.check_is_labeled(expr, label, scope),
             E::Binary {
-                op,
-                left,
-                right,
-                span,
-            } => self.resolve_binary_expr((*op, [left, right], *span), scope),
-            E::And { conjuncts: ops, .. } => {
-                self.resolve_logical_expr(ast::BinaryOp::And, ops, scope)
+                op, left, right, ..
+            } => self.resolve_binary_expr((*op, [left, right], expr.operator_span()), scope),
+            E::Variadic { op, operands, span } => {
+                self.resolve_variadic_expr(*op, operands, *span, scope)
             }
-            E::Or { disjuncts: ops, .. } => {
-                self.resolve_logical_expr(ast::BinaryOp::Or, ops, scope)
-            }
-            E::BitwiseShift {
-                op,
-                left,
-                right,
-                shift_loc,
-                span: _,
-            } => self.resolve_shift_expr(*op, left, right, shift_loc.span, scope),
-            E::Concat { operands, span } => self.resolve_concat_expr(operands, *span, scope),
             E::Between {
                 operand,
                 low,
