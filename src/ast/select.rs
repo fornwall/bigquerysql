@@ -60,6 +60,10 @@ node! {
     Qualify { expr: Expr },
     /// The items of a `SELECT` list, or of another clause written like one.
     list SelectList { SelectColumn },
+    /// The expressions of a clause that names each of them.
+    list NamedExprList { NamedExpr } as "SelectList",
+    /// `expression AS name`, or `name AS expression`.
+    NamedExpr { expr: Expr, alias: Alias } as "SelectColumn",
     /// One item of a select list.
     enum SelectColumn {
         /// `expression [[AS] alias]`; `order` is set only in pipe aggregate lists.

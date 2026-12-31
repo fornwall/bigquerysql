@@ -5,8 +5,8 @@ node! {
     /// `MATCH_RECOGNIZE (... MEASURES ... PATTERN (...) DEFINE ...) [AS alias]` after a table.
     MatchRecognizeClause {
         options: Option<OptionsList>, partition_by: Option<PartitionBy>, order_by: OrderBy,
-        measures: SelectList, after_match_skip: Option<AfterMatchSkipClause>, pattern: RowPattern,
-        definitions: SelectList, alias: Option<Alias>,
+        measures: NamedExprList, after_match_skip: Option<AfterMatchSkipClause>, pattern: RowPattern,
+        definitions: NamedExprList, alias: Option<Alias>,
     },
     /// `AFTER MATCH SKIP {PAST LAST ROW | TO NEXT ROW}`.
     AfterMatchSkipClause { -target: AfterMatchSkipTarget },

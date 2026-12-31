@@ -97,7 +97,7 @@ node! {
         /// `CAST(operand AS type [FORMAT ...])`, or `SAFE_CAST` when `is_safe`.
         Cast(Box<CastExpression>),
         /// `WITH(name AS value, ..., result)`.
-        WithExpression { select_list: SelectList, expr: Box<Expr> },
+        WithExpression { select_list: NamedExprList, expr: Box<Expr> },
         /// `array[position]`; `bracket_loc` spans `[`.
         ArrayElement { array: Spine<Expr>, bracket_loc: Location, position: Box<Expr> },
         /// `operand::type`, or `operand?::type` when `is_safe`.

@@ -5,7 +5,7 @@ const WITH_EXPR_TABLE: &str = "$with_expr";
 impl Analyzer<'_> {
     pub(super) fn resolve_with_expression(
         &mut self,
-        select_list: &[ast::SelectColumn],
+        select_list: &[ast::NamedExpr],
         output: &ast::Expr,
         scope: &Scope,
     ) -> Result<r::Expr> {
@@ -19,16 +19,8 @@ impl Analyzer<'_> {
             visible.match_list = None;
             let mut assignment_list = Vec::with_capacity(select_list.len());
             for item in select_list {
-                let ast::SelectColumn::Expr {
-                    expr: value,
-                    alias: Some(alias),
-                    ..
-                } = item
-                else {
-                    unreachable!("the parser reads each variable as `name AS value`")
-                };
-                let alias = alias.name.as_str();
-                let expr = analyzer.resolve_expr(value, &visible)?;
+                let alias = item.alias.name.as_str();
+                let expr = analyzer.resolve_expr(&item.expr, &visible)?;
                 let computed = analyzer.compute_column(WITH_EXPR_TABLE, alias.into(), expr);
                 let variables = Rc::make_mut(&mut visible.variables);
                 let variables = variables.last_mut().expect("pushed above");

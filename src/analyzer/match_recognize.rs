@@ -411,15 +411,7 @@ impl Analyzer<'_> {
         pattern_scope: &Scope,
     ) -> Result<Vec<r::MatchRecognizeVariableDefinition>> {
         let mut variable_definitions = Vec::with_capacity(clause.definitions.len());
-        for definition in &clause.definitions {
-            let ast::SelectColumn::Expr {
-                expr,
-                alias: Some(alias),
-                ..
-            } = definition
-            else {
-                unreachable!("the MATCH_RECOGNIZE grammar requires a DEFINE expression");
-            };
+        for ast::NamedExpr { expr, alias, .. } in &clause.definitions {
             if find_variable(used, &alias.name.name).is_none() {
                 reject!(
                     alias.span,
@@ -449,15 +441,7 @@ impl Analyzer<'_> {
         measures_scope: &Scope,
     ) -> Result<Vec<r::ComputedColumn>> {
         let mut measures = Vec::with_capacity(clause.measures.len());
-        for measure in &clause.measures {
-            let ast::SelectColumn::Expr {
-                expr,
-                alias: Some(alias),
-                ..
-            } = measure
-            else {
-                unreachable!("the MATCH_RECOGNIZE grammar requires a MEASURES alias");
-            };
+        for ast::NamedExpr { expr, alias, .. } in &clause.measures {
             self.aggregation_mut().row_range = None;
             let resolved = self.resolve_expr_in(
                 ExprContext {
@@ -580,13 +564,7 @@ impl Analyzer<'_> {
 /// The variables that the DEFINE list defines.
 fn pattern_variables(clause: &ast::MatchRecognizeClause) -> Result<Vec<&ast::Identifier>> {
     let mut variables = Vec::with_capacity(clause.definitions.len());
-    for definition in &clause.definitions {
-        let ast::SelectColumn::Expr {
-            alias: Some(alias), ..
-        } = definition
-        else {
-            unreachable!("the MATCH_RECOGNIZE grammar requires a DEFINE alias");
-        };
+    for ast::NamedExpr { alias, .. } in &clause.definitions {
         if find_variable(&variables, &alias.name.name).is_some() {
             reject!(
                 alias.span,

@@ -1,4 +1,3 @@
-use super::select::aliased_select_column;
 use super::*;
 
 /// A pattern and the tokens it was parsed from, if any. The span of a parenthesized pattern
@@ -38,18 +37,18 @@ impl Parser<'_> {
         }
     }
 
-    fn parse_measure(&mut self) -> SelectColumn {
+    fn parse_measure(&mut self) -> NamedExpr {
         let expr = self.parse_expr(0);
         let as_span = self.expect(kw::AS);
         let name = self.parse_identifier();
-        aliased_select_column(expr, as_span, name)
+        NamedExpr::new(expr, as_span, name)
     }
 
-    fn parse_pattern_variable_definition(&mut self) -> SelectColumn {
+    fn parse_pattern_variable_definition(&mut self) -> NamedExpr {
         let name = self.parse_identifier();
         let as_span = self.expect(kw::AS);
         let expr = self.parse_expr(0);
-        aliased_select_column(expr, as_span, name)
+        NamedExpr::new(expr, as_span, name)
     }
 
     /// Parses `AFTER MATCH SKIP {PAST LAST | TO NEXT} ROW`. The span leaves out the first three

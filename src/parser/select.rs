@@ -13,15 +13,6 @@ pub(super) enum SelectionList {
     PipeWithOrder,
 }
 
-pub(super) fn aliased_select_column(expr: Expr, as_span: Span, name: Identifier) -> SelectColumn {
-    SelectColumn::Expr {
-        span: expr.span_with_parentheses().to(name.span),
-        alias: Some(Alias::after_as(as_span, name)),
-        expr,
-        order: None,
-    }
-}
-
 impl Parser<'_> {
     pub(super) fn parse_where_clause(&mut self) -> WhereClause {
         let (expr, span) = self.parse_condition_after(kw::WHERE);

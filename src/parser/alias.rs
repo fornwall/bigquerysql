@@ -1,5 +1,16 @@
 use super::*;
 
+impl NamedExpr {
+    /// The expression `expr` that is called `name`, with the `AS` between them at `as_span`.
+    pub(super) fn new(expr: Expr, as_span: Span, name: Identifier) -> Self {
+        NamedExpr {
+            span: expr.span_with_parentheses().to(name.span),
+            alias: Alias::after_as(as_span, name),
+            expr,
+        }
+    }
+}
+
 impl Alias {
     /// The alias `AS name`, whose `AS` is at `as_span`.
     pub(super) fn after_as(as_span: Span, name: Identifier) -> Self {

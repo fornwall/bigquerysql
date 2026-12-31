@@ -2,7 +2,6 @@ use super::call::FUNCTION_NAME_KEYWORDS;
 use super::literal::typed_literal_kind;
 use super::*;
 use crate::parser::path::path_of;
-use crate::parser::select::aliased_select_column;
 
 impl Parser<'_> {
     pub(super) fn parse_prefix(&mut self, context: ExprContext) -> Expr {
@@ -212,7 +211,7 @@ impl Parser<'_> {
             let name = self.parse_identifier();
             let as_span = self.expect(kw::AS);
             let value = self.parse_expr(0);
-            select_list.push(aliased_select_column(value, as_span, name));
+            select_list.push(NamedExpr::new(value, as_span, name));
             self.expect(TokenKind::Comma);
         }
         let expr = self.parse_expr(0);

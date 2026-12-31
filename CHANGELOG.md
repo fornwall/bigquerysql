@@ -27,6 +27,8 @@ and what is new. How each answer moved closer to BigQuery's is in the history of
   and `Concat`, and `ast::Expr::Binary` also a shift, in place of `BitwiseShift`.
 - `ast::Expr::Between`, `In`, `Quantified`, `Case`, `Cast`, `Extract` and `IntervalExpr` hold a node
   with their parts, as `FunctionCall` does.
+- The measures and definitions of a `MatchRecognizeClause` and the variables of a `WithExpression`
+  in the parse tree are `NamedExpr`s, whose alias is always there, and not `SelectColumn`s.
 - `types::CollationName` is gone: a `collation_name` is the string of the `COLLATE`, if there is one,
   and `Collation::named` tells which collation it stands for.
 - `Catalog::resolve_external_query` is gone. `EXTERNAL_QUERY` is unsupported once its arguments are
