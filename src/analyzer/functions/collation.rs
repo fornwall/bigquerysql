@@ -86,22 +86,17 @@ pub(crate) fn scalar_collation_name(collation: &Collation) -> &str {
 /// `collation` as GoogleSQL prints it, or as an annotation map does, which labels each name.
 fn collation_text(collation: &Collation, annotation_map: bool) -> String {
     match collation {
-        Collation::Named(_) | Collation::UndCi => {
-            let name = scalar_collation_name(collation);
-            if annotation_map {
-                format!("{{Collation:\"{name}\"}}")
-            } else {
-                format!("\"{name}\"")
-            }
-        }
-        Collation::Children(children) => {
-            let children: Vec<String> = children
-                .iter()
-                .map(|child| collation_text(child, annotation_map))
-                .collect();
-            format!("<{}>", children.join(","))
-        }
         Collation::Unspecified => "_".to_string(),
+        Collation::Children(children) => {
+            let children = children
+                .iter()
+                .map(|child| collation_text(child, annotation_map));
+            format!("<{}>", Vec::from_iter(children).join(","))
+        }
+        _ if annotation_map => {
+            format!("{{Collation:\"{}\"}}", scalar_collation_name(collation))
+        }
+        _ => format!("\"{}\"", scalar_collation_name(collation)),
     }
 }
 
@@ -146,10 +141,8 @@ pub(super) fn resolve_call_collations(
         let Some(r::Value::String(name)) = args[1].as_literal() else {
             unreachable!("the function's check requires a string literal");
         };
-        return Ok(r::OperationCollation::new(
-            Collation::default(),
-            Collation::named(name),
-        ));
+        let (operation, result) = (Collation::default(), Collation::named(name));
+        return Ok(r::OperationCollation::new(operation, result));
     }
     let propagates = (ret.find_leaf(true, &mut |ty| *ty == Type::String)).is_some();
     if !propagates && !distinct && matches!(collation_use, Propagates | PropagatesFirst | Ignores) {

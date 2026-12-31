@@ -188,12 +188,8 @@ pub(super) fn expansion(call: &Arguments<'_>) -> Result<Type> {
                  name"
             );
         };
-        if cross
-            && !matches!(
-                field.ty,
-                Type::String | Type::Bool | Type::Date | Type::Datetime
-            )
-        {
+        let is_crossed = [Type::String, Type::Bool, Type::Date, Type::Datetime].contains(&field.ty);
+        if cross && !is_crossed {
             reject!(
                 span,
                 "{} type of field {index} in the argument 1 STRUCT to ML.FEATURE_CROSS is not \
@@ -230,13 +226,11 @@ pub(super) fn expansion(call: &Arguments<'_>) -> Result<Type> {
         path: &mut Vec<&'a str>,
         out: &mut Vec<StructField>,
     ) {
+        let ty = if cross { Type::String } else { Type::Float64 };
         for index in start..names.len() {
             path.push(names[index]);
             if !cross || path.len() > 1 {
-                out.push(StructField::named(
-                    path.join("_"),
-                    if cross { Type::String } else { Type::Float64 },
-                ));
+                out.push(StructField::named(path.join("_"), ty.clone()));
             }
             if path.len() < degree {
                 visit(names, cross, degree, index + usize::from(cross), path, out);

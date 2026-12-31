@@ -45,16 +45,8 @@ impl<'a> CallInput<'a> {
 }
 
 pub(super) fn concat_coerces_from(from: &Type) -> bool {
-    from.is_numeric()
-        || matches!(
-            from,
-            Type::Bool
-                | Type::Timestamp
-                | Type::Date
-                | Type::Time
-                | Type::Datetime
-                | Type::Interval
-        )
+    use Type::{Bool, Date, Datetime, Interval, Time, Timestamp};
+    from.is_numeric() || matches!(from, Bool | Timestamp | Date | Time | Datetime | Interval)
 }
 
 #[derive(Clone, Copy)]
@@ -314,44 +306,36 @@ impl SignatureConstraint {
     ) -> Result<(), String> {
         let any = |ty: Type| args.iter().any(|arg| *arg.ty() == ty);
         let is_decimal = |arg: &r::Expr| matches!(arg.ty(), Type::Numeric | Type::BigNumeric);
-        let no_string =
-            |what: &str, refuses: &dyn Fn(&Param, &r::Expr) -> bool| {
-                let refused = |(index, param, arg)| refuses(param, arg).then_some(index);
-                match layout.arguments(args).find_map(refused) {
-                    Some(index) => Err(explain
-                        .say(|| format!("Argument {}: no {what} can be provided", index + 1))),
-                    None => Ok(()),
-                }
+        let no_string = |what: &str, refuses: &dyn Fn(&Param, &r::Expr) -> bool| {
+            let mut arguments = layout.arguments(args);
+            let Some((at, ..)) = arguments.find(|(_, param, arg)| refuses(param, arg)) else {
+                return Ok(());
             };
-        let (holds, reason) = match self {
-            SignatureConstraint::FloatingPoint => (
+            Err(explain.say(|| format!("Argument {}: no {what} can be provided", at + 1)))
+        };
+        let (holds, who, ty) = match self {
+            Self::FloatingPoint => (
                 any(Type::Float64),
-                "At least one argument must have a floating point type",
+                "At least one argument",
+                "a floating point",
             ),
-            SignatureConstraint::Numeric => (
-                any(Type::Numeric),
-                "At least one argument must have NUMERIC type",
-            ),
-            SignatureConstraint::BigNumeric => (
-                any(Type::BigNumeric),
-                "At least one argument must have BigNumeric type",
-            ),
-            SignatureConstraint::AllArgumentsNumericOrBigNumeric => (
+            Self::Numeric => (any(Type::Numeric), "At least one argument", "NUMERIC"),
+            Self::BigNumeric => (any(Type::BigNumeric), "At least one argument", "BigNumeric"),
+            Self::Interval => (any(Type::Interval), "At least one argument", "INTERVAL"),
+            Self::AllArgumentsNumericOrBigNumeric => (
                 args.iter().all(is_decimal),
-                "All arguments must have NUMERIC or BIGNUMERIC type",
+                "All arguments",
+                "NUMERIC or BIGNUMERIC",
             ),
-            SignatureConstraint::LastArgumentNumericOrBigNumeric => (
+            Self::LastArgumentNumericOrBigNumeric => (
                 args.last().is_some_and(is_decimal),
-                "Last argument must have NUMERIC or BIGNUMERIC type",
+                "Last argument",
+                "NUMERIC or BIGNUMERIC",
             ),
-            SignatureConstraint::Interval => (
-                any(Type::Interval),
-                "At least one argument must have INTERVAL type",
-            ),
-            SignatureConstraint::NoStringLiterals => {
+            Self::NoStringLiterals => {
                 return no_string("string literal", &|_, arg| is_string_literal(arg));
             }
-            SignatureConstraint::NoStringCoercion => {
+            Self::NoStringCoercion => {
                 return no_string("literal or query parameter string", &|param, arg| {
                     let is_parameter = matches!(arg, r::Expr::Parameter { .. });
                     param.ty != BuiltinArgumentType::String
@@ -361,10 +345,9 @@ impl SignatureConstraint {
             }
         };
         if holds {
-            Ok(())
-        } else {
-            Err(explain.say(|| reason.to_owned()))
+            return Ok(());
         }
+        Err(explain.say(|| format!("{who} must have {ty} type")))
     }
 }
 
@@ -423,14 +406,13 @@ impl ArgumentLayout {
             return args;
         }
         let mut args: Vec<_> = args.into_iter().map(Some).collect();
-        let default = |param: usize| self.signature.params[param].default;
-        (self.places.iter())
-            .map(|(param, argument)| match argument {
-                Some(argument) => args[*argument]
-                    .take()
-                    .expect("a place has its own argument"),
-                None => default(*param).expect("the place takes a default").expr(),
-            })
+        let bound = self.places.iter().map(|&(param, argument)| {
+            let default = self.signature.params[param].default;
+            let argument = argument.and_then(|argument| args[argument].take());
+            argument.or_else(|| default.map(|default| default.expr()))
+        });
+        bound
+            .map(|arg| arg.expect("an argument or a default"))
             .collect()
     }
 }
@@ -556,12 +538,8 @@ impl Signature {
     /// The signature as errors list it; `by_name` shows the names a call may give arguments by.
     pub(super) fn user_facing_text(&self, sql: &Sql, name: &str, by_name: bool) -> String {
         if let Render::Extract(_) = sql.render {
-            let raw: Vec<String> = self
-                .params
-                .iter()
-                .map(|p| p.ty.user_facing_name())
-                .collect();
-            return sql.render.apply(name, &raw);
+            let types = self.params.iter().map(|param| param.ty.user_facing_name());
+            return sql.render.apply(name, &Vec::from_iter(types));
         }
         let mut args: Vec<String> = Vec::with_capacity(self.params.len());
         let mut params = self.params.iter().peekable();
@@ -574,11 +552,9 @@ impl Signature {
             }
             if p.cardinality == ArgumentCardinality::Repeated {
                 let mut group = vec![ty];
-                while params
-                    .peek()
-                    .is_some_and(|next| next.cardinality == ArgumentCardinality::Repeated)
+                while let Some(next) =
+                    params.next_if(|next| next.cardinality == ArgumentCardinality::Repeated)
                 {
-                    let next = params.next().expect("the peek above found one");
                     group.push(next.ty.user_facing_name());
                 }
                 args.push(match group.len() {
@@ -592,12 +568,11 @@ impl Signature {
                 Some(name) if by_name && !p.positional_only => format!("[{name}=>]{ty}"),
                 _ => ty,
             };
-            args.push(match p.cardinality {
-                ArgumentCardinality::Required => named,
-                ArgumentCardinality::Optional => format!("[{named}]"),
-                ArgumentCardinality::Repeated => {
-                    unreachable!("a repeated run is grouped above")
-                }
+            let is_optional = p.cardinality == ArgumentCardinality::Optional;
+            args.push(if is_optional {
+                format!("[{named}]")
+            } else {
+                named
             });
         }
         sql.render.apply(name, &args)

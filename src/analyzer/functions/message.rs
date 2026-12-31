@@ -89,15 +89,12 @@ pub(crate) fn argument_type_set<'a>(args: &mut dyn Iterator<Item = Arg<'a>>) -> 
         };
         (ty.kind(), class, text)
     });
-    let names: Vec<String> = distinct
-        .iter()
-        .map(|arg| match arg {
-            Arg::Untyped(Untyped::Null) => "NULL".to_string(),
-            Arg::Untyped(Untyped::EmptyArray) => "[]".to_string(),
-            _ => arg.type_of().internal_short_type_name(),
-        })
-        .collect();
-    format!("{{{}}}", names.join(", "))
+    let names = distinct.iter().map(|arg| match arg {
+        Arg::Untyped(Untyped::Null) => "NULL".to_string(),
+        Arg::Untyped(Untyped::EmptyArray) => "[]".to_string(),
+        _ => arg.type_of().internal_short_type_name(),
+    });
+    format!("{{{}}}", Vec::from_iter(names).join(", "))
 }
 
 fn argument_types_text(args: &[r::Expr], input: &CallInput<'_>) -> String {
@@ -277,16 +274,11 @@ fn interval_types_text(mut names: Vec<String>, interval_at: usize) -> String {
 }
 
 fn unsupported_subscript(args: &[r::Expr]) -> String {
-    let position = args.get(1).map(argument_user_facing_name);
-    let mut message = format!(
-        "Subscript access using [{}] is not supported",
-        position.unwrap_or_default()
-    );
-    if let Some(base) = args.first() {
-        message.push_str(" on values of type ");
-        message.push_str(&argument_user_facing_name(base));
-    }
-    message
+    let mut names = argument_names(args).into_iter();
+    let base = names.next();
+    let base = base.map_or_default(|base| format!(" on values of type {base}"));
+    let position = names.next().unwrap_or_default();
+    format!("Subscript access using [{position}] is not supported{base}")
 }
 
 fn first_against_rest(qualifier: &str, name: &str, args: &[r::Expr]) -> String {
@@ -332,14 +324,8 @@ fn case_without_operand(args: &[r::Expr]) -> String {
         message.push_str("; all WHEN argument types must be BOOL but found: ");
         message.push_str(&non_bool_whens.join(", "));
     }
-    let results = caseless_set(
-        &mut arms
-            .iter()
-            .skip(1)
-            .step_by(2)
-            .chain([otherwise])
-            .filter(|result| !is_untyped(result)),
-    );
+    let results = arms.iter().skip(1).step_by(2).chain([otherwise]);
+    let results = caseless_set(&mut results.filter(|result| !is_untyped(result)));
     if results.len() > 1 {
         message
             .push_str("; all THEN/ELSE arguments must be coercible to a common type but found: ");
@@ -360,9 +346,6 @@ fn case_without_operand(args: &[r::Expr]) -> String {
 }
 
 pub(crate) fn safe_error_mode_not_supported(name: &str, span: Span) -> Error {
-    invalid!(
-        span,
-        "Function {} does not support SAFE error mode",
-        to_identifier_literal(name)
-    )
+    let name = to_identifier_literal(name);
+    invalid!(span, "Function {name} does not support SAFE error mode")
 }

@@ -6,8 +6,8 @@ use crate::ast::visit::Node;
 use crate::bigquery::post_resolver;
 use crate::bigquery::routine_language::SQL;
 use crate::catalog::{
-    Column, SimpleTableValuedFunction, TableValuedFunction, TableValuedFunctionArgument,
-    TableValuedFunctionArgumentKind, TableValuedFunctionSignature, TemplatedFunctionBody,
+    Column, SimpleTableValuedFunction, TableValuedFunction, TableValuedFunctionArgumentKind,
+    TableValuedFunctionSignature, TemplatedFunctionBody,
 };
 use crate::function::{ResolvedFunctionBody, SimpleFunction};
 
@@ -139,9 +139,7 @@ impl<'a> Analyzer<'a> {
         span: Span,
         args: &[r::Expr],
     ) -> Result<Arc<dyn UserDefinedFunction>> {
-        let template = function
-            .templated_body()
-            .expect("the caller selected a SQL template");
+        let template = function.templated_body().expect("a SQL template");
         let mut arguments = function.signature.arguments.clone();
         for (argument, arg) in arguments.iter_mut().zip(args) {
             argument.ty = Some(arg.ty().clone());
@@ -151,12 +149,11 @@ impl<'a> Analyzer<'a> {
         // Else a chain of templates that each call the two before it takes exponential time.
         let known = &mut self.templated_functions.specializations;
         analyzer.templated_functions.specializations = std::mem::take(known);
-        let body_arguments: Vec<_> = (arguments.iter().zip(args))
-            .map(|(argument, arg)| {
-                let kind = TableValuedFunctionArgumentKind::Scalar(arg.ty().clone());
-                body_argument(argument.name.clone(), kind)
-            })
-            .collect();
+        let body_arguments = arguments.iter().zip(args).map(|(argument, arg)| {
+            let kind = TableValuedFunctionArgumentKind::Scalar(arg.ty().clone());
+            body_argument(argument.name.clone(), kind)
+        });
+        let body_arguments = Vec::from_iter(body_arguments);
         let body = analyzer
             .resolve_function_body_expression(&body_arguments, template.body)
             .map_err(|error| named.body_error(span, error))?;
@@ -181,12 +178,13 @@ impl<'a> Analyzer<'a> {
         self.next_column_id = analyzer.next_column_id;
         self.templated_functions.specializations = analyzer.templated_functions.specializations;
         let result = Some(body.ty().clone());
+        let body = ResolvedFunctionBody {
+            expr: body,
+            aggregate_expression_list: Vec::new(),
+        };
         function.specialize_sql_body(SimpleFunction {
             signature: r::FunctionSignature { arguments, result },
-            resolved_body: Some(ResolvedFunctionBody {
-                expr: body,
-                aggregate_expression_list: Vec::new(),
-            }),
+            resolved_body: Some(body),
             ..function.definition().clone()
         })
     }
@@ -206,39 +204,29 @@ impl<'a> Analyzer<'a> {
             noun: "table-valued function",
         };
         self.reject_recursive_template(&function.name_path, "table function", &named, tvf.span)?;
-        let declared = &function.signature.arguments;
-        let specialized: Vec<_> = (declared.iter().zip(arguments))
-            .map(|(declared, argument)| {
-                let kind = match argument {
-                    r::TvfArgument::Expr(value) => {
-                        TableValuedFunctionArgumentKind::Scalar(value.ty().clone())
-                    }
-                    r::TvfArgument::Relation(table) => {
-                        TableValuedFunctionArgumentKind::RelationWithSchema(table.schema.clone())
-                    }
-                    r::TvfArgument::Omitted | r::TvfArgument::Model(_) => declared.kind.clone(),
-                };
-                TableValuedFunctionArgument {
-                    kind,
-                    ..declared.clone()
+        use TableValuedFunctionArgumentKind as Kind;
+        let mut specialized = function.signature.arguments.clone();
+        for (specialized, argument) in specialized.iter_mut().zip(arguments) {
+            match argument {
+                r::TvfArgument::Expr(value) => {
+                    specialized.kind = Kind::Scalar(value.ty().clone());
                 }
-            })
-            .collect();
-        let body_arguments: Vec<_> = (specialized.iter())
-            .map(|argument| {
-                let name = argument.name.clone().unwrap_or_default();
-                body_argument(name, argument.kind.clone())
-            })
-            .collect();
-        let root = Node::Query(template.body);
-        let mut analyzer = self.analyzer_of_template(&function.name_path, template, root);
+                r::TvfArgument::Relation(table) => {
+                    specialized.kind = Kind::RelationWithSchema(table.schema.clone());
+                }
+                r::TvfArgument::Omitted | r::TvfArgument::Model(_) => {}
+            }
+        }
+        let body_arguments = specialized.iter().map(|argument| {
+            let name = argument.name.clone().unwrap_or_default();
+            body_argument(name, argument.kind.clone())
+        });
+        let body_arguments = Vec::from_iter(body_arguments);
+        let (body, result) = (template.body, function.signature.result.clone());
+        let mut analyzer =
+            self.analyzer_of_template(&function.name_path, template, Node::Query(body));
         let body = analyzer
-            .resolve_table_function_body(
-                template.body.span,
-                template.body,
-                &body_arguments,
-                function.signature.result.clone(),
-            )
+            .resolve_table_function_body(body.span, body, &body_arguments, result)
             .map_err(|error| named.body_error(tvf.span, error))?;
         reject_variables(r::visit::Node::QueryStmt(&body.query), named.written)?;
         self.next_column_id = analyzer.next_column_id;
@@ -317,24 +305,15 @@ fn repeated_column(function: &str, schema: &[Column]) -> Option<Error> {
 }
 
 fn reject_variables(body: r::visit::Node<'_>, function: &str) -> Result<()> {
-    for node in body.descendants() {
-        match node {
-            r::visit::Node::Expr(r::Expr::Constant { constant, .. }) => {
-                reject!(
-                    "Invalid reference to script variable {}; in templated function {function}",
-                    constant.name
-                );
-            }
-            r::visit::Node::Expr(r::Expr::SystemVariable { name: variable, .. }) => {
-                reject!(
-                    "Invalid reference to system variable @@{variable}; in templated function \
-                     {function}"
-                );
-            }
-            _ => {}
-        }
-    }
-    Ok(())
+    let variable = body.descendants().find_map(|node| match node.as_expr()? {
+        r::Expr::Constant { constant } => Some(format!("script variable {}", constant.name)),
+        r::Expr::SystemVariable { name, .. } => Some(format!("system variable @@{name}")),
+        _ => None,
+    });
+    let Some(variable) = variable else {
+        return Ok(());
+    };
+    reject!("Invalid reference to {variable}; in templated function {function}")
 }
 
 /// The failure of a template that the body of another calls, whose lines come first.

@@ -215,12 +215,14 @@ fn templated_arguments<'a>(
     args: &'a [r::Expr],
 ) -> impl Iterator<Item = (Templated, &'a r::Expr)> + Clone {
     let templated = layout.signature.is_templated();
-    (templated.then(|| layout.arguments(args)).into_iter())
-        .flatten()
-        .filter_map(|(_, param, arg)| match param.ty.kind() {
-            ArgumentKind::Templated(kind) => Some((kind, arg)),
-            _ => None,
-        })
+    let arguments = templated
+        .then(|| layout.arguments(args))
+        .into_iter()
+        .flatten();
+    arguments.filter_map(|(_, param, arg)| match param.ty.kind() {
+        ArgumentKind::Templated(kind) => Some((kind, arg)),
+        _ => None,
+    })
 }
 
 /// What `arg`, given to a `param` parameter, says about `kind`.
@@ -294,12 +296,8 @@ impl TemplatedTypes {
             let ty = match kind {
                 Templated::Array(_) => {
                     let arrays = args.clone().filter(|(param, _)| *param == kind);
-                    types.infer_array(
-                        kind,
-                        arrays.map(|(_, arg)| arg),
-                        ret == Some(kind),
-                        explain,
-                    )?
+                    let arrays = arrays.map(|(_, arg)| arg);
+                    types.infer_array(kind, arrays, ret == Some(kind), explain)?
                 }
                 Templated::Range => {
                     let mut ranges = args.clone().filter(|(param, _)| *param == kind);
@@ -320,10 +318,8 @@ impl TemplatedTypes {
             && types.get(ret.element().unwrap_or(ret)).is_none()
         {
             return Err(explain.say(|| {
-                format!(
-                    "Unable to determine type for function return type of kind {}",
-                    signature.ret.user_facing_name()
-                )
+                let kind = signature.ret.user_facing_name();
+                format!("Unable to determine type for function return type of kind {kind}")
             }));
         }
         for kind in signature.templated_kinds() {
@@ -350,18 +346,19 @@ impl TemplatedTypes {
         arg: &r::Expr,
         explain: Explain,
     ) -> std::result::Result<(), String> {
-        match self.get(Templated::Any(1)) {
-            Some(Type::Date | Type::Datetime | Type::Timestamp) => Ok(()),
-            Some(element) => Err(explain.say(|| {
-                let element = element.short_type_name();
-                format!("Unsupported type: RANGE<{element}> is not supported")
-            })),
-            None if is_untyped_empty_array(arg) => Err(explain
-                .say(|| "Unexpected untyped empty array for argument type <range<T>>".to_owned())),
-            None => Err(explain.say(|| {
-                "Unable to determine type for untyped null for argument kind <range<T>>".to_owned()
-            })),
+        let element = self.get(Templated::Any(1));
+        if let Some(Type::Date | Type::Datetime | Type::Timestamp) = element {
+            return Ok(());
         }
+        Err(explain.say(|| match element {
+            Some(element) => format!("Unsupported type: RANGE<{element:#}> is not supported"),
+            None if is_untyped_empty_array(arg) => {
+                "Unexpected untyped empty array for argument type <range<T>>".to_owned()
+            }
+            None => {
+                "Unable to determine type for untyped null for argument kind <range<T>>".to_owned()
+            }
+        }))
     }
 
     /// The array of the element type inferred for `kind`, which `arrays` must coerce to.
@@ -378,20 +375,18 @@ impl TemplatedTypes {
         };
         if matches!(element, Type::Array(_)) {
             return Err(explain.say(|| {
-                format!(
-                    "{} is inferred to be array of array, which is not supported",
-                    kind.kind_string()
-                )
+                let kind = kind.kind_string();
+                format!("{kind} is inferred to be array of array, which is not supported")
             }));
         }
         let inferred = Type::Array(Arc::new(element.clone()));
         let mut typed = arrays.filter(|arg| matches!(Arg::of(arg), Arg::Typed(_)));
         if let Some(array) = typed.find(|array| !array.ty().equivalent(&inferred)) {
             return Err(explain.say(|| {
+                let (ty, kind) = (array.ty(), kind.kind_string());
                 format!(
-                    "Unable to coerce type {} to inferred array type {inferred:#} for argument {}",
-                    array.ty().short_type_name(),
-                    kind.kind_string()
+                    "Unable to coerce type {ty:#} to inferred array type {inferred:#} for \
+                     argument {kind}"
                 )
             }));
         }
@@ -426,11 +421,8 @@ impl Matched {
 
     fn concrete_signature(&self, coerced: &[r::Expr]) -> r::CallSignature {
         let signature = self.layout.signature;
-        if signature
-            .params
-            .iter()
-            .all(|param| param.cardinality == ArgumentCardinality::Required && param.name.is_none())
-        {
+        let mut params = signature.params.iter();
+        if params.all(|it| it.cardinality == ArgumentCardinality::Required && it.name.is_none()) {
             return r::CallSignature::each_argument_required();
         }
         let mut out = Vec::with_capacity(signature.params.len());
@@ -464,9 +456,7 @@ pub(super) fn apply(
 ) -> Result<(Vec<r::Expr>, r::CallSignature)> {
     let mut args = matched.layout.bind(args);
     for (i, arg) in args.iter_mut().enumerate() {
-        let param = matched
-            .param(i)
-            .expect("the matched signature has one parameter per argument");
+        let param = matched.param(i).expect("each argument has a parameter");
         let Some(target) = matched.parameter_type(param) else {
             continue;
         };
@@ -512,26 +502,21 @@ mod tests {
 
         let graph = |table: &str, property: &str, path| {
             let element = |kind| {
-                Arc::new(GraphElementType::new(
-                    ["g"],
-                    kind,
-                    [table],
-                    vec![GraphPropertyType::new(property, Type::Int64)],
-                ))
+                let properties = vec![GraphPropertyType::new(property, Type::Int64)];
+                Arc::new(GraphElementType::new(["g"], kind, [table], properties))
             };
-            let node = element(GraphElementKind::Node);
-            if path {
-                let edge_type = element(GraphElementKind::Edge);
-                Type::GraphPath(
-                    GraphPathType {
-                        node_type: node,
-                        edge_type,
-                    }
-                    .into(),
-                )
-            } else {
-                Type::GraphElement(node)
+            let node_type = element(GraphElementKind::Node);
+            if !path {
+                return Type::GraphElement(node_type);
             }
+            let edge_type = element(GraphElementKind::Edge);
+            Type::GraphPath(
+                GraphPathType {
+                    node_type,
+                    edge_type,
+                }
+                .into(),
+            )
         };
         let wrappers: [fn(Type) -> Type; 3] = [
             |ty| ty,

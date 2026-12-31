@@ -78,10 +78,8 @@ pub(super) fn function_not_found(
     let suggestion = if before_analysis {
         closest_name_before_analysis(names)
     } else {
-        closest_function_name(
-            &names.join(".").to_ascii_lowercase(),
-            names_of_builtins(|function| function.definition().suggestible),
-        )
+        let builtins = names_of_builtins(|function| function.definition().suggestible);
+        closest_function_name(&names.join(".").to_ascii_lowercase(), builtins)
     };
     let suggestion = suggestion.map(|name| match safe_qualifier {
         Some(safe) => format!("{safe}.{name}"),
@@ -141,19 +139,16 @@ impl<'a> Call<'a> {
 }
 
 pub(super) fn distinct_on_non_aggregate(function: &Function, name: &str, span: Span) -> Error {
+    let function = qualified_name(function, name);
     invalid!(
         span,
-        "Non-aggregate {} cannot be called with DISTINCT",
-        qualified_name(function, name)
+        "Non-aggregate {function} cannot be called with DISTINCT"
     )
 }
 
 pub(super) fn over_clause_not_supported(function: &Function, name: &str, span: Span) -> Error {
-    invalid!(
-        span,
-        "{} does not support an OVER clause",
-        capitalized_qualified_name(function, name)
-    )
+    let function = capitalized_qualified_name(function, name);
+    invalid!(span, "{function} does not support an OVER clause")
 }
 
 /// `name`, which calls `function`, as errors write it.
@@ -260,13 +255,13 @@ pub(crate) fn reject_measure_arguments(
     arg_spans: &ArgumentSpans<'_>,
     span: Span,
 ) -> Result<()> {
-    match (args.iter()).position(|arg| matches!(arg.ty(), Type::Measure(_))) {
-        Some(index) => Err(invalid!(
+    if let Some(index) = (args.iter()).position(|arg| matches!(arg.ty(), Type::Measure(_))) {
+        reject!(
             arg_spans.at(index).unwrap_or(span),
             "MEASURE-typed arguments are only permitted in the AGG function"
-        )),
-        None => Ok(()),
+        );
     }
+    Ok(())
 }
 
 /// Matches a call of a builtin against its signatures and checks its arguments.
@@ -330,11 +325,9 @@ fn check_matched_argument_constraints(
     input: &CallInput<'_>,
 ) -> Result<()> {
     let given_name = |i| input.name(matched.input_index(i)?);
-    let at = |i| {
-        given_name(i)
-            .map(|name| name.span)
-            .or_else(|| arg_span(matched.input_index(i)?))
-            .unwrap_or(span)
+    let at = |i| match given_name(i) {
+        Some(name) => name.span,
+        None => matched.input_index(i).and_then(arg_span).unwrap_or(span),
     };
     let name = |i| match given_name(i).and_then(|_| matched.param(i)?.name) {
         Some(name) => format!("Argument '{name}' to {}", sql_name()),

@@ -26,10 +26,9 @@ impl Arguments<'_> {
 
     pub(super) fn require(&self, holds: bool, message: impl std::fmt::Display) -> Result<()> {
         if holds {
-            Ok(())
-        } else {
-            Err(invalid!(self.span, "{message}"))
+            return Ok(());
         }
+        Err(invalid!(self.span, "{message}"))
     }
 }
 
@@ -60,18 +59,16 @@ impl DatePartUse {
         use DateTimestampPart as P;
 
         let whole = matches!(part, P::Year | P::Quarter | P::Month | P::Week);
-        let calendar = whole
-            || matches!(
-                part,
-                P::IsoYear
-                    | P::IsoWeek
-                    | P::WeekMonday
-                    | P::WeekTuesday
-                    | P::WeekWednesday
-                    | P::WeekThursday
-                    | P::WeekFriday
-                    | P::WeekSaturday
-            );
+        let weekday = matches!(
+            part,
+            P::WeekMonday
+                | P::WeekTuesday
+                | P::WeekWednesday
+                | P::WeekThursday
+                | P::WeekFriday
+                | P::WeekSaturday
+        );
+        let calendar = whole || weekday || matches!(part, P::IsoYear | P::IsoWeek);
         let day = part == P::Day;
         let clock = matches!(
             part,
@@ -325,15 +322,11 @@ pub(super) fn path_concatenation(call: &Arguments<'_>) -> Result<()> {
         nodes.push(&path.node_type);
     }
     for (previous, next) in nodes.iter().zip(&nodes[1..]) {
-        let same_graph = same_names(&previous.graph_reference, &next.graph_reference);
-        if !same_graph {
+        if !same_names(&previous.graph_reference, &next.graph_reference) {
             return call.type_mismatch("Cannot concatenate paths from different graphs");
         }
-        if !next
-            .property_types
-            .iter()
-            .any(|property| previous.property_types.contains(property))
-        {
+        let mut properties = next.property_types.iter();
+        if !properties.any(|property| previous.property_types.contains(property)) {
             return call.type_mismatch(
                 "Cannot concatenate paths where the tail of the first path and the head of the \
                  second path have no shared properties",
@@ -354,11 +347,8 @@ pub(super) fn array_agg(call: &Arguments<'_>) -> Result<()> {
 }
 
 pub(super) fn array_is_distinct(call: &Arguments<'_>) -> Result<()> {
-    let Some(arg) = call
-        .args
-        .first()
-        .filter(|arg| !types::is_untyped_null_argument(arg))
-    else {
+    let arg = call.args.first();
+    let Some(arg) = arg.filter(|arg| !types::is_untyped_null_argument(arg)) else {
         return Ok(());
     };
     match arg.ty() {

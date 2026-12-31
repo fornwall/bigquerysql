@@ -5,7 +5,7 @@ use super::table_prefetch::sort_in_path_order;
 use super::*;
 use crate::analysis::Analysis;
 use crate::ast::StatementKind as S;
-use crate::ast::catalog_paths::{CatalogTablePath, snapshots_in_source_order};
+use crate::ast::catalog_paths::snapshots_in_source_order;
 use crate::ast::visit::Node;
 use crate::bigquery::clauses::{
     clause_error, connection_found_before_analysis, missing_connection, unnamed_connection,
@@ -173,32 +173,22 @@ impl<'a> Request<'a> {
         match &self.statement.kind {
             S::CreateProcedure(_) => return Ok(()),
             S::CreateTable(create) => {
-                ddl::reject_malformed_created_name(
-                    "table",
-                    &create.name,
-                    create.head.is_temporary(),
-                )?;
+                let is_temporary = create.head.is_temporary();
+                ddl::reject_malformed_created_name("table", &create.name, is_temporary)?;
             }
-            S::CreateModel(create) => {
-                ddl::reject_malformed_model(create)?;
-            }
+            S::CreateModel(create) => ddl::reject_malformed_model(create)?,
             S::CreateSnapshotTable(create) => {
                 ddl::reject_or_replace(create.span, create.head, "CREATE SNAPSHOT TABLE")?;
             }
             _ => {}
         }
         unnamed_connection(self.statement).map_or(Ok(()), Err)?;
-        evaluate_snapshot_times(
-            &mut self.analyzer(),
-            Node::Statement(self.statement),
-            &Node::Statement(self.statement).catalog_table_paths(),
-        )
+        evaluate_snapshot_times(&mut self.analyzer(), Node::Statement(self.statement))
     }
 
     pub(crate) fn look_up_tables(&self, reads: &TableLookup<'_>) -> Result<()> {
-        self.analyzer()
-            .look_up_tables(reads)
-            .map_err(|error| error.with_source(self.sql))
+        let found = self.analyzer().look_up_tables(reads);
+        found.map_err(|error| error.with_source(self.sql))
     }
 
     /// BigQuery creates no permanent function after a temporary one, and says so first.
@@ -295,19 +285,13 @@ impl<'a> Request<'a> {
                 evaluated_request_option(self.catalog, &option.value, &failed)?
             }
         };
-        match &value {
-            r::Value::String(text)
-                if crate::system_variable::canonical_location(text).is_none() =>
-            {
-                let start = self.statement.span.start;
-                Err(invalid!(
-                    Span::new(start, start),
-                    "{}",
-                    invalid_location(text)
-                ))
-            }
-            _ => Ok(()),
+        if let r::Value::String(text) = &value
+            && crate::system_variable::canonical_location(text).is_none()
+        {
+            let start = self.statement.span.start;
+            reject!(Span::new(start, start), "{}", invalid_location(text));
         }
+        Ok(())
     }
 }
 
@@ -358,20 +342,15 @@ pub fn read_snapshot_times(
 ) -> Result<()> {
     if let Node::Statement(statement) = node {
         let request = Request::new(statement, sql, catalog, options);
-        return request
-            .evaluate_snapshot_times()
-            .map_err(|error| request.unsupported_table_or(error));
+        let evaluated = request.evaluate_snapshot_times();
+        return evaluated.map_err(|error| request.unsupported_table_or(error));
     }
-    let mut analyzer = Analyzer::new(catalog, sql, node, options);
-    evaluate_snapshot_times(&mut analyzer, node, &node.catalog_table_paths())
-        .map_err(|error| error.with_source(sql))
+    let evaluated = evaluate_snapshot_times(&mut Analyzer::new(catalog, sql, node, options), node);
+    evaluated.map_err(|error| error.with_source(sql))
 }
 
-fn evaluate_snapshot_times(
-    analyzer: &mut Analyzer<'_>,
-    node: Node<'_>,
-    tables: &[CatalogTablePath<'_>],
-) -> Result<()> {
+fn evaluate_snapshot_times(analyzer: &mut Analyzer<'_>, node: Node<'_>) -> Result<()> {
+    let tables = node.catalog_table_paths();
     for node in node.descendants() {
         if let Node::TableDataSource(source) = node
             && let Some(clause) = &source.for_system_time
@@ -379,7 +358,7 @@ fn evaluate_snapshot_times(
             analyzer.read_snapshot_time(&source.path, clause)?;
         }
     }
-    for (path, clause) in snapshots_in_source_order(tables) {
+    for (path, clause) in snapshots_in_source_order(&tables) {
         analyzer.read_snapshot_time(path, clause)?;
     }
     Ok(())

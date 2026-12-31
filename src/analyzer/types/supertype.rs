@@ -76,10 +76,7 @@ impl<'a> Operand<'a> {
     }
 
     pub(super) fn is_literal(self) -> bool {
-        matches!(
-            self.source,
-            ValueSource::Literal | ValueSource::LiteralElement
-        )
+        [ValueSource::Literal, ValueSource::LiteralElement].contains(&self.source)
     }
 
     pub(super) fn field(self, index: usize) -> Arg<'a> {
@@ -210,21 +207,20 @@ enum ArgIdentity {
 
 impl From<Arg<'_>> for ArgIdentity {
     fn from(arg: Arg<'_>) -> Self {
-        match arg {
-            Arg::Untyped(untyped) => Self::Untyped(untyped),
-            Arg::Typed(operand) => Self::Typed(
-                match operand.ty {
-                    Type::Struct(fields) => Some(Arc::as_ptr(fields)),
-                    _ => None,
-                },
-                operand.source,
-                match operand.fields {
-                    Fields::FromType => std::ptr::null(),
-                    Fields::Exprs(fields) => fields.as_ptr().cast(),
-                    Fields::Values(fields) => fields.as_ptr().cast(),
-                },
-            ),
-        }
+        let operand = match arg {
+            Arg::Untyped(untyped) => return Self::Untyped(untyped),
+            Arg::Typed(operand) => operand,
+        };
+        let ty = match operand.ty {
+            Type::Struct(fields) => Some(Arc::as_ptr(fields)),
+            _ => None,
+        };
+        let fields = match operand.fields {
+            Fields::FromType => std::ptr::null(),
+            Fields::Exprs(fields) => fields.as_ptr().cast(),
+            Fields::Values(fields) => fields.as_ptr().cast(),
+        };
+        Self::Typed(ty, operand.source, fields)
     }
 }
 
@@ -270,22 +266,15 @@ fn unify_set_pass(
         let set = ArgSet::of_plain(types.collect());
         return unify_set_pass(&set, treat_parameters_as_literals, known);
     };
-    std::iter::once(first.ty)
-        .chain(supertypes(first.ty))
-        .find(|&candidate| {
-            let offered = match candidate {
-                Type::Float64 | Type::Numeric | Type::BigNumeric => {
-                    typed.clone().any(|o| o.ty == candidate)
-                }
-                _ => true,
-            };
-            offered
-                && typed.clone().all(|o| {
-                    coerces_implicitly(o.ty, candidate)
-                        || by_value(o) && coerces_by_value(o, candidate)
-                })
-        })
-        .cloned()
+    let fits = |candidate: &&Type| {
+        let needs_offer = matches!(candidate, Type::Float64 | Type::Numeric | Type::BigNumeric);
+        let coerces = |o: Operand<'_>| {
+            coerces_implicitly(o.ty, candidate) || by_value(o) && coerces_by_value(o, candidate)
+        };
+        (!needs_offer || typed.clone().any(|o| o.ty == *candidate)) && typed.clone().all(coerces)
+    };
+    let mut candidates = std::iter::once(first.ty).chain(supertypes(first.ty));
+    candidates.find(fits).cloned()
 }
 
 fn common_struct_supertype(set: &ArgSet<'_>, known: &mut StructSupertypes) -> Option<Type> {
@@ -335,27 +324,28 @@ fn struct_supertype(set: &ArgSet<'_>, known: &mut StructSupertypes) -> Option<Ty
 fn common_graph_supertype(set: &ArgSet<'_>) -> Option<Type> {
     let mut accumulated = set.dominant?.type_of();
     for arg in &set.args {
-        match arg {
+        let operand = match arg {
             Arg::Untyped(Untyped::EmptyArray) => return None,
             Arg::Untyped(_) => continue,
-            Arg::Typed(operand) => {
-                accumulated = match (&accumulated, operand.ty) {
-                    (Type::GraphElement(a), Type::GraphElement(b)) => {
-                        Type::GraphElement(common_graph_element_supertype(a, b)?.into())
-                    }
-                    (Type::GraphPath(a), Type::GraphPath(b)) => Type::GraphPath(
-                        GraphPathType {
-                            node_type: common_graph_element_supertype(&a.node_type, &b.node_type)?
-                                .into(),
-                            edge_type: common_graph_element_supertype(&a.edge_type, &b.edge_type)?
-                                .into(),
-                        }
-                        .into(),
-                    ),
-                    _ => return None,
-                };
+            Arg::Typed(operand) => operand,
+        };
+        accumulated = match (&accumulated, operand.ty) {
+            (Type::GraphElement(a), Type::GraphElement(b)) => {
+                Type::GraphElement(common_graph_element_supertype(a, b)?)
             }
-        }
+            (Type::GraphPath(a), Type::GraphPath(b)) => {
+                let node_type = common_graph_element_supertype(&a.node_type, &b.node_type)?;
+                let edge_type = common_graph_element_supertype(&a.edge_type, &b.edge_type)?;
+                Type::GraphPath(
+                    GraphPathType {
+                        node_type,
+                        edge_type,
+                    }
+                    .into(),
+                )
+            }
+            _ => return None,
+        };
     }
     Some(accumulated)
 }
@@ -363,7 +353,7 @@ fn common_graph_supertype(set: &ArgSet<'_>) -> Option<Type> {
 fn common_graph_element_supertype(
     a: &GraphElementType,
     b: &GraphElementType,
-) -> Option<GraphElementType> {
+) -> Option<Arc<GraphElementType>> {
     let agree = |property: &GraphPropertyType| {
         let other = a.find_property_type(&property.name);
         other.is_none_or(|other| other.ty.equals(&property.ty))
@@ -374,12 +364,9 @@ fn common_graph_element_supertype(
     {
         return None;
     }
-    Some(GraphElementType::new(
-        &a.graph_reference,
-        a.kind,
-        a.element_table_names.iter().chain(&b.element_table_names),
-        [&a.property_types[..], &b.property_types].concat(),
-    ))
+    let tables = a.element_table_names.iter().chain(&b.element_table_names);
+    let properties = [&a.property_types[..], &b.property_types].concat();
+    Some(GraphElementType::new(&a.graph_reference, a.kind, tables, properties).into())
 }
 
 /// `ty` without the names of its fields and of their fields; `known` holds the `STRUCT`s that the
@@ -430,25 +417,20 @@ pub(crate) fn set_operation_column_supertype(
     op_type: r::SetOperationType,
     at: Span,
 ) -> Result<Type> {
+    let place = || format!("Column {} in {}", column(), op_type.sql());
     let Some(unified) = unify_args(args.iter().map(|e| Arg::of(e)).collect()) else {
-        reject!(
-            at,
-            "Column {} in {} has incompatible types: {}{}",
-            column(),
-            op_type.sql(),
-            Vec::from_iter(args.iter().map(|e| functions::set_member_name(e))).join(", "),
-            no_supertype_of_measures(args.iter().map(|arg| arg.ty()))
-        );
+        let types = Vec::from_iter(args.iter().map(|e| functions::set_member_name(e))).join(", ");
+        let measures = no_supertype_of_measures(args.iter().map(|arg| arg.ty()));
+        let place = place();
+        reject!(at, "{place} has incompatible types: {types}{measures}");
     };
     if op_type != r::SetOperationType::UnionAll
         && let Some(description) = ungroupable_description(&unified)
     {
         return Err(mismatch!(
             at,
-            "Column {} in {} has type that does not support set operation comparisons: \
-                 {description}",
-            column(),
-            op_type.sql()
+            "{} has type that does not support set operation comparisons: {description}",
+            place()
         ));
     }
     Ok(unified)

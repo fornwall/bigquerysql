@@ -166,12 +166,9 @@ impl Analyzer<'_> {
         )?;
 
         let has_explicit_return_type = stmt.returns.is_some();
-        let declared_return_type = stmt
-            .returns
-            .as_ref()
-            .map(|ty| {
-                self.resolve_signature_type(ty, "function signatures", TypeNames::WithInt64Aliases)
-            })
+        let names = TypeNames::WithInt64Aliases;
+        let mut result = (stmt.returns.as_ref())
+            .map(|ty| self.resolve_signature_type(ty, "function signatures", names))
             .transpose()?;
 
         let sql_body = match &stmt.body {
@@ -186,7 +183,6 @@ impl Analyzer<'_> {
         let templated_body = sql_body.filter(|_| is_templated(&arguments));
         let mut aggregate_expression_list = Vec::new();
         let mut function_expression = None;
-        let mut result = declared_return_type;
         if let Some(sql) = templated_body {
             let mut paths = Node::Expr(&sql.expression).catalog_paths();
             sort_in_path_order(&mut paths, |path| path);
@@ -216,22 +212,19 @@ impl Analyzer<'_> {
             self.defer_temporary_objects(Node::Expr(&sql.expression), "function");
         }
 
+        let arguments = arguments.into_iter();
+        let arguments = arguments.map(|argument| r::FunctionSignatureArgument {
+            ty: argument.signature_type(),
+            name: argument.name,
+            is_not_aggregate: argument.argument_kind == r::ArgumentKind::NotAggregate,
+        });
+        let arguments = arguments.collect();
         Ok(r::Statement::CreateFunction(r::CreateFunctionStmt {
             name_path: identifier_vector(&stmt.declaration.name),
             is_temp,
             create_mode,
             has_explicit_return_type,
-            signature: r::FunctionSignature {
-                arguments: arguments
-                    .iter()
-                    .map(|argument| r::FunctionSignatureArgument {
-                        name: argument.name.clone(),
-                        ty: argument.signature_type(),
-                        is_not_aggregate: argument.argument_kind == r::ArgumentKind::NotAggregate,
-                    })
-                    .collect(),
-                result,
-            },
+            signature: r::FunctionSignature { arguments, result },
             is_aggregate: stmt.is_aggregate,
             language,
             connection,
@@ -339,18 +332,12 @@ impl Analyzer<'_> {
         )?;
 
         let has_explicit_return_schema = stmt.returns.is_some();
-        let declared_schema = stmt
-            .returns
-            .as_ref()
-            .map(|schema| {
-                self.resolve_tvf_schema(
-                    schema,
-                    TypeNames::WithInt64Aliases,
-                    "Invalid table-valued function output schema: each column requires a name, \
-                     unless there is exactly one unnamed column, in which case the function \
-                     returns a value table",
-                )
-            })
+        let unnamed_column_error = "Invalid table-valued function output schema: each column \
+                                    requires a name, unless there is exactly one unnamed column, \
+                                    in which case the function returns a value table";
+        let names = TypeNames::WithInt64Aliases;
+        let mut return_schema = (stmt.returns.as_ref())
+            .map(|schema| self.resolve_tvf_schema(schema, names, unnamed_column_error))
             .transpose()?;
 
         let query = match &stmt.body {
@@ -369,54 +356,48 @@ impl Analyzer<'_> {
         if let Some(query) = query {
             reject_query_parameter(query.as_node(), &stmt.declaration.name)?;
         }
-        let (resolved_query, return_schema) = match query {
-            Some(query) if !is_templated(&arguments) => {
-                let body = self.resolve_table_function_body(
-                    stmt.span,
-                    query,
-                    &arguments,
-                    declared_schema,
-                )?;
-                if body.schema.is_none() {
-                    reject!(
-                        query.span,
-                        "Table-valued function SQL body without a RETURNS TABLE clause is missing \
-                         one or more explicit output column names"
-                    );
-                }
-                (Some(body.query), body.schema)
+        let is_templated = is_templated(&arguments);
+        let mut resolved_query = None;
+        if let Some(query) = query.filter(|_| !is_templated) {
+            let body =
+                self.resolve_table_function_body(stmt.span, query, &arguments, return_schema)?;
+            if body.schema.is_none() {
+                reject!(
+                    query.span,
+                    "Table-valued function SQL body without a RETURNS TABLE clause is missing one \
+                     or more explicit output column names"
+                );
             }
-            _ => (None, declared_schema),
-        };
+            resolved_query = Some(body.query);
+            return_schema = body.schema;
+        }
         let option_list =
             self.resolve_options_list(stmt.options.as_ref(), OptionTarget::TableFunction)?;
-        if let Some(query) = query
-            && is_templated(&arguments)
-        {
+        if let Some(query) = query.filter(|_| is_templated) {
             self.defer_temporary_objects(query.as_node(), "table function");
         }
 
-        Ok(r::Statement::CreateTableFunction(
-            r::CreateTableFunctionStmt {
-                name_path: identifier_vector(&stmt.declaration.name),
-                create_mode,
-                signature: TableValuedFunctionSignature {
-                    arguments: arguments
-                        .iter()
-                        .map(|a| {
-                            TableValuedFunctionArgument::new(a.kind.clone()).with_name(&a.name)
-                        })
-                        .collect(),
-                    result: return_schema,
-                },
-                has_explicit_return_schema,
-                option_list,
-                language,
-                code: self.function_code(stmt.body.as_ref()),
-                query: resolved_query,
-                sql_security: stmt.sql_security,
+        let arguments = arguments.into_iter();
+        let arguments = arguments
+            .map(|FunctionArgument { name, kind, .. }| {
+                TableValuedFunctionArgument::new(kind).with_name(&name)
+            })
+            .collect();
+        let statement = r::CreateTableFunctionStmt {
+            name_path: identifier_vector(&stmt.declaration.name),
+            create_mode,
+            signature: TableValuedFunctionSignature {
+                arguments,
+                result: return_schema,
             },
-        ))
+            has_explicit_return_schema,
+            option_list,
+            language,
+            code: self.function_code(stmt.body.as_ref()),
+            query: resolved_query,
+            sql_security: stmt.sql_security,
+        };
+        Ok(r::Statement::CreateTableFunction(statement))
     }
 
     /// Defers the error for temporary objects in a `body` that resolves only where it is called.
@@ -438,8 +419,8 @@ impl Analyzer<'_> {
                 named.functions.insert(name.join("."));
             }
         }
-        self.deferred_errors
-            .defer(Before::Query, named.error(object));
+        let error = named.error(object);
+        self.deferred_errors.defer(Before::Query, error);
     }
 
     fn function_code(&self, body: Option<&ast::FunctionBody>) -> String {
@@ -472,11 +453,8 @@ impl Analyzer<'_> {
             });
         }
         let named = |output: &r::OutputColumn| {
-            let name = if query.is_value_table {
-                ""
-            } else {
-                &*output.name
-            };
+            let is_value_table = query.is_value_table;
+            let name = if is_value_table { "" } else { &output.name };
             (!is_internal_alias(name)).then(|| Column::new(name, output.column.ty.clone()))
         };
         Ok(TableFunctionBody {
@@ -652,12 +630,9 @@ impl Analyzer<'_> {
         arguments: &[FunctionArgument],
         expr: &ast::Expr,
     ) -> Result<r::Expr> {
+        let clause = "SQL function body for non-AGGREGATE function";
         self.with_function_arguments(arguments, |analyzer| {
-            analyzer.resolve_expr_in(
-                "SQL function body for non-AGGREGATE function",
-                expr,
-                &Scope::default(),
-            )
+            analyzer.resolve_expr_in(clause, expr, &Scope::default())
         })
     }
 
@@ -721,30 +696,34 @@ impl Analyzer<'_> {
                 )
             })?;
             let output = &provided[index].column;
+            let (collated, uncoerced, role) = if required_is_value_table {
+                let (collated, uncoerced) = ("value-table column", "Value-table column");
+                (
+                    collated.to_owned(),
+                    uncoerced.to_owned(),
+                    "the value-table column",
+                )
+            } else {
+                (
+                    format!("output column {name}"),
+                    format!("Column {name}"),
+                    "this column",
+                )
+            };
             if output.collation.is_specified() {
-                let column_name = if required_is_value_table {
-                    "value-table column".to_string()
-                } else {
-                    format!("output column {name}")
-                };
+                let collation = collation_debug(&output.collation);
                 reject!(
                     at,
-                    "Collation {} on {column_name} is not allowed when an explicit result schema \
-                     is present",
-                    collation_debug(&output.collation)
+                    "Collation {collation} on {collated} is not allowed when an explicit result \
+                     schema is present"
                 );
             }
             if !types::implicitly_coerces_to(&r::Expr::local_column_ref(output.clone()), ty) {
-                let (column_name, role) = if required_is_value_table {
-                    ("Value-table column".to_string(), "the value-table column")
-                } else {
-                    (format!("Column {name}"), "this column")
-                };
                 return Err(mismatch!(
                     at,
-                    "{column_name} for the output table of a CREATE TABLE FUNCTION statement has \
-                     type {ty:#}, but the SQL body provides incompatible type {} for {role}",
-                    output.ty.short_type_name()
+                    "{uncoerced} for the output table of a CREATE TABLE FUNCTION statement has \
+                     type {ty:#}, but the SQL body provides incompatible type {:#} for {role}",
+                    output.ty
                 ));
             }
             chosen.push((index, column));

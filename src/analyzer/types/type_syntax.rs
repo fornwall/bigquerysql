@@ -40,24 +40,21 @@ impl TypeContext<'_> {
     }
 
     fn parameters(&self, t: &ast::Type, ty: &Type, src: &str) -> Result<TypeParameters> {
-        let Some(parameters) = &t.parameters else {
-            return Ok(TypeParameters::default());
-        };
-        if let TypeContext::Other(context, _) = self {
-            reject!(
-                parameters.span,
+        match (&t.parameters, self) {
+            (None, _) => Ok(TypeParameters::default()),
+            (Some(list), TypeContext::Other(context, _)) => reject!(
+                list.span,
                 "Parameterized types are not supported in {context}"
-            );
+            ),
+            (Some(list), _) => type_parameters::resolve(list, ty, src),
         }
-        type_parameters::resolve(parameters, ty, src)
     }
 
     fn collation(&self, collate: &ast::Collate, ty: &Type) -> Result<Collation> {
         let context = match self {
             TypeContext::Standalone => {
-                return Ok(Collation::named(&ddl::resolve_column_collation(
-                    collate, ty,
-                )?));
+                let name = ddl::resolve_column_collation(collate, ty)?;
+                return Ok(Collation::named(&name));
             }
             TypeContext::Variable => String::new(),
             TypeContext::Cast => " in cast".to_owned(),
@@ -104,12 +101,8 @@ pub(crate) fn resolve_variable_type(t: &ast::Type, src: &str) -> Result<Analyzed
 }
 
 pub(crate) fn resolve_constructor_type(t: &ast::Type, src: &str) -> Result<Type> {
-    resolve_signature_type(
-        t,
-        src,
-        "literal value construction",
-        TypeNames::WithInt64Aliases,
-    )
+    let context = "literal value construction";
+    resolve_signature_type(t, src, context, TypeNames::WithInt64Aliases)
 }
 
 pub(crate) fn resolve_signature_type(
@@ -174,14 +167,11 @@ fn resolve_type(t: &ast::Type, src: &str, context: &TypeContext<'_>) -> Result<A
             }
             resolve_type(key, src, context)?;
             resolve_type(value, src, context)?;
-            reject!(t.span, "MAP datatype is not supported");
+            reject!(t.span, "MAP datatype is not supported")
         }
         ast::TypeKind::Simple(path) => resolve_type_path(path, t.span, context.names())?,
-        // A routine parameter's own `FUNCTION<…>` type fails before it gets here, with an
-        // error that names the routine kind.
-        ast::TypeKind::Function { .. } => {
-            reject!(t.span, "FUNCTION type not supported");
-        }
+        // The type of a routine's parameter fails earlier, with an error that names the routine.
+        ast::TypeKind::Function { .. } => reject!(t.span, "FUNCTION type not supported"),
     };
     let parameters = context.parameters(t, &ty, src)?;
     let collation = match &t.collate {
@@ -219,18 +209,16 @@ pub(crate) fn resolve_constructor_struct_type(
 }
 
 fn struct_field_hint(error: Error, field: &ast::StructField, src: &str) -> Error {
-    let Some(kind) = error.analysis_kind() else {
-        return error;
-    };
-    match &field.name {
-        Some(name) if type_name::lookup(&name.name, TypeNames::BuiltinOnly).is_some() => {
-            let message = format!(
-                "{}; Did you mean to define the STRUCT field as `{} {name}` instead? ",
-                error.message(),
-                field.ty.span.text(src)
-            );
-            Error::analysis_of(kind, error.span(), message)
-        }
-        _ => error,
+    if let Some(kind) = error.analysis_kind()
+        && let Some(name) = &field.name
+        && type_name::lookup(&name.name, TypeNames::BuiltinOnly).is_some()
+    {
+        let message = format!(
+            "{}; Did you mean to define the STRUCT field as `{} {name}` instead? ",
+            error.message(),
+            field.ty.span.text(src)
+        );
+        return Error::analysis_of(kind, error.span(), message);
     }
+    error
 }

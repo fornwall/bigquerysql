@@ -31,10 +31,10 @@ pub(super) fn check_named_arguments(
     if candidates.any(|signature| {
         (signature.required()..signature.repeated_end(names.len())).contains(&positional)
     }) {
+        let name = full_name(builtin);
         reject!(
             span,
-            "Call to function {} is missing repeated arguments.",
-            full_name(builtin)
+            "Call to function {name} is missing repeated arguments."
         );
     }
     Ok(())
@@ -96,11 +96,8 @@ pub(super) fn undeclared_name<'a>(
     names: &[Option<ArgumentName<'a>>],
 ) -> Option<&'a str> {
     let declared = || params.iter().map(|param| param.callable_name());
-    names
-        .iter()
-        .flatten()
-        .map(|name| name.name)
-        .find(|name| position_of_name(declared(), name).is_none())
+    let mut names = names.iter().flatten().map(|name| name.name);
+    names.find(|name| position_of_name(declared(), name).is_none())
 }
 
 pub(crate) enum Misplaced<'a> {

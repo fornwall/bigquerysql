@@ -62,31 +62,31 @@ impl ArgConstraint {
                 matches!(value, r::Expr::Literal { .. }),
                 "an analysis time constant",
             ),
-            ArgForm::LiteralOrParameter => (
-                matches!(
-                    value,
+            ArgForm::LiteralOrParameter => {
+                let holds = match value {
                     r::Expr::Literal { .. }
-                        | r::Expr::Parameter { .. }
-                        | r::Expr::Constant { .. }
-                        | r::Expr::ArgumentRef {
-                            argument_kind: r::ArgumentKind::NotAggregate,
-                            ..
-                        }
-                ),
-                "a literal or query parameter",
-            ),
+                    | r::Expr::Parameter { .. }
+                    | r::Expr::Constant { .. } => true,
+                    r::Expr::ArgumentRef { argument_kind, .. } => {
+                        *argument_kind == r::ArgumentKind::NotAggregate
+                    }
+                    _ => false,
+                };
+                (holds, "a literal or query parameter")
+            }
         };
         if holds {
             return Ok(());
         }
+        let (name, ty) = (name(), arg.ty());
         Err(match self.form {
-            ArgForm::Supporting(..) => mismatch!(
-                at,
-                "{} must support {requirement}; Type {} does not",
-                name(),
-                arg.ty().short_type_name()
-            ),
-            _ => invalid!(at, "{} must be {requirement}", name()),
+            ArgForm::Supporting(..) => {
+                mismatch!(
+                    at,
+                    "{name} must support {requirement}; Type {ty:#} does not"
+                )
+            }
+            _ => invalid!(at, "{name} must be {requirement}"),
         })
     }
 
@@ -98,16 +98,11 @@ impl ArgConstraint {
         at: Span,
     ) -> Result<()> {
         let reject = |what: &str| Err(invalid!(at, "{} must be {what}", name()));
-        let r::Expr::Literal { value, .. } = arg else {
-            return Ok(());
+        let value = match arg.as_literal() {
+            Some(r::Value::Null) if self.is_non_null => return reject("non-NULL"),
+            None | Some(r::Value::Null) => return Ok(()),
+            Some(value) => value,
         };
-        if matches!(value, r::Value::Null) {
-            return if self.is_non_null {
-                reject("non-NULL")
-            } else {
-                Ok(())
-            };
-        }
         let satisfies = |bound: i64, predicate: fn(Ordering) -> bool| match value {
             r::Value::Int64(v) => predicate(v.cmp(&bound)),
             r::Value::Float64(v) => v.partial_cmp(&(bound as f64)).is_some_and(predicate),
