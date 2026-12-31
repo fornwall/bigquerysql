@@ -212,7 +212,7 @@ pub trait Catalog {
     ///
     /// Analysis has no clock, so the check of the time belongs to the caller; return a failure to
     /// refuse it. The default checks nothing.
-    fn read_table_snapshot(&self, _snapshot: &TableSnapshot<'_>) -> Result<(), CatalogError> {
+    fn read_table_snapshot(&self, _snapshot: &TableSnapshot<'_>) -> Result<(), CatalogFailure> {
         Ok(())
     }
 
@@ -235,7 +235,7 @@ pub trait Catalog {
         &self,
         _value: &Expr,
         _evaluator: ConstantEvaluator,
-    ) -> Result<ConstantEvaluation, CatalogError> {
+    ) -> Result<ConstantEvaluation, CatalogFailure> {
         Ok(ConstantEvaluation::NotEvaluated)
     }
 
@@ -249,13 +249,16 @@ pub trait Catalog {
     /// Checks the steps in the body of a procedure in strict mode, which BigQuery does before it
     /// looks at the procedure's name and options. With `None`, the default, analysis checks them
     /// against this catalog.
-    fn check_procedure_body(&self, _body: &ProcedureBody<'_>) -> Option<Result<(), CatalogError>> {
+    fn check_procedure_body(
+        &self,
+        _body: &ProcedureBody<'_>,
+    ) -> Option<Result<(), CatalogFailure>> {
         None
     }
 
     /// Checks that the dataset exists in which a statement creates `name_path`, where BigQuery
     /// looks that up while it analyzes the statement. The default checks nothing.
-    fn check_dataset_of_created(&self, _name_path: &[&str]) -> Result<(), CatalogError> {
+    fn check_dataset_of_created(&self, _name_path: &[&str]) -> Result<(), CatalogFailure> {
         Ok(())
     }
 
@@ -314,14 +317,6 @@ pub struct ProcedureBody<'a> {
     pub sql: &'a str,
 }
 
-/// What a hook that only checks has found.
-pub(crate) fn checked(result: Result<(), CatalogError>) -> crate::Result<()> {
-    match result {
-        Ok(()) | Err(CatalogError::NotFound) => Ok(()),
-        Err(CatalogError::Failed(failure)) => Err(Error::from_catalog_failure(None, failure)),
-    }
-}
-
 /// Outcome of [`Catalog::evaluate_constant`].
 #[derive(Debug, Clone, PartialEq)]
 pub enum ConstantEvaluation {
@@ -333,24 +328,12 @@ pub enum ConstantEvaluation {
     NotEvaluated,
 }
 
-fn evaluator_failure(error: CatalogError, evaluator: &str) -> Error {
-    match error {
-        CatalogError::Failed(failure) => Error::from_catalog_failure(None, failure),
-        CatalogError::NotFound => Error::analysis(
-            AnalysisKind::CatalogFailure,
-            format!("{evaluator} evaluator was not found"),
-        ),
-    }
-}
-
 pub(crate) fn evaluated_constant(
     catalog: &dyn Catalog,
     value: &Expr,
     evaluator: ConstantEvaluator,
 ) -> crate::Result<ConstantEvaluation> {
-    let evaluation = catalog
-        .evaluate_constant(value, evaluator)
-        .map_err(|error| evaluator_failure(error, "The constant"))?;
+    let evaluation = catalog.evaluate_constant(value, evaluator)?;
     match &evaluation {
         ConstantEvaluation::Evaluated(result) if !result.has_type(value.ty()) => {
             Err(Error::analysis(
@@ -414,13 +397,19 @@ pub struct TableSnapshot<'a> {
     pub as_timestamp: Option<&'a Expr>,
 }
 
-/// The error a [`Catalog`] lookup or hook returns.
+/// The error a [`Catalog`] lookup returns.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CatalogError {
-    /// No object has the requested name, or the hook has nothing to offer.
+    /// No object has the requested name.
     NotFound,
     /// The catalog failed; analysis stops with this failure.
     Failed(CatalogFailure),
+}
+
+impl From<CatalogFailure> for CatalogError {
+    fn from(failure: CatalogFailure) -> Self {
+        Self::Failed(failure)
+    }
 }
 
 impl fmt::Display for CatalogError {

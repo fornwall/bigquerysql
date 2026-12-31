@@ -1,6 +1,6 @@
 use super::cluster_by::{request_tree_against, script_options};
 use super::script::dry_run_against;
-use bigquerysql::catalog::CatalogError;
+use bigquerysql::catalog::CatalogFailure;
 use bigquerysql::service::script::check_script_step;
 use bigquerysql::{Catalog, Error, parse};
 
@@ -8,12 +8,10 @@ use bigquerysql::{Catalog, Error, parse};
 struct Procedures;
 
 impl Catalog for Procedures {
-    fn check_dataset_of_created(&self, name_path: &[&str]) -> Result<(), CatalogError> {
+    fn check_dataset_of_created(&self, name_path: &[&str]) -> Result<(), CatalogFailure> {
         match name_path {
             ["ds", _] => Ok(()),
-            _ => Err(CatalogError::Failed(
-                "the dataset does not exist".to_owned().into(),
-            )),
+            _ => Err("the dataset does not exist".into()),
         }
     }
 }

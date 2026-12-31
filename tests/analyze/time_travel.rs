@@ -2,8 +2,8 @@ use super::{assert_cases, tree, tree_with};
 use crate::schema::{columns, table};
 use crate::stub_function::{function, templated_function};
 use bigquerysql::catalog::{
-    CatalogError, SimpleTableValuedFunction, Table, TableSnapshot, TableValuedFunctionSignature,
-    UserDefinedFunction,
+    CatalogError, CatalogFailure, SimpleTableValuedFunction, Table, TableSnapshot,
+    TableValuedFunctionSignature, UserDefinedFunction,
 };
 use bigquerysql::{AnalyzeOptions, Catalog, SimpleCatalog, TimeZone, Type};
 use std::cell::RefCell;
@@ -39,14 +39,14 @@ fn described(snapshot: &TableSnapshot<'_>) -> Snapshot {
 
 /// A catalog whose table `t` had other columns at every snapshot time, and the name `t_then`.
 struct SnapshotReadingCatalog {
-    reading: Result<(), CatalogError>,
+    reading: Result<(), CatalogFailure>,
     request_time_zone: Option<TimeZone>,
     read: RefCell<Vec<Snapshot>>,
     looked_up: RefCell<Vec<Snapshot>>,
 }
 
 impl SnapshotReadingCatalog {
-    fn answering(reading: Result<(), CatalogError>) -> Self {
+    fn answering(reading: Result<(), CatalogFailure>) -> Self {
         SnapshotReadingCatalog {
             reading,
             request_time_zone: None,
@@ -70,7 +70,7 @@ impl Catalog for SnapshotReadingCatalog {
         Ok(Arc::new(table("t_then", "a INT64, b STRING")))
     }
 
-    fn read_table_snapshot(&self, snapshot: &TableSnapshot<'_>) -> Result<(), CatalogError> {
+    fn read_table_snapshot(&self, snapshot: &TableSnapshot<'_>) -> Result<(), CatalogFailure> {
         self.read.borrow_mut().push(described(snapshot));
         self.reading.clone()
     }
@@ -186,7 +186,7 @@ fn a_snapshots_literals_are_in_the_time_zone_of_the_request() {
 fn a_catalog_reads_a_snapshot_before_the_type_rules() {
     // The catalog's refusal is unpositioned and outranks every rule after it.
     let refused = "the value the catalog refused";
-    let refusing = SnapshotReadingCatalog::answering(Err(CatalogError::Failed(refused.into())));
+    let refusing = SnapshotReadingCatalog::answering(Err(refused.into()));
     assert_cases(
         |sql| tree(&refusing, sql),
         "
@@ -229,7 +229,7 @@ fn a_catalog_reads_a_snapshot_before_the_type_rules() {
 
     // A catalog that finds no table leaves the lookup to the scan, after the NULL, missing cast and
     // type rules.
-    let missing = SnapshotReadingCatalog::answering(Err(CatalogError::NotFound));
+    let missing = SnapshotReadingCatalog::answering(Ok(()));
     assert_cases(
         |sql| tree(&missing, sql),
         "

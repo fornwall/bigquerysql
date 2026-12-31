@@ -35,9 +35,9 @@ struct FailingCatalog {
 }
 
 impl FailingCatalog {
-    fn check(&self, site: CallSite) -> Result<(), CatalogError> {
+    fn check(&self, site: CallSite) -> Result<(), CatalogFailure> {
         if self.site == site {
-            Err(CatalogError::Failed(self.failure.clone()))
+            Err(self.failure.clone())
         } else {
             Ok(())
         }
@@ -50,7 +50,7 @@ impl Catalog for FailingCatalog {
         Ok(Arc::new(table("t", "x INT64")))
     }
 
-    fn read_table_snapshot(&self, _snapshot: &TableSnapshot<'_>) -> Result<(), CatalogError> {
+    fn read_table_snapshot(&self, _snapshot: &TableSnapshot<'_>) -> Result<(), CatalogFailure> {
         self.check(CallSite::Snapshot)
     }
 
@@ -63,7 +63,7 @@ impl Catalog for FailingCatalog {
         &self,
         _value: &r::Expr,
         evaluator: ConstantEvaluator,
-    ) -> Result<ConstantEvaluation, CatalogError> {
+    ) -> Result<ConstantEvaluation, CatalogFailure> {
         self.check(CallSite::Constant(evaluator))?;
         Ok(ConstantEvaluation::NotEvaluated)
     }

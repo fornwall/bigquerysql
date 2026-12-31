@@ -1,5 +1,7 @@
 use super::{catalog, tree};
-use bigquerysql::catalog::{CatalogError, ConstantEvaluation, ConstantEvaluator, Table};
+use bigquerysql::catalog::{
+    CatalogError, CatalogFailure, ConstantEvaluation, ConstantEvaluator, Table,
+};
 use bigquerysql::{Catalog, ErrorKind, Type, resolved as r};
 use std::sync::Arc;
 
@@ -83,7 +85,7 @@ impl Catalog for Evaluates {
         &self,
         _value: &r::Expr,
         _evaluator: ConstantEvaluator,
-    ) -> Result<ConstantEvaluation, CatalogError> {
+    ) -> Result<ConstantEvaluation, CatalogFailure> {
         Ok(self.0.clone())
     }
 }

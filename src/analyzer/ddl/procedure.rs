@@ -14,9 +14,7 @@ use crate::bigquery::option_setting::{
 use crate::bigquery::path::{SESSION_NOT_ALLOWED, is_session_path};
 use crate::bigquery::post_resolver::reject_value_if;
 use crate::bigquery::routine_language::{self, SQL, is_spark_language};
-use crate::catalog::{
-    ConstantEvaluation, ConstantEvaluator, ProcedureBody, checked, evaluated_constant,
-};
+use crate::catalog::{ConstantEvaluation, ConstantEvaluator, ProcedureBody, evaluated_constant};
 use crate::script::{
     analysis::check_procedure_body, check_declarations_in_procedure, validate_procedure_body,
 };
@@ -140,9 +138,9 @@ impl Analyzer<'_> {
                 sql: self.src,
             };
             match self.catalog.check_procedure_body(&body) {
-                Some(result) => checked(result),
-                None => check_procedure_body(&body, self.catalog, self.analyze_options),
-            }?;
+                Some(result) => result?,
+                None => check_procedure_body(&body, self.catalog, self.analyze_options)?,
+            }
         }
         self.reject_procedure_options(stmt, &mut option_list)?;
         let definition = if let Some(body) = &stmt.body {
@@ -242,7 +240,7 @@ impl Analyzer<'_> {
     ) -> Result<()> {
         let name = stmt.name.name_strs();
         reject_value_if(qualifier_error(ObjectKind::Routine, &name))?;
-        checked(self.catalog.check_dataset_of_created(&name))?;
+        self.catalog.check_dataset_of_created(&name)?;
         let values = self
             .set_procedure_options(stmt, options)
             .map_err(|error| error.reclassified_as(AnalysisKind::ScriptStepRestriction))?;

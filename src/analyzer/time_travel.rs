@@ -93,14 +93,11 @@ impl Analyzer<'_> {
             time_travel::table_snapshot_failed_to_evaluate(reason, &table_name)
         })?;
         let as_timestamp = snapshot_cast_to_timestamp(&expression);
-        let checked = self.catalog.read_table_snapshot(&TableSnapshot {
+        self.catalog.read_table_snapshot(&TableSnapshot {
             table_path: &self.table_lookup_path(source)?,
             expression: &expression,
             as_timestamp: as_timestamp.as_ref(),
-        });
-        if let Err(CatalogError::Failed(failure)) = checked {
-            return Err(Error::from_catalog_failure(None, failure));
-        }
+        })?;
         if expression.is_null_literal() {
             reject!("{}", time_travel::table_snapshot_is_null(&table_name));
         }

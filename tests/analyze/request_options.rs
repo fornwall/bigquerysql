@@ -4,7 +4,9 @@ use crate::schema::table;
 use bigquerysql::ErrorKind;
 use bigquerysql::{
     Analysis, Catalog, SimpleCatalog, Type,
-    catalog::{CatalogError, ConstantEvaluation, ConstantEvaluator, Table, TableSnapshot},
+    catalog::{
+        CatalogError, CatalogFailure, ConstantEvaluation, ConstantEvaluator, Table, TableSnapshot,
+    },
     resolved as r,
 };
 use std::cell::RefCell;
@@ -13,12 +15,12 @@ use std::sync::Arc;
 
 /// A catalog whose tables did not exist at any snapshot time.
 struct RequestCatalog {
-    values: RefCell<VecDeque<Result<r::Value, CatalogError>>>,
+    values: RefCell<VecDeque<Result<r::Value, CatalogFailure>>>,
     events: RefCell<Vec<String>>,
 }
 
 impl RequestCatalog {
-    fn answering(values: Vec<Result<r::Value, CatalogError>>) -> Self {
+    fn answering(values: Vec<Result<r::Value, CatalogFailure>>) -> Self {
         Self {
             values: RefCell::new(values.into()),
             events: RefCell::new(Vec::new()),
@@ -37,7 +39,7 @@ impl Catalog for RequestCatalog {
         Ok(Arc::new(table(&path.join("."), "x INT64")))
     }
 
-    fn read_table_snapshot(&self, snapshot: &TableSnapshot<'_>) -> Result<(), CatalogError> {
+    fn read_table_snapshot(&self, snapshot: &TableSnapshot<'_>) -> Result<(), CatalogFailure> {
         let table = snapshot.table_path.join(".");
         self.events.borrow_mut().push(format!("time:{table}"));
         Ok(())
@@ -53,7 +55,7 @@ impl Catalog for RequestCatalog {
         &self,
         value: &r::Expr,
         evaluator: ConstantEvaluator,
-    ) -> Result<ConstantEvaluation, CatalogError> {
+    ) -> Result<ConstantEvaluation, CatalogFailure> {
         assert_eq!(value.ty(), &Type::String);
         assert_eq!(evaluator, ConstantEvaluator::Request);
         self.events.borrow_mut().push(format!("key:{value:?}"));
@@ -69,7 +71,7 @@ impl Catalog for RequestCatalog {
 /// asked.
 fn answered(
     sql: &str,
-    values: Vec<Result<r::Value, CatalogError>>,
+    values: Vec<Result<r::Value, CatalogFailure>>,
 ) -> (bigquerysql::Result<Analysis>, Vec<String>) {
     let catalog = RequestCatalog::answering(values);
     let result = request(sql, &catalog);
@@ -127,7 +129,7 @@ fn a_location_that_is_no_literal_is_evaluated_before_analysis() {
 #[test]
 fn a_key_is_evaluated_and_checked_before_the_rest_of_the_statement() {
     let bad = || Ok(r::Value::String("bad".to_owned()));
-    let failed = || Err(CatalogError::Failed("key runtime failure".into()));
+    let failed = || Err("key runtime failure".into());
     let malformed = "KMS key should be in the following format: projects/[project]/";
     for (sql, value, message) in [
         (
@@ -218,7 +220,7 @@ fn request_option_literals_use_the_evaluators_time_zone() {
             &self,
             value: &r::Expr,
             _evaluator: ConstantEvaluator,
-        ) -> Result<ConstantEvaluation, CatalogError> {
+        ) -> Result<ConstantEvaluation, CatalogFailure> {
             assert!(
                 r::visit::Node::Expr(value)
                     .descendants()
