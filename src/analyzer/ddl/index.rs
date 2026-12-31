@@ -15,9 +15,9 @@ fn option_of_another_vector_index(options: &[r::ResolvedOption]) -> Option<Strin
         !ty.eq_ignore_case(index_type)
             && set(option).is_some_and(|option| !option.value.is_null_literal())
     })?;
+    let ty = index_type.to_ascii_uppercase();
     Some(format!(
-        "'{option}' cannot be specified when '{}' index type is chosen",
-        index_type.to_ascii_uppercase()
+        "'{option}' cannot be specified when '{ty}' index type is chosen"
     ))
 }
 
@@ -29,8 +29,8 @@ impl Analyzer<'_> {
         let kind = stmt.index_type.check_statement("CREATE", stmt.span)?;
         let create_mode = create_mode(stmt.span, stmt.head, "CREATE INDEX")?;
 
-        let options_come_first = kind == r::IndexType::Vector;
-        let mut option_list = if options_come_first {
+        let is_vector = kind == r::IndexType::Vector;
+        let mut option_list = if is_vector {
             self.resolve_created_index_options(kind, stmt.options.as_ref())?
         } else {
             Vec::new()
@@ -38,13 +38,9 @@ impl Analyzer<'_> {
 
         let (table_scan, scope) =
             self.scan_table_operand(&stmt.target, stmt.table_alias.as_ref())?;
-        let connection = if kind == r::IndexType::Ai {
-            let clause = stmt.with_connection.as_ref();
-            self.look_up_connection(clause)?;
-            self.resolve_with_connection_clause(clause)?
-        } else {
-            None
-        };
+        let clause = (stmt.with_connection.as_ref()).filter(|_| kind == r::IndexType::Ai);
+        self.look_up_connection(clause)?;
+        let connection = self.resolve_with_connection_clause(clause)?;
         let unindexed = match table_scan.table.kind {
             TableKind::Snapshot => Some("SNAPSHOT"),
             TableKind::View => Some("VIEW"),
@@ -57,7 +53,7 @@ impl Analyzer<'_> {
                 "Cannot create {index} index on table of type {table}"
             )));
         }
-        if options_come_first && let Some(message) = option_of_another_vector_index(&option_list) {
+        if is_vector && let Some(message) = option_of_another_vector_index(&option_list) {
             reject!("{message}");
         }
 
@@ -67,11 +63,11 @@ impl Analyzer<'_> {
         };
         let index_auto_columns = kind == r::IndexType::Ai
             && matches!(stmt.items[..], [ast::IndexItem::AutoColumns { .. }]);
-        let (index_all_columns, index_item_list) = if index_auto_columns {
-            (false, Vec::new())
-        } else {
-            self.resolve_index_items(kind, &stmt.items, &mut columns, &scope)?
-        };
+        let (mut index_all_columns, mut index_item_list) = (false, Vec::new());
+        if !index_auto_columns {
+            (index_all_columns, index_item_list) =
+                self.resolve_index_items(kind, &stmt.items, &mut columns, &scope)?;
+        }
         let mut storing_expression_list = Vec::new();
         for expr in stmt.storing.iter().flatten() {
             let stored = self.resolve_expr_in("INDEX STORING Items", expr, &scope)?;
@@ -80,11 +76,11 @@ impl Analyzer<'_> {
         }
         let partition_by_list = match &stmt.partition_by {
             None => Vec::new(),
-            Some(clause) if kind != r::IndexType::Vector => {
+            Some(clause) if !is_vector => {
+                let kind = kind.sql();
                 reject!(
                     clause.span,
-                    "PARTITION BY is not supported for CREATE {}.",
-                    kind.sql()
+                    "PARTITION BY is not supported for CREATE {kind}."
                 );
             }
             Some(clause) => self.resolve_partitioning(&clause.exprs, "PARTITION BY", &scope)?,
@@ -96,7 +92,7 @@ impl Analyzer<'_> {
             return Err(unsupported_in_create(problem, kind, clause.span));
         }
 
-        if !options_come_first {
+        if !is_vector {
             option_list = self.resolve_created_index_options(kind, stmt.options.as_ref())?;
         }
 
@@ -127,10 +123,10 @@ impl Analyzer<'_> {
         }
         reject_unpositioned_option_names(kind.option_target(), entries)?;
         let resolved = self.resolve_options_list(options, kind.option_target())?;
-        let mut types = resolved
-            .iter()
-            .filter(|option| option.name.eq_ignore_case("index_type"));
-        if kind == r::IndexType::Vector && !types.any(|ty| !ty.value.is_null_literal()) {
+        let is_type = |option: &r::ResolvedOption| {
+            option.name.eq_ignore_case("index_type") && !option.value.is_null_literal()
+        };
+        if kind == r::IndexType::Vector && !resolved.iter().any(is_type) {
             reject!("Index type is required.");
         }
         Ok(resolved)
@@ -174,11 +170,10 @@ impl Analyzer<'_> {
                 );
             }
             if !matches!(item.expr.unparenthesized(), ast::Expr::Path(_)) {
-                return reject(if all_columns {
-                    "Non-path index key expression for CREATE INDEX is notsupported yet"
-                } else {
-                    "Non-path index key expression for CREATE INDEX is not supported yet"
-                });
+                let not = if all_columns { "not" } else { "not " };
+                return reject(&format!(
+                    "Non-path index key expression for CREATE INDEX is {not}supported yet"
+                ));
             }
             reject_repeated_option_names(option_entries(item.options.as_ref()))?;
             let target = kind.item_option_target();
@@ -243,24 +238,27 @@ impl Analyzer<'_> {
 
         let (table_scan, _) = self.scan_table(table_name, None)?;
 
-        let actions = actions.iter().map(|action| match action {
-            ast::AlterAction::Rebuild { .. } => Ok(r::AlterAction::Rebuild),
-            ast::AlterAction::SetOptions { options, .. } => Ok(r::AlterAction::SetOptions {
-                option_list: match vector_options.next() {
-                    Some(option_list) => option_list,
-                    None => {
-                        self.resolve_options_list(Some(options), OptionTarget::AlterSearchIndex)?
-                    }
-                },
-            }),
-            other => Err(Error::unsupported(format!(
-                "{} on ALTER {} (BigQuery requires a BACKGROUND reservation for such an ALTER, so \
-                 its response to this action is not known)",
-                action_name(other),
-                kind.sql()
-            ))),
-        });
-        let alter_action_list = actions.collect::<Result<_>>()?;
+        let mut alter_action_list = Vec::with_capacity(actions.len());
+        for action in actions {
+            alter_action_list.push(match action {
+                ast::AlterAction::Rebuild { .. } => r::AlterAction::Rebuild,
+                ast::AlterAction::SetOptions { options, .. } => {
+                    let target = OptionTarget::AlterSearchIndex;
+                    let option_list = match vector_options.next() {
+                        Some(option_list) => option_list,
+                        None => self.resolve_options_list(Some(options), target)?,
+                    };
+                    r::AlterAction::SetOptions { option_list }
+                }
+                other => {
+                    let (name, kind) = (action_name(other), kind.sql());
+                    return Err(Error::unsupported(format!(
+                        "{name} on ALTER {kind} (BigQuery requires a BACKGROUND reservation for \
+                         such an ALTER, so its response to this action is not known)"
+                    )));
+                }
+            });
+        }
         Ok(r::Statement::AlterIndex(r::AlterIndexStmt {
             name_path: identifier_vector(&stmt.name),
             table_name_path: identifier_vector(table_name),

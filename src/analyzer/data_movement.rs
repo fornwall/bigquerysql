@@ -86,9 +86,7 @@ impl Analyzer<'_> {
     ) -> Result<r::Statement> {
         reject_connection(stmt.with_connection.as_ref(), "EXPORT METADATA")?;
         self.scan_table(&stmt.name, None)?;
-        Err(invalid!(
-            "EXPORT TABLE METADATA only supports BigQuery tables for Apache Iceberg"
-        ))
+        reject!("EXPORT TABLE METADATA only supports BigQuery tables for Apache Iceberg")
     }
 
     pub(super) fn resolve_load_data(
@@ -174,7 +172,9 @@ impl Analyzer<'_> {
         let (partition_by, cluster_by) = (stmt.partition_by.as_ref(), stmt.cluster_by.as_ref());
         let has_layout =
             stmt.partitions.is_some() || partition_by.is_some() || cluster_by.is_some();
-        let (partitions, (partition_by_list, cluster_by_list)) = if has_layout {
+        let mut partitions = None;
+        let (mut partition_by_list, mut cluster_by_list) = Default::default();
+        if has_layout {
             let in_paths = with_partition_columns.as_ref();
             let in_paths = in_paths.map_or(&[][..], |columns| &columns.column_definition_list);
             let scope = self.layout_scope_of(&mut base, in_paths, false);
@@ -185,17 +185,14 @@ impl Analyzer<'_> {
                 ),
                 _ => error,
             };
-            let partitions = (stmt.partitions.as_ref())
-                .map(|clause| self.resolve_loaded_partitions(clause, &scope))
-                .transpose()
-                .map_err(unsupported)?;
-            let layout = self
+            if let Some(clause) = &stmt.partitions {
+                let loaded = self.resolve_loaded_partitions(clause, &scope);
+                partitions = Some(loaded.map_err(unsupported)?);
+            }
+            (partition_by_list, cluster_by_list) = self
                 .resolve_partition_and_cluster(partition_by, cluster_by, &scope)
                 .map_err(unsupported)?;
-            (partitions, layout)
-        } else {
-            Default::default()
-        };
+        }
         Ok(r::Statement::LoadData(r::LoadDataStmt {
             insertion_mode: stmt.insertion_mode,
             base,

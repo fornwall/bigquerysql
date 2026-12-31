@@ -8,11 +8,11 @@ pub(super) fn reject_privacy_query_without_grouping(
     aggregates: bool,
 ) -> Result<()> {
     if !aggregates {
+        let keyword = privacy_mode.keyword();
         reject!(
             select.select_list.first().map(ast::SelectColumn::span),
-            "You must use GROUP BY or aggregation function in a SELECT WITH {} query, but it was \
-             absent",
-            privacy_mode.keyword()
+            "You must use GROUP BY or aggregation function in a SELECT WITH {keyword} query, but \
+             it was absent"
         );
     }
     if privacy_mode == PrivacyMode::DifferentialPrivacy
@@ -58,17 +58,14 @@ impl Analyzer<'_> {
         let Some(entries) = modifier.and_then(|with| with.options.as_ref()) else {
             return Ok(PrivacyOptions::default());
         };
+        let (clause, label) = (mode.option_clause(), mode.sentence_label());
         let mut resolved = Vec::with_capacity(entries.len());
         let mut names = NameSet::default();
         for entry in entries {
             let name: &str = &entry.name.name;
             let key = name.to_lower();
             if !names.insert(name) {
-                reject!(
-                    entry.name.span,
-                    "Duplicate {} specified for '{name}'",
-                    mode.option_clause()
-                );
+                reject!(entry.name.span, "Duplicate {clause} specified for '{name}'");
             }
             let ty = match (mode, key.as_str()) {
                 (_, "privacy_unit_column") => None,
@@ -84,30 +81,23 @@ impl Analyzer<'_> {
                 (PrivacyMode::DifferentialPrivacy, "group_selection_strategy") => Some(Type::Enum(
                     &types::DIFFERENTIAL_PRIVACY_GROUP_SELECTION_STRATEGY,
                 )),
-                _ => {
-                    reject!(entry.name.span, "Unknown {}: {name}", mode.option_clause());
-                }
+                _ => reject!(entry.name.span, "Unknown {clause}: {name}"),
             };
             let coercion_message = |expected: &str, found: &str| {
                 format!(
-                    "{} option {name} value has type {found} which cannot be coerced to expected \
-                     type {expected}",
-                    mode.sentence_label(),
+                    "{label} option {name} value has type {found} which cannot be coerced to \
+                     expected type {expected}"
                 )
             };
             let value = if let Some(ty) = ty {
-                let value = self.resolve_option_value(&entry.value, mode.option_clause())?;
+                let value = self.resolve_option_value(&entry.value, clause)?;
                 self.coerce_expr_to_type(value, &ty, Some(entry.value.span()), &coercion_message)?
             } else {
                 let value = entry.value.unparenthesized();
                 if !matches!(value, ast::Expr::Path(_)) {
-                    reject!(
-                        value.span(),
-                        "{} option must be a path expression",
-                        mode.sentence_label()
-                    );
+                    reject!(value.span(), "{label} option must be a path expression");
                 }
-                self.resolve_expr_in(mode.option_clause(), value, from_scope)?
+                self.resolve_expr_in(clause, value, from_scope)?
             };
             resolved.push(r::ResolvedOption {
                 qualifier: None,

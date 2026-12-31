@@ -18,10 +18,13 @@ pub(crate) fn result_type(function: BuiltinFunction, args: &[r::Expr]) -> Type {
             GraphElementType::new(graph, GraphElementKind::Edge, [""; 0], Vec::new()).into()
         };
         let edge_type = args.get(1).map_or_else(any_edge, element);
-        return Type::GraphPath(Arc::new(GraphPathType {
-            node_type,
-            edge_type,
-        }));
+        return Type::GraphPath(
+            GraphPathType {
+                node_type,
+                edge_type,
+            }
+            .into(),
+        );
     }
     let Type::GraphPath(path) = args[0].ty() else {
         unreachable!("`{}` takes a graph path", function.name());
@@ -54,26 +57,26 @@ impl Analyzer<'_> {
             element => element,
         };
         let resolved_element = self.resolve_expr(element, scope)?;
+        let (element_span, at) = (element.span(), property.span());
         let Type::GraphElement(element_type) = resolved_element.ty() else {
             reject!(
-                element.span(),
+                element_span,
                 "First argument of PROPERTY_EXISTS must be GRAPH_ELEMENT"
             );
         };
         let name = match property.unparenthesized() {
             ast::Expr::Path(path) if path.names.len() == 1 => path.names[0].as_str(),
             _ => reject!(
-                property.span(),
+                at,
                 "Second argument of PROPERTY_EXISTS must be identifier of the property"
             ),
         };
         let graph = self.property_graph_of(element_type, None)?;
         if graph.property_declaration(name).is_none() {
+            let (name, graph) = (to_identifier_literal(name), graph.full_name());
             reject!(
-                property.span(),
-                "Property {} is not defined in PropertyGraph {}",
-                to_identifier_literal(name),
-                graph.full_name()
+                at,
+                "Property {name} is not defined in PropertyGraph {graph}"
             );
         }
         args.reject_alias(call.path)?;
@@ -92,18 +95,12 @@ impl Analyzer<'_> {
         label: &ast::GraphLabelExpr,
         scope: &Scope,
     ) -> Result<r::Expr> {
-        let resolved = self.resolve_expr(operand, scope)?;
+        let (resolved, at) = (self.resolve_expr(operand, scope)?, operand.span());
         let Type::GraphElement(element) = resolved.ty() else {
-            reject!(
-                operand.span(),
-                "Operand to IS LABELED must be a graph element"
-            );
+            reject!(at, "Operand to IS LABELED must be a graph element");
         };
         if !matches!(resolved, r::Expr::ColumnRef { .. }) {
-            reject!(
-                operand.span(),
-                "Operand to IS LABELED must be a column reference"
-            );
+            reject!(at, "Operand to IS LABELED must be a column reference");
         }
         let graph = self.property_graph_of(element, None)?;
         label_expr(&graph, label, element.kind)?;

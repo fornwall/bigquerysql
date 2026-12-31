@@ -48,13 +48,13 @@ impl<'a> CallArguments<'a> {
     }
 
     pub(crate) fn input(self) -> CallInput<'a> {
+        let mut names = Vec::new();
+        if self.iter().any(|arg| argument_name(arg).is_some()) {
+            names.extend(self.iter().map(argument_name));
+        }
         CallInput {
             chained: self.chained_base.is_some(),
-            names: if self.iter().any(|arg| argument_name(arg).is_some()) {
-                self.iter().map(argument_name).collect()
-            } else {
-                Vec::new()
-            },
+            names,
         }
     }
 
@@ -134,15 +134,14 @@ fn reject_unsupported_modifiers(
             special_args::is_count_star(function, call)?;
         }
         let name = call.path.names[0].name.to_upper();
-        let message = if modifiers.with_report.is_some() {
-            format!("WITH REPORT is not allowed for function {name}")
-        } else {
-            format!(
-                "The CLAMPED BETWEEN clause is not allowed in the function call arguments for \
-                 function {name}"
-            )
-        };
-        reject!(call.span, "{message}");
+        if modifiers.with_report.is_some() {
+            reject!(call.span, "WITH REPORT is not allowed for function {name}");
+        }
+        reject!(
+            call.span,
+            "The CLAMPED BETWEEN clause is not allowed in the function call arguments for function \
+             {name}"
+        );
     }
     if call.error_mode == r::ErrorMode::SafeErrorMode
         && builtin.is_some_and(|f| {
@@ -244,14 +243,16 @@ impl Analyzer<'_> {
     ) -> Result<(Function, UnresolvedCall<'a>)> {
         let span = call_error_span(call, call.span);
         if let (Some(_), Some(modifiers)) = (&call.chained_base, &call.modifiers) {
-            if modifiers.group_by.is_some() {
-                reject!(
-                    span,
-                    "Chained function call cannot use multi-level aggregation"
-                );
-            }
-            if modifiers.clamped_between.is_some() {
-                reject!(span, "Chained function call cannot use CLAMPED BETWEEN");
+            let what = if modifiers.group_by.is_some() {
+                Some("multi-level aggregation")
+            } else {
+                modifiers
+                    .clamped_between
+                    .as_ref()
+                    .map(|_| "CLAMPED BETWEEN")
+            };
+            if let Some(what) = what {
+                reject!(span, "Chained function call cannot use {what}");
             }
         }
         if let [name] = &call.name.names[..]
@@ -385,11 +386,11 @@ impl Analyzer<'_> {
         if let Some(error) = crate::bigquery::unimplemented_function(*function) {
             self.function_name_errors.report(error)?;
         }
-        let base = call.args.chained_base;
+        let (base, at) = (call.args.chained_base, call.span);
         if *function == BuiltinFunction::Grouping && base.is_some() {
             let name = to_identifier_literal(&call.name);
             let error = invalid!(
-                call.span,
+                at,
                 "Function {name} does not support chained function calls"
             );
             return Err(self.chained_name_error(base, &call.name, scope, error));
@@ -429,11 +430,8 @@ impl Analyzer<'_> {
                         Ok(Some(_))
                     ));
         let not_found = if is_table_valued {
-            invalid!(
-                span,
-                "Table-valued function is not expected here: {}",
-                to_path_literal(names)
-            )
+            let name = to_path_literal(names);
+            invalid!(span, "Table-valued function is not expected here: {name}")
         } else {
             functions::function_not_found(names, safe_qualifier, span, before_analysis)
         };
@@ -482,25 +480,21 @@ impl Analyzer<'_> {
                 functions::sql_name(function, &call.name)
             );
         }
-        match function {
-            Function::Builtin(BuiltinFunction::Prev) => {
-                return Ok(self.navigation_call(BuiltinFunction::Lag, resolved));
-            }
-            Function::Builtin(BuiltinFunction::Next) => {
-                return Ok(self.navigation_call(BuiltinFunction::Lead, resolved));
-            }
-            Function::Builtin(
-                builtin @ (BuiltinFunction::MatchNumber
-                | BuiltinFunction::MatchRowNumber
-                | BuiltinFunction::Classifier),
-            ) => return self.match_column_call(*builtin, call.span, scope),
-            Function::Builtin(BuiltinFunction::RegexpExtractGroups) => {
+        let Function::Builtin(builtin) = *function else {
+            return Ok(resolved.into_scalar(call.error_mode, call.hint_list));
+        };
+        match builtin {
+            BuiltinFunction::Prev => Ok(self.navigation_call(BuiltinFunction::Lag, resolved)),
+            BuiltinFunction::Next => Ok(self.navigation_call(BuiltinFunction::Lead, resolved)),
+            BuiltinFunction::MatchNumber
+            | BuiltinFunction::MatchRowNumber
+            | BuiltinFunction::Classifier => self.match_column_call(builtin, call.span, scope),
+            BuiltinFunction::RegexpExtractGroups => {
                 let groups = resolved.into_scalar(call.error_mode, call.hint_list);
-                return Ok(functions::regexp_groups::of_texts(groups));
+                Ok(functions::regexp_groups::of_texts(groups))
             }
-            _ => {}
+            _ => Ok(resolved.into_scalar(call.error_mode, call.hint_list)),
         }
-        Ok(resolved.into_scalar(call.error_mode, call.hint_list))
     }
 
     /// Matches a call of a user-defined function, whose arguments are resolved as `args`.
@@ -603,14 +597,14 @@ impl Analyzer<'_> {
                     r::Expr::Literal { .. } | r::Expr::Parameter { .. }
                 )
             {
+                let name = &call.name;
                 let label = match input.name(position) {
                     Some(_) => format!("'{}'", parameter.name),
                     None => (index + 1).to_string(),
                 };
                 reject!(
                     at,
-                    "Argument {label} to {} must be a literal or query parameter",
-                    call.name
+                    "Argument {label} to {name} must be a literal or query parameter"
                 );
             }
             if function.group.is_none() {
@@ -637,7 +631,7 @@ impl Analyzer<'_> {
             && let Some(suggestion) =
                 self.parenthesized_function_suggestion(&[], &[field.as_str(), name])
         {
-            return with_suggestion(error, &suggestion);
+            return with_suggestion(error, Some(suggestion));
         }
         self.resolve_expr(base, scope).err().unwrap_or(error)
     }
@@ -646,10 +640,7 @@ impl Analyzer<'_> {
         let suggestion = (1..path.len()).rev().find_map(|split| {
             self.parenthesized_function_suggestion(&path[..split], &path[split..])
         });
-        match suggestion {
-            Some(suggestion) => with_suggestion(error, &suggestion),
-            None => error,
-        }
+        with_suggestion(error, suggestion)
     }
 
     /// Adds the parentheses of `.(SAFE.function)(...)` to the error for a base without that field.
@@ -658,10 +649,9 @@ impl Analyzer<'_> {
             && field.name.eq_ignore_case(functions::SAFE_PREFIX)
             && error.span() == Some(field.span)
             && let [function] = &call.name.names[..]
-            && let Some(suggestion) =
-                self.parenthesized_function_suggestion(&[], &[&field.name, &function.name])
         {
-            return with_suggestion(error, &suggestion);
+            let names = [field.as_str(), function.as_str()];
+            return with_suggestion(error, self.parenthesized_function_suggestion(&[], &names));
         }
         error
     }
@@ -757,10 +747,10 @@ fn element_wrapper_error(name: &str, span: Span) -> Option<Error> {
     ))
 }
 
-fn with_suggestion(mut error: Error, suggestion: &str) -> Error {
-    if error.analysis_kind().is_some() {
+fn with_suggestion(mut error: Error, suggestion: Option<String>) -> Error {
+    if let Some(suggestion) = suggestion.filter(|_| error.analysis_kind().is_some()) {
         error.message_mut().push_str("; ");
-        error.message_mut().push_str(suggestion);
+        error.message_mut().push_str(&suggestion);
     }
     error
 }

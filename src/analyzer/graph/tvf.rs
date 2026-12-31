@@ -27,13 +27,12 @@ impl Analyzer<'_> {
         check_unambiguous(&names, call.span)?;
 
         let input_ids: ColumnIdSet = input.scan.column_list().iter().collect();
-        let parameters: Vec<_> = free_columns(Node::Scan(&subquery))
-            .into_iter()
-            .map(|column| r::KeyColumnRef {
-                is_correlated: !input_ids.contains(column.id),
-                column: column.clone(),
-            })
-            .collect();
+        let free = free_columns(Node::Scan(&subquery)).into_iter();
+        let parameters = free.map(|column| r::KeyColumnRef {
+            is_correlated: !input_ids.contains(column.id),
+            column: column.clone(),
+        });
+        let parameters: Vec<_> = parameters.collect();
         mark_parameter_references_correlated(&mut subquery, &parameters);
         let mut output_names = input.names;
         Rc::make_mut(&mut output_names).extend(names.iter().cloned());
@@ -53,6 +52,7 @@ impl Analyzer<'_> {
         per: &ast::IdentifierList,
         input: WorkingTable,
     ) -> Result<WorkingTable> {
+        let (at, tvf_span) = (call.span, call.tvf.span);
         if !per.is_empty() {
             reject!(
                 per.span,
@@ -61,13 +61,13 @@ impl Analyzer<'_> {
         }
         if call.optional {
             reject!(
-                call.span,
+                at,
                 "OPTIONAL on CALL PER() with an empty list is not supported"
             );
         }
         if input.scan.column_list().is_empty() {
             reject!(
-                call.span,
+                at,
                 "The input table to a CALL PER() TVF must have at least one column"
             );
         }
@@ -89,17 +89,14 @@ impl Analyzer<'_> {
         let names = yield_names(call, names)?;
         let mut seen = NameSet::default();
         for named in names.iter() {
-            if is_internal_alias(&named.name) {
-                reject!(
-                    call.tvf.span,
-                    "Anonymous column name in CALL PER() TVF output"
-                );
+            let name = &named.name;
+            if is_internal_alias(name) {
+                reject!(tvf_span, "Anonymous column name in CALL PER() TVF output");
             }
-            if !seen.insert(&named.name) {
+            if !seen.insert(name) {
                 reject!(
-                    call.tvf.span,
-                    "Duplicate column name in CALL PER() TVF output: {}",
-                    named.name
+                    tvf_span,
+                    "Duplicate column name in CALL PER() TVF output: {name}"
                 );
             }
         }
@@ -127,17 +124,14 @@ fn yield_names(call: &ast::GqlNamedCall, names: SharedNames) -> Result<SharedNam
         if matches.next().is_some() {
             return Err(ambiguous_name(item.name.span, &item.name.name));
         }
-        let (name, location) = match &item.alias {
+        let (name, at) = match &item.alias {
             Some(alias) => (alias.name.as_str(), alias.span),
             None => (item.name.as_str(), item.name.span),
         };
         let mut previous = yielded.iter();
         if previous.any(|previous: &NamedColumn| previous.name.eq_ignore_case(name)) {
-            reject!(
-                location,
-                "Name {} is already specified in the TVF output",
-                to_identifier_literal(name)
-            );
+            let name = to_identifier_literal(name);
+            reject!(at, "Name {name} is already specified in the TVF output");
         }
         let column = source.column.clone();
         yielded.push(NamedColumn::as_explicit_as(source, name, column));

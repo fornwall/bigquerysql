@@ -72,11 +72,9 @@ impl Analyzer<'_> {
         if call.partitioning {
             reject!(query.span, "CALL PER on a subquery is not supported");
         }
+        let at = call.subquery.span;
         let Some(capture_list) = &call.names else {
-            reject!(
-                call.subquery.span,
-                "CALL with a subquery requires a name capture list"
-            );
+            reject!(at, "CALL with a subquery requires a name capture list");
         };
         let ast::GraphTableBody::Block(ops) = &query.body else {
             unreachable!("only GRAPH_TABLE has a lone MATCH");
@@ -102,16 +100,12 @@ impl Analyzer<'_> {
                     None => reject!(name.span, "Not a column: {}", identifier()),
                 },
             };
-            let name = name.as_str();
-            captures.push(NamedColumn::as_explicit_as(
-                captured,
-                name,
-                captured.column.clone(),
-            ));
+            let column = captured.column.clone();
             parameters.push(r::KeyColumnRef {
-                column: captured.column.clone(),
-                is_correlated: self.is_correlated_column(&captured.column),
+                is_correlated: self.is_correlated_column(&column),
+                column: column.clone(),
             });
+            captures.push(NamedColumn::as_explicit_as(captured, name.as_str(), column));
         }
         sort_parameters(&mut parameters);
 
@@ -129,7 +123,7 @@ impl Analyzer<'_> {
         let mut names = input.names;
         Rc::make_mut(&mut names).extend(resolved.names.iter().cloned());
         self.reject_graph_output_capture_collisions(&names, input.names_span)?;
-        check_unambiguous(&names, call.subquery.span)?;
+        check_unambiguous(&names, at)?;
         let subquery = self.graph_table_scan(resolved.scan);
         Ok(WorkingTable {
             scan: graph_call_scan(call.optional, input.scan, subquery, parameters),
@@ -137,9 +131,7 @@ impl Analyzer<'_> {
             names_span: input.names_span,
         })
     }
-}
 
-impl Analyzer<'_> {
     /// What `resolve` gives where the queries that it resolves read the columns of `scope`.
     pub(super) fn correlated_to<T>(
         &mut self,

@@ -73,10 +73,8 @@ impl Analyzer<'_> {
         let expr = match &generated.value {
             ast::GeneratedColumnValue::Expr(expr) => expr,
             ast::GeneratedColumnValue::Identity(identity) => {
-                reject!(
-                    identity.span,
-                    "An identity column must have an explicit type"
-                );
+                let at = identity.span;
+                reject!(at, "An identity column must have an explicit type");
             }
         };
         self.enclosed(
@@ -123,11 +121,7 @@ impl Analyzer<'_> {
                 )),
             }
         };
-        let (max_default, min_default) = if ty.is_some() {
-            (i64::MAX, i64::MIN)
-        } else {
-            (1, 1)
-        };
+        let (max_default, min_default) = ty.map_or((1, 1), |_| (i64::MAX, i64::MIN));
         let start_with = value("START WITH", &identity.start_with, 1)?;
         let increment_by = value("INCREMENT BY", &identity.increment_by, 1)?;
         let max = value("MAXVALUE", &identity.max_value, max_default)?;
@@ -157,9 +151,7 @@ impl Analyzer<'_> {
         } else if has_limit(min, min_default, i64::MIN) {
             Some("MINVALUE for identity columns is not supported")
         } else {
-            identity
-                .is_cycling
-                .then_some("Cycling is not supported for identity columns")
+            (identity.is_cycling).then_some("Cycling is not supported for identity columns")
         };
         let identity = r::IdentityColumn {
             generated_mode,
@@ -178,17 +170,14 @@ impl Analyzer<'_> {
     ) -> Result<(r::GeneratedColumn, Option<&'static str>)> {
         let mut expression = self.resolve_generated_expression(generated, scope)?;
         let casts_to_annotations = if let Some((ty, annotations)) = declared {
-            expression = self.coerce_expr_to_type(
-                expression,
-                ty,
-                Some(generated.value.span()),
-                &|target, actual| {
-                    format!(
-                        "Generated column expression has type {actual} which cannot be assigned \
-                         to column type {target}"
-                    )
-                },
-            )?;
+            let message = |target: &str, actual: &str| {
+                format!(
+                    "Generated column expression has type {actual} which cannot be assigned to \
+                     column type {target}"
+                )
+            };
+            let at = Some(generated.value.span());
+            expression = self.coerce_expr_to_type(expression, ty, at, &message)?;
             let collation = (annotations.and_then(|column| column.collation_name.as_deref()))
                 .map_or_default(Collation::named);
             annotations.is_some_and(|column| column.type_parameters.is_specified())

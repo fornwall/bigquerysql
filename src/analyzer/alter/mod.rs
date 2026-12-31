@@ -274,23 +274,24 @@ impl Analyzer<'_> {
             _ => OptionTarget::UnsupportedReplica,
         };
         let mut refusal_for_a_schema = None;
-        let (resolved, name) = match action {
+        let mut resolved = None;
+        let name = match action {
             ast::AlterAction::AddSubEntity(add) => {
-                let added = r::AlterAction::AddReplica {
+                resolved = Some(r::AlterAction::AddReplica {
                     is_if_not_exists: add.is_if_not_exists,
-                    name: add.name.name.to_string(),
+                    name: add.name.to_string(),
                     option_list: self.resolve_options_list(add.options.as_ref(), target)?,
-                };
-                (Some(added), "AddSubEntityAction")
+                });
+                "AddSubEntityAction"
             }
-            ast::AlterAction::DropSubEntity {
-                is_if_exists, name, ..
+            &ast::AlterAction::DropSubEntity {
+                is_if_exists,
+                ref name,
+                ..
             } => {
-                let dropped = r::AlterAction::DropReplica {
-                    is_if_exists: *is_if_exists,
-                    name: name.name.to_string(),
-                };
-                (Some(dropped), "DropSubEntityAction")
+                let name = name.to_string();
+                resolved = Some(r::AlterAction::DropReplica { is_if_exists, name });
+                "DropSubEntityAction"
             }
             ast::AlterAction::AlterSubEntity(alter) => {
                 let ast::AlterAction::SetOptions { options, .. } = &*alter.action else {
@@ -304,28 +305,25 @@ impl Analyzer<'_> {
                 } else {
                     "ALTER REPLICA is not valid syntax"
                 });
-                (None, "AlterSubEntityAction")
+                "AlterSubEntityAction"
             }
             _ => unreachable!("the caller passes an action on a replica"),
         };
-        let (before, refusal) = match object {
+        let refusal = match object {
             ast::AlterObject::Schema => {
                 let refusal = refusal_for_a_schema.map(|refusal| invalid!("{refusal}"));
-                (Before::Names, refusal)
+                self.deferred_errors.defer(Before::Names, refusal);
+                return Ok(resolved);
             }
             // `mixed_actions` refuses it.
             ast::AlterObject::Connection => return Ok(resolved),
             // BigQuery reports an internal error for a statement with no other action.
             ast::AlterObject::ExternalSchema => {
-                let refusal = "ALTER EXTERNAL SCHEMA supports only one SET OPTIONS action";
-                (Before::Rules, Some(invalid!("{refusal}")))
+                invalid!("ALTER EXTERNAL SCHEMA supports only one SET OPTIONS action")
             }
-            _ => {
-                let refusal = invalid!("ALTER {} does not support {name}", object.sql());
-                (Before::Rules, Some(refusal))
-            }
+            _ => invalid!("ALTER {} does not support {name}", object.sql()),
         };
-        self.deferred_errors.defer(before, refusal);
+        self.deferred_errors.defer(Before::Rules, refusal);
         Ok(resolved)
     }
 
@@ -341,18 +339,22 @@ impl Analyzer<'_> {
         });
         match (constraint, columns) {
             (ast::TableConstraint::Check(_), _) => {
-                Err(invalid!(span, "CHECK CONSTRAINT is not supported"))
+                reject!(span, "CHECK CONSTRAINT is not supported")
             }
-            (ast::TableConstraint::PrimaryKey(_), None) => Err(invalid!(
-                span,
-                "A path_expression is required for ADD PRIMARY KEY actions"
-            )),
-            (ast::TableConstraint::PrimaryKey(key), Some(columns)) => self
-                .resolve_primary_key_spec(key, &columns)
-                .map(r::Constraint::PrimaryKey),
-            (ast::TableConstraint::ForeignKey(key), Some(columns)) => self
-                .resolve_foreign_key_table_constraint(key, &columns)
-                .map(r::Constraint::ForeignKey),
+            (ast::TableConstraint::PrimaryKey(_), None) => {
+                reject!(
+                    span,
+                    "A path_expression is required for ADD PRIMARY KEY actions"
+                )
+            }
+            (ast::TableConstraint::PrimaryKey(key), Some(columns)) => {
+                let key = self.resolve_primary_key_spec(key, &columns)?;
+                Ok(r::Constraint::PrimaryKey(key))
+            }
+            (ast::TableConstraint::ForeignKey(key), Some(columns)) => {
+                let key = self.resolve_foreign_key_table_constraint(key, &columns)?;
+                Ok(r::Constraint::ForeignKey(key))
+            }
             (ast::TableConstraint::ForeignKey(_), None) => {
                 unreachable!("ALTER TABLE rejects IF EXISTS beside a constraint change")
             }
@@ -412,10 +414,10 @@ impl Alter<'_> {
             && self.stmt.is_if_exists
             && self.hides_table_from_constraints()
         {
+            let object = self.stmt.object.sql();
             return Err(Error::unsupported(format!(
-                "a constraint dropped by ALTER {} IF EXISTS beside no ALTER COLUMN or SET OPTIONS \
-                 action (real BigQuery answers internal error 80038528)",
-                self.stmt.object.sql()
+                "a constraint dropped by ALTER {object} IF EXISTS beside no ALTER COLUMN or SET \
+                 OPTIONS action (real BigQuery answers internal error 80038528)"
             )));
         }
         Ok(())
@@ -429,26 +431,24 @@ impl Alter<'_> {
         if self.stmt.object != ast::AlterObject::Table || renames(first) == renames(action) {
             return Ok(());
         }
-        let other = if renames(action) {
+        let is_renaming = renames(action);
+        let other = if is_renaming {
             "other alter actions"
         } else {
             "RENAME COLUMN"
         };
-        let name = action_name(action);
+        let (at, name) = (action.span(), action_name(action));
         reject!(
-            action.span(),
+            at,
             "ALTER TABLE does not support combining {name} with {other}"
         )
     }
 }
 
 fn constraint_table_not_found(name: &ast::PathExpression) -> Error {
-    Error::analysis_of(
-        AnalysisKind::ConstraintTableNotFound,
-        name.span,
-        format!("Table not found: {}", name.to_sql()),
-    )
-    .with_object_path(name.name_strs())
+    let message = format!("Table not found: {}", name.to_sql());
+    Error::analysis_of(AnalysisKind::ConstraintTableNotFound, name.span, message)
+        .with_object_path(name.name_strs())
 }
 
 fn column_action_name(kind: &ast::AlterColumnKind) -> &'static str {

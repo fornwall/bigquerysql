@@ -16,15 +16,13 @@ impl Analyzer<'_> {
         };
         let column_list = columns_of(&names);
         self.recorded_column_access.extend(&column_list);
-        Ok((
-            r::Scan::GraphTable(r::GraphTableScan {
-                property_graph: self.property_graph(),
-                input_scan: Box::new(r::Scan::GraphPattern(pattern)),
-                shape_expr_list,
-                column_list,
-            }),
-            names,
-        ))
+        let scan = r::GraphTableScan {
+            property_graph: self.property_graph(),
+            input_scan: Box::new(r::Scan::GraphPattern(pattern)),
+            shape_expr_list,
+            column_list,
+        };
+        Ok((r::Scan::GraphTable(scan), names))
     }
 
     fn resolve_graph_table_shape(
@@ -58,24 +56,15 @@ impl Analyzer<'_> {
                 }) => {
                     let element = self.resolve_expr_in("graph table shape", expr, &scope)?;
                     let Type::GraphElement(element_type) = element.ty() else {
-                        return Err(mismatch!(
-                            *span,
-                            "Expects GraphElement type. Found {}",
-                            element.ty().debug_string()
-                        ));
+                        let found = element.ty().debug_string();
+                        return Err(mismatch!(*span, "Expects GraphElement type. Found {found}"));
                     };
-                    for property_type in &Arc::clone(element_type).property_types {
-                        let name = property_type.name.as_str();
-                        let property = self.resolve_graph_element_property_access(
-                            element.clone(),
-                            name,
-                            *span,
-                        )?;
-                        exprs.push(self.compute_column(
-                            GRAPH_TABLE_PRODUCER,
-                            name.into(),
-                            property,
-                        ));
+                    for property in &element_type.property_types {
+                        let (name, element) = (&*property.name, element.clone());
+                        let property =
+                            self.resolve_graph_element_property_access(element, name, *span)?;
+                        let name = name.into();
+                        exprs.push(self.compute_column(GRAPH_TABLE_PRODUCER, name, property));
                     }
                 }
                 ast::SelectColumn::Star(star) => {
