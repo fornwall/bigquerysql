@@ -113,6 +113,8 @@ fn unsupported(name: &str) -> Error {
 
 impl<'a> Call<'a> {
     /// The argument with this name, unless the call leaves it out or passes NULL.
+    // Out of line: the checks of a function look up a dozen arguments.
+    #[inline(never)]
     fn argument(self, name: &str) -> Option<&'a r::Expr> {
         let is_named =
             |declared: &TableValuedFunctionArgument| declared.name.as_deref() == Some(name);
