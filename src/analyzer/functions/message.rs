@@ -171,7 +171,10 @@ pub(super) fn no_matching_signature(
             let name = format!("{sql_name} in DIFFERENTIAL_PRIVACY context");
             let mut message = no_matching_call(qualifier, &name, ON_THE_LINE, &types);
             append_signatures(&mut message, b, reasons, |signature| {
-                signature.differential_privacy_text(&sql_name)
+                let call = signature.user_facing_text(sql, &sql_name, false);
+                // The arguments of `COUNT(*)` follow its star.
+                let call = call.replace("(*)(", "(*, ").replace("(*, )", "(*)");
+                format!("{call} -> {}", signature.ret.user_facing_name())
             });
             return invalid!(span, "{message}");
         }

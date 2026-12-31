@@ -611,35 +611,6 @@ impl Signature {
         }
         sql.render.apply(name, &args)
     }
-
-    pub(super) fn differential_privacy_text(&self, name: &str) -> String {
-        let args = self
-            .params
-            .iter()
-            .map(|param| {
-                let ty = param.ty.user_facing_name();
-                let named = match param.callable_name() {
-                    Some(name) => format!("{name} => {ty}"),
-                    None => ty,
-                };
-                match param.cardinality {
-                    ArgumentCardinality::Required => named,
-                    ArgumentCardinality::Optional => format!("[{named}]"),
-                    ArgumentCardinality::Repeated => format!("[{named}, ...]"),
-                }
-            })
-            .collect::<Vec<_>>();
-        let call = if name == "COUNT(*)" {
-            if args.is_empty() {
-                name.to_string()
-            } else {
-                format!("COUNT(*, {})", args.join(", "))
-            }
-        } else {
-            format!("{name}({})", args.join(", "))
-        };
-        format!("{call} -> {}", self.ret.user_facing_name())
-    }
 }
 
 /// An argument that is not an expression.
