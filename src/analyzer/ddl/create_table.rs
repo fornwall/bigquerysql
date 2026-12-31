@@ -206,9 +206,10 @@ impl Analyzer<'_> {
                 ast.column_option_target,
                 &[],
             )?;
-            let index = ColumnIndex::of_definitions(&column_definition_list);
-            primary_key = self.resolve_primary_key(elements, &index)?;
-            foreign_key_list = self.resolve_foreign_keys(elements, &index)?;
+            let columns = column_definition_list.iter();
+            let columns = Vec::from_iter(columns.map(|column| (&*column.name, &column.ty)));
+            primary_key = self.resolve_primary_key(elements, &columns)?;
+            foreign_key_list = self.resolve_foreign_keys(elements, &columns)?;
         } else if (ast.query.is_some() || ast.option_target == OptionTarget::ExternalTable)
             && let Some(word) = constraint_without_columns(elements)
         {

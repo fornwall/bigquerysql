@@ -18,7 +18,6 @@ mod view;
 pub(super) use columns::{column_attributes, resolve_column_collation, resolve_default_collation};
 pub(crate) use create_table::reject_malformed_created_name;
 pub(super) use create_table::{CreateTableClauses, reject_replacing_a_snapshot};
-pub(super) use keys::ColumnIndex;
 pub(super) use model::reject_malformed_model;
 pub(crate) use partitioning::is_constant_expression;
 pub(super) use query_output::{AssignedColumn, CREATE_AS_PRODUCER, QueryProducer};

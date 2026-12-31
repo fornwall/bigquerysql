@@ -5,7 +5,7 @@ impl Analyzer<'_> {
     pub(super) fn resolve_primary_key(
         &mut self,
         elements: &[ast::TableElement],
-        index: &ColumnIndex,
+        columns: &[(&str, &Type)],
     ) -> Result<Option<r::PrimaryKey>> {
         const MULTIPLE: &str = "Multiple PRIMARY KEY definitions found in CREATE TABLE";
         let mut key: Option<r::PrimaryKey> = None;
@@ -18,7 +18,7 @@ impl Analyzer<'_> {
                     if key.is_some() {
                         reject!(pk.span, "{MULTIPLE}");
                     }
-                    key = Some(self.resolve_primary_key_spec(pk, index)?);
+                    key = Some(self.resolve_primary_key_spec(pk, columns)?);
                 }
                 ast::TableElement::Column(column) => {
                     let mut attributes =
@@ -35,8 +35,7 @@ impl Analyzer<'_> {
                         reject!(column.span, "{MULTIPLE}");
                     }
                     self.defer_primary_key_error(enforced, false);
-                    let offset = index
-                        .find(&column.name.name)
+                    let offset = column_offset(columns, &column.name.name)
                         .expect("a column attribute belongs to a column of the list");
                     key = Some(r::PrimaryKey {
                         column_offset_list: vec![offset],
@@ -51,7 +50,7 @@ impl Analyzer<'_> {
     pub(crate) fn resolve_primary_key_spec(
         &mut self,
         pk: &ast::PrimaryKey,
-        index: &ColumnIndex,
+        columns: &[(&str, &Type)],
     ) -> Result<r::PrimaryKey> {
         let mut column_offset_list = Vec::new();
         let mut column_name_list: Vec<String> = Vec::new();
@@ -65,10 +64,10 @@ impl Analyzer<'_> {
                 );
             }
             column_name_list.push(element.name.name.to_string());
-            if index.is_empty() {
+            if columns.is_empty() {
                 continue;
             }
-            let Some(offset) = index.find(&element.name.name) else {
+            let Some(offset) = column_offset(columns, &element.name.name) else {
                 return Err(not_found!(
                     element.span,
                     "Unsupported primary key column {} either does not exist or is a \
@@ -130,18 +129,18 @@ impl Analyzer<'_> {
     pub(super) fn resolve_foreign_keys(
         &mut self,
         elements: &[ast::TableElement],
-        index: &ColumnIndex,
+        columns: &[(&str, &Type)],
     ) -> Result<Vec<r::ForeignKey>> {
         let mut out: Vec<r::ForeignKey> = Vec::new();
         let mut names = NameSet::default();
         for element in elements {
-            let mut resolved: Vec<(r::ForeignKey, Option<&ast::Identifier>, Span)> = Vec::new();
+            let mut resolved = Vec::new();
             match element {
                 ast::TableElement::Constraint(c) => {
                     let ast::TableConstraint::ForeignKey(fk) = &**c else {
                         continue;
                     };
-                    let key = self.resolve_foreign_key_table_constraint(fk, index)?;
+                    let key = self.resolve_foreign_key_table_constraint(fk, columns)?;
                     resolved.push((key, fk.constraint_name.as_ref(), fk.span));
                 }
                 ast::TableElement::Column(column) => {
@@ -160,13 +159,13 @@ impl Analyzer<'_> {
                                 "Foreign key definition must include exactly one column name"
                             );
                         }
-                        let key = self.resolve_foreign_key_reference(
+                        let key = self.resolve_foreign_key(
                             constraint_name.as_ref(),
                             std::slice::from_ref(&column.name),
                             reference,
-                            index,
+                            None,
+                            columns,
                         )?;
-                        self.defer_foreign_key_error(&key, reference, false);
                         resolved.push((key, constraint_name.as_ref(), *span));
                     }
                 }
@@ -186,26 +185,24 @@ impl Analyzer<'_> {
     pub(crate) fn resolve_foreign_key_table_constraint(
         &mut self,
         fk: &ast::ForeignKey,
-        index: &ColumnIndex,
+        columns: &[(&str, &Type)],
     ) -> Result<r::ForeignKey> {
-        let key = self.resolve_foreign_key_reference(
+        self.resolve_foreign_key(
             fk.constraint_name.as_ref(),
             &fk.columns,
             &fk.reference,
-            index,
-        )?;
-        let options =
-            self.resolve_options_list(fk.options.as_ref(), OptionTarget::TableConstraint)?;
-        self.defer_foreign_key_error(&key, &fk.reference, !options.is_empty());
-        Ok(key)
+            fk.options.as_ref(),
+            columns,
+        )
     }
 
-    fn resolve_foreign_key_reference(
-        &self,
+    fn resolve_foreign_key(
+        &mut self,
         constraint_name: Option<&ast::Identifier>,
         referencing: &[ast::Identifier],
         reference: &ast::ForeignKeyReference,
-        index: &ColumnIndex,
+        options: Option<&ast::OptionsList>,
+        columns: &[(&str, &Type)],
     ) -> Result<r::ForeignKey> {
         let referenced = &reference.columns;
         if referencing.len() != referenced.len() {
@@ -235,7 +232,7 @@ impl Analyzer<'_> {
             if !seen_referenced.insert(&to.name) {
                 reject!(to.span, "Duplicate referenced column name");
             }
-            let Some(offset) = index.find(&from.name) else {
+            let Some(offset) = column_offset(columns, &from.name) else {
                 return Err(not_found!(
                     from.span,
                     "Unsupported foreign key column {} either does not exist or is a \
@@ -243,9 +240,9 @@ impl Analyzer<'_> {
                     from.name
                 ));
             };
-            let referencing = &index.entries[offset];
+            let (name, referencing_type) = columns[offset];
             key.referencing_column_offset_list.push(offset);
-            key.referencing_column_list.push(referencing.0.to_string());
+            key.referencing_column_list.push(name.to_string());
 
             let mut matches = table
                 .columns
@@ -271,7 +268,6 @@ impl Analyzer<'_> {
             };
             key.referenced_column_offset_list.push(referenced_offset);
 
-            let referencing_type = referencing.1;
             let referenced_type = &table.columns[referenced_offset].ty;
             if !supports_equality(referencing_type, referenced_type) {
                 if !types::supports_equality(referencing_type) {
@@ -291,6 +287,8 @@ impl Analyzer<'_> {
                 );
             }
         }
+        let options = self.resolve_options_list(options, OptionTarget::TableConstraint)?;
+        self.defer_foreign_key_error(&key, reference, !options.is_empty());
         Ok(key)
     }
 }
@@ -328,39 +326,9 @@ fn unreferenced_primary_key(key: &r::ForeignKey) -> Option<Error> {
     })
 }
 
-pub(crate) struct ColumnIndex<'a> {
-    entries: Vec<(&'a str, &'a Type)>,
-}
-
-impl<'a> ColumnIndex<'a> {
-    pub(super) fn of_definitions(definitions: &'a [r::ColumnDefinition]) -> ColumnIndex<'a> {
-        ColumnIndex {
-            entries: definitions
-                .iter()
-                .map(|cd| (cd.name.as_str(), &cd.ty))
-                .collect(),
-        }
-    }
-
-    pub(crate) fn of_table(table: &'a dyn crate::catalog::Table) -> ColumnIndex<'a> {
-        ColumnIndex {
-            entries: table
-                .columns
-                .iter()
-                .map(|c| (c.name.as_ref(), &c.ty))
-                .collect(),
-        }
-    }
-
-    fn is_empty(&self) -> bool {
-        self.entries.is_empty()
-    }
-
-    fn find(&self, name: &str) -> Option<usize> {
-        self.entries
-            .iter()
-            .rposition(|(n, _)| n.eq_ignore_case(name))
-    }
+/// Where the last of `columns` with this name is.
+fn column_offset(columns: &[(&str, &Type)], name: &str) -> Option<usize> {
+    columns.iter().rposition(|(it, _)| it.eq_ignore_case(name))
 }
 
 fn supports_equality(a: &Type, b: &Type) -> bool {

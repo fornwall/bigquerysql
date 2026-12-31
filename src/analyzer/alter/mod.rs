@@ -1,6 +1,6 @@
 mod columns;
 
-use super::ddl::{ColumnIndex, identifier_vector, resolve_default_collation};
+use super::ddl::{identifier_vector, resolve_default_collation};
 use super::*;
 use crate::bigquery::field_name::stored_field_name_error;
 use crate::bigquery::option_setting::{option_of_another_entity, option_of_unpartitioned_table};
@@ -348,7 +348,11 @@ impl Analyzer<'_> {
         table: Option<&dyn crate::catalog::Table>,
         span: Span,
     ) -> Result<r::Constraint> {
-        match (constraint, table.map(ColumnIndex::of_table)) {
+        let columns = table.map(|table| {
+            let columns = table.columns.iter();
+            Vec::from_iter(columns.map(|column| (&*column.name, &column.ty)))
+        });
+        match (constraint, columns) {
             (ast::TableConstraint::Check(_), _) => {
                 Err(invalid!(span, "CHECK CONSTRAINT is not supported"))
             }
