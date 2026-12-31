@@ -121,20 +121,6 @@ pub trait UserDefinedFunction: std::any::Any + Send + Sync {
     }
 }
 
-impl std::ops::Deref for dyn UserDefinedFunction {
-    type Target = SimpleFunction;
-
-    fn deref(&self) -> &SimpleFunction {
-        self.definition()
-    }
-}
-
-impl fmt::Debug for dyn UserDefinedFunction {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        self.name_path.fmt(f)
-    }
-}
-
 /// The name, the signature and the body of a user-defined function.
 #[derive(Debug, Clone)]
 pub struct SimpleFunction {
@@ -176,12 +162,6 @@ impl SimpleFunction {
             is_temporary: false,
             resolved_body: None,
         }
-    }
-}
-
-impl UserDefinedFunction for SimpleFunction {
-    fn definition(&self) -> &SimpleFunction {
-        self
     }
 }
 

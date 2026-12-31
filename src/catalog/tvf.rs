@@ -1,5 +1,3 @@
-use std::fmt;
-
 use std::sync::Arc;
 
 use super::{Column, TemplatedFunctionBody};
@@ -147,20 +145,6 @@ pub trait TableValuedFunction: std::any::Any + Send + Sync {
     }
 }
 
-impl std::ops::Deref for dyn TableValuedFunction {
-    type Target = SimpleTableValuedFunction;
-
-    fn deref(&self) -> &SimpleTableValuedFunction {
-        self.definition()
-    }
-}
-
-impl fmt::Debug for dyn TableValuedFunction {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        self.name_path.fmt(f)
-    }
-}
-
 /// The name, the signature and the output of a table-valued function.
 #[derive(Debug, Clone)]
 pub struct SimpleTableValuedFunction {
@@ -207,11 +191,5 @@ impl SimpleTableValuedFunction {
             .map(|output| input.iter().any(|column| column.name == output.name));
         let is_ambiguous = repeats.any(|repeats| repeats);
         (!is_ambiguous).then(|| [input, &self.output_columns].concat())
-    }
-}
-
-impl TableValuedFunction for SimpleTableValuedFunction {
-    fn definition(&self) -> &SimpleTableValuedFunction {
-        self
     }
 }

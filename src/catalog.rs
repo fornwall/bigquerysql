@@ -19,8 +19,9 @@ use std::sync::Arc;
 mod failure;
 pub use failure::CatalogFailure;
 
-macro_rules! downcast_catalog_objects {
-    ($($object:ident),*) => {$(
+/// Implements what the objects of a catalog have in common. Each prints as its name.
+macro_rules! catalog_objects {
+    ($($object:ident: $definition:ident by $name:ident),* $(,)?) => {$(
         impl dyn $object {
             /// This object as the type `T` that the catalog returned, or `None` if it is
             /// of another type.
@@ -29,10 +30,33 @@ macro_rules! downcast_catalog_objects {
             }
         }
 
+        impl std::ops::Deref for dyn $object {
+            type Target = $definition;
+
+            fn deref(&self) -> &$definition {
+                self.definition()
+            }
+        }
+
+        impl fmt::Debug for dyn $object {
+            fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                self.$name.fmt(f)
+            }
+        }
+
+        impl $object for $definition {
+            fn definition(&self) -> &$definition {
+                self
+            }
+        }
     )*};
 }
 
-downcast_catalog_objects!(Table, TableValuedFunction, UserDefinedFunction);
+catalog_objects! {
+    Table: SimpleTable by name,
+    TableValuedFunction: SimpleTableValuedFunction by name_path,
+    UserDefinedFunction: SimpleFunction by name_path,
+}
 
 mod graph;
 mod model;
@@ -82,13 +106,13 @@ pub use crate::function::{
 /// /// A table as your metadata store describes it.
 /// #[derive(Debug)]
 /// struct StoredTable {
-///     schema: SimpleTable,
+///     definition: SimpleTable,
 ///     owner: String,
 /// }
 ///
 /// impl Table for StoredTable {
-///     fn schema(&self) -> &SimpleTable {
-///         &self.schema
+///     fn definition(&self) -> &SimpleTable {
+///         &self.definition
 ///     }
 /// }
 ///
@@ -113,7 +137,7 @@ pub use crate::function::{
 ///
 /// let columns = vec![Column::new("id", Type::Int64), Column::new("total", Type::Numeric)];
 /// let orders = StoredTable {
-///     schema: SimpleTable::new("orders", columns),
+///     definition: SimpleTable::new("orders", columns),
 ///     owner: "sales".into(),
 /// };
 /// let catalog = Metadata {
@@ -430,26 +454,12 @@ impl std::error::Error for CatalogError {
     }
 }
 
-/// A table, view or other relation of a [`Catalog`]. Analysis reads its [`schema`](Self::schema),
-/// whose fields a `dyn Table` dereferences to; anything else that the implementing type holds
-/// is the catalog's own.
+/// A table, view or other relation of a [`Catalog`]. Analysis reads its
+/// [`definition`](Self::definition), whose fields a `dyn Table` dereferences to; anything else that
+/// the implementing type holds is the catalog's own.
 pub trait Table: Any + Send + Sync {
     /// What analysis reads of the table.
-    fn schema(&self) -> &SimpleTable;
-}
-
-impl std::ops::Deref for dyn Table {
-    type Target = SimpleTable;
-
-    fn deref(&self) -> &SimpleTable {
-        self.schema()
-    }
-}
-
-impl fmt::Debug for dyn Table {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        self.name.fmt(f)
-    }
+    fn definition(&self) -> &SimpleTable;
 }
 
 /// The kind of object a [`Table`] handle stands for, which BigQuery-specific checks consult.
@@ -772,12 +782,6 @@ impl SimpleTable {
             Some(dataset) => format!("{}.{}", dataset.as_ref(), self.name),
             None => self.name.clone(),
         }
-    }
-}
-
-impl Table for SimpleTable {
-    fn schema(&self) -> &SimpleTable {
-        self
     }
 }
 

@@ -7,6 +7,7 @@ and what is new. How each answer moved closer to BigQuery's is in the history of
 
 ### Changed
 
+- `Table::definition` is the new name of `Table::schema`, as with the functions of a catalog.
 - `ExpressionEvaluation::Unknown` tells a value that needs no query, but a variable that is not known,
   from a `Deferred` one.
 - `MergeWhen::action` holds what a clause of a `MERGE` does with the columns, row or items of that
