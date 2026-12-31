@@ -1,4 +1,3 @@
-use crate::ascii::AsciiCase as _;
 use crate::ast::{Identifier, IndexType, StatementKind, ViewKind};
 
 macro_rules! statement_types {
@@ -69,9 +68,15 @@ impl StatementType {
     /// The type of the statement that does what `verb` says to an `object` such as a `MATERIALIZED
     /// VIEW`; `None` if BigQuery has no such statement.
     pub(crate) fn of(verb: &str, object: &str) -> Option<Self> {
-        let words = format!("{verb}{object}").replace([' ', '_'], "");
+        let letters = verb.bytes().chain(object.bytes());
+        let letters = letters.filter(|byte| !matches!(byte, b' ' | b'_'));
+        let length = letters.clone().count();
         let mut all = Self::ALL.iter();
-        all.find_map(|(name, ty)| name.eq_ignore_case(&words).then_some(*ty))
+        let (_, ty) = all.find(|(name, _)| {
+            name.len() == length
+                && (name.bytes().zip(letters.clone())).all(|(a, b)| a.eq_ignore_ascii_case(&b))
+        })?;
+        Some(*ty)
     }
 }
 
