@@ -9,6 +9,8 @@ and what is new. How each answer moved closer to BigQuery's is in the history of
 
 - `ExpressionEvaluation::Unknown` tells a value that needs no query, but a variable that is not known,
   from a `Deferred` one.
+- `MergeWhen::action` holds what a clause of a `MERGE` does with the columns, row or items of that
+  action, in place of `action_type` and three lists; `MergeActionType` is gone.
 
 ### Added
 

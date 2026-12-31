@@ -378,7 +378,7 @@ enum_values! {
     ast::DropMode, ast::EdgeOrientation, ast::ForeignKeyAction, ast::ForeignKeyMatch,
     ast::GraphLabelOp, ast::GraphPathModeKind, ast::HavingModifierKind, ast::LoadInsertionMode,
     ast::MergeMatchType, ast::SampleUnit, ast::SqlSecurity, r::GraphPathSearchPrefix,
-    r::MergeActionType, r::NullOrderMode, r::RecursiveSetOperationType,
+    r::NullOrderMode, r::RecursiveSetOperationType,
     r::SetOperationColumnMatchMode, r::SetOperationType, r::SubqueryType,
 }
 
@@ -841,9 +841,6 @@ trees! {
     }
     InsertRow("InsertRow") |row| { value_list }
     UpdateItem("UpdateItem") |item| { target, set_value }
-    MergeWhen("MergeWhen") |when| {
-        match_type, match_expr, action_type, insert_column_list?, insert_row, update_item_list
-    }
     PivotColumn("PivotColumn") |column| { column, pivot_expr_index, pivot_value_index }
     UnpivotArg("UnpivotArg") |argument| { column_list }
     MatchRecognizeVariableDefinition("MatchRecognizeVariableDefinition") |definition| {
@@ -872,6 +869,21 @@ trees! {
     GroupingSetMultiColumn("GroupingSetMultiColumn") |columns| { column_list }
     AggregateHavingModifier("AggregateHavingModifier") |modifier| {
         kind, having_expr = &modifier.expr
+    }
+}
+
+impl Tree for r::MergeWhen {
+    fn node(&self) -> Node {
+        let node = node!("MergeWhen", self; match_type, match_expr);
+        match &self.action {
+            r::MergeAction::Insert { column_list, row } => fields!(
+                node; action_type = text("INSERT"), insert_column_list? = column_list, insert_row = row
+            ),
+            r::MergeAction::Update(items) => {
+                fields!(node; action_type = text("UPDATE"), update_item_list = items)
+            }
+            r::MergeAction::Delete => fields!(node; action_type = text("DELETE")),
+        }
     }
 }
 

@@ -222,7 +222,7 @@ node_parts! {
     GraphExpandJoinKey, GraphExpandValue, GraphGetElementProperty, GraphLabelExpr, GraphLinearScan,
     GraphMakeArrayVariable, GraphNodeScan, GraphPathPatternQuantifier, GraphPathScan,
     GraphPatternScan, GraphRefScan, GraphTableScan, IdentityColumn, InsertSource, JoinScan,
-    KeyColumnRef, LikeTable, LimitOffsetScan, LoadedPartitions, MatchRecognizeScan, OrderByScan, PivotExpr,
+    KeyColumnRef, LikeTable, LimitOffsetScan, LoadedPartitions, MatchRecognizeScan, MergeAction, OrderByScan, PivotExpr,
     PivotScan, PrivacyAggregateScan, ProcedureSignatureArgument,
     ProjectScan, RecursiveRefScan, RecursiveScan, RelationArgument, RelationArgumentScan,
     SampleScan, SetOperationScan, SubqueryExpr, TableValuedFunctionIdentity, TvfScan, UnpivotScan,

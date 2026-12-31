@@ -1,6 +1,5 @@
 use super::*;
 use crate::bigquery::statement_type::StatementCategory;
-use crate::labelled_enum::labelled_enum;
 
 tree_types! {
     /// A query statement, or the query whose result another statement stores or exports.
@@ -83,10 +82,18 @@ tree_types! {
         pub match_type: MergeMatchType,
         /// The clause's `AND` condition.
         pub match_expr: Option<Expr>,
-        pub action_type: MergeActionType,
-        pub insert_column_list: Vec<ResolvedColumn> as read,
-        pub insert_row: Option<InsertRow>,
-        pub update_item_list: Vec<UpdateItem>,
+        pub action: MergeAction,
+    }
+
+    /// What a `WHEN` clause of a `MERGE` does.
+    pub enum MergeAction {
+        Insert {
+            /// The target columns, in the order of the values of `row`.
+            column_list: Vec<ResolvedColumn> as read,
+            row: InsertRow,
+        },
+        Update(Vec<UpdateItem>),
+        Delete,
     }
 
     /// One `SET target = value` of an `UPDATE` or `MERGE`.
@@ -303,17 +310,6 @@ pub enum TransactionCommand {
     Begin,
     Commit,
     Rollback,
-}
-
-labelled_enum! {
-    /// The action of a `MERGE` `WHEN` clause.
-    #[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
-    pub enum MergeActionType {
-        Insert => "INSERT",
-        Update => "UPDATE",
-        Delete => "DELETE",
-    }
-    pub fn label(self) -> &'static str;
 }
 
 impl ResolvedOption {

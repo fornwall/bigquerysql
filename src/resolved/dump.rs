@@ -281,7 +281,7 @@ enums! {
     DeterminismLevel unless Unspecified, DropMode unless Unspecified, EdgeOrientation,
     ErrorMode unless DefaultErrorMode, FrameUnit, GapFillMethod, GeneratedMode unless Always, GraphLabelOp, GraphPathModeKind,
     GraphPathSearchPrefix, HavingModifierKind, IndexType, JoinType, LoadInsertionMode,
-    MergeActionType, MergeMatchType, NodeSource, NullHandlingModifier unless DefaultNullHandling,
+    MergeMatchType, NodeSource, NullHandlingModifier unless DefaultNullHandling,
     NullOrderMode unless Unspecified, PrivacyMode, ProcedureParameterMode unless NotSet,
     RecursiveSetOperationType, RowPatternAnchor, RowPatternOp, SampleUnit,
     SchemaObjectKind,

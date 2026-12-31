@@ -389,7 +389,7 @@ UPDATE deep SET j=[] WHERE FALSE
     update_item_list: target=ColumnRef(deep.j#4 JSON)
       set_value: Value Literal(Json("[]"), JSON)
 MERGE deep T USING KeyValue S ON FALSE WHEN NOT MATCHED THEN INSERT (j) VALUES ([])
-  tree: when_clause_list: match_type=NotMatchedByTarget action_type=Insert insert_column_list=[deep.j#4]
+  tree: when_clause_list: match_type=NotMatchedByTarget action=Insert column_list=[deep.j#4]
   tree: value_list: Value Literal(Json("[]"), JSON)
 
 # Delete resolves into a delete statement
@@ -425,8 +425,8 @@ UPDATE deep SET st.b.c = 1, st.b.d = 'x' WHERE n = 0
 MERGE deep T USING KeyValue S ON T.n = S.Key WHEN MATCHED THEN UPDATE SET T.st.a = S.Key
   tree: MergeStmt merge_expr=FunctionCall($equal, args=[ColumnRef(deep.n#1 INT64), ColumnRef(KeyValue.Key#5 INT64)], BOOL)
     table_scan: table=deep path=deep alias=T column_list=[deep.n#1, deep.st#2] column_index_list=[0, 1]
-    when_clause_list: match_type=Matched action_type=Update
-      update_item_list: target=GetStructField(ColumnRef(deep.st#2 STRUCT<a INT64, b STRUCT<c INT64, d STRING>>), 0, INT64)
+    when_clause_list: match_type=Matched action=Update
+      UpdateItem target=GetStructField(ColumnRef(deep.st#2 STRUCT<a INT64, b STRUCT<c INT64, d STRING>>), 0, INT64)
         set_value: Value ColumnRef(KeyValue.Key#5 INT64)
     from_scan: TableScan table=KeyValue path=KeyValue alias=S column_list=[KeyValue.Key#5] column_index_list=[0]
 
@@ -483,22 +483,22 @@ INSERT INTO KeyValue VALUES (1, 'a')
 MERGE KeyValue T USING KeyValue S ON T.Key = S.Key WHEN MATCHED THEN UPDATE SET Value = S.Value WHEN NOT MATCHED THEN INSERT (Key, Value) VALUES (S.Key, S.Value) WHEN NOT MATCHED BY SOURCE AND T.Key > 0 THEN DELETE
   tree: MergeStmt merge_expr=FunctionCall($equal, args=[ColumnRef(KeyValue.Key#1 INT64), ColumnRef(KeyValue.Key#3 INT64)], BOOL)
     table_scan: table=KeyValue path=KeyValue alias=T column_list=[KeyValue.Key#1, KeyValue.Value#2] column_index_list=[0, 1]
-    when_clause_list: match_type=Matched action_type=Update
-      update_item_list: target=ColumnRef(KeyValue.Value#2 STRING)
+    when_clause_list: match_type=Matched action=Update
+      UpdateItem target=ColumnRef(KeyValue.Value#2 STRING)
         set_value: Value ColumnRef(KeyValue.Value#4 STRING)
-    when_clause_list: match_type=NotMatchedByTarget action_type=Insert insert_column_list=[KeyValue.Key#1, KeyValue.Value#2]
-      insert_row:
+    when_clause_list: match_type=NotMatchedByTarget action=Insert column_list=[KeyValue.Key#1, KeyValue.Value#2]
+      row:
         value_list: Value ColumnRef(KeyValue.Key#3 INT64)
         value_list: Value ColumnRef(KeyValue.Value#4 STRING)
-    when_clause_list: match_type=NotMatchedBySource match_expr=FunctionCall($greater, args=[ColumnRef(KeyValue.Key#1 INT64), Literal(Int64(0), INT64)], BOOL) action_type=Delete
+    when_clause_list: match_type=NotMatchedBySource match_expr=FunctionCall($greater, args=[ColumnRef(KeyValue.Key#1 INT64), Literal(Int64(0), INT64)], BOOL) action=Delete
     from_scan: TableScan table=KeyValue path=KeyValue alias=S column_list=[KeyValue.Key#3, KeyValue.Value#4] column_index_list=[0, 1]
 
 # Merge insert row matches the explicit form
 MERGE KeyValue T USING KeyValue S ON T.Key = S.Key WHEN NOT MATCHED THEN INSERT (Key, Value) VALUES (S.Key, S.Value)
-  tree: insert_column_list=[KeyValue.Key#1, KeyValue.Value#2]
+  tree: action=Insert column_list=[KeyValue.Key#1, KeyValue.Value#2]
   tree: value_list: Value ColumnRef(KeyValue.Value#4 STRING)
 MERGE KeyValue T USING KeyValue S ON T.Key = S.Key WHEN NOT MATCHED THEN INSERT ROW
-  tree: insert_column_list=[KeyValue.Key#1, KeyValue.Value#2]
+  tree: action=Insert column_list=[KeyValue.Key#1, KeyValue.Value#2]
   tree: value_list: Value ColumnRef(KeyValue.Value#4 STRING)
 
 # A correlated subquery in a merge clause is refused after resolution

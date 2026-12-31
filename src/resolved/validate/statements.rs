@@ -270,14 +270,14 @@ impl Validator<'_> {
             if let Some(expr) = &when.match_expr {
                 self.check_expr_type("match_expr", expr, &Type::Bool);
             }
-            if let Some(row) = &when.insert_row {
-                check_len! { self,
-                    "insert_column_list": when.insert_column_list,
-                    "insert_row.value_list": row.value_list
+            match &when.action {
+                MergeAction::Insert { column_list, row } => {
+                    check_len! { self, "column_list": column_list, "value_list": row.value_list }
+                    self.check_produced("inserts into", column_list, &target);
                 }
+                MergeAction::Update(items) => self.check_update_targets(items, &target),
+                MergeAction::Delete => {}
             }
-            self.check_produced("inserts into", &when.insert_column_list, &target);
-            self.check_update_targets(&when.update_item_list, &target);
         }
     }
 

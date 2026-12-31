@@ -57,7 +57,7 @@ INSERT INTO open VALUES(1)
 INSERT INTO generated VALUES(1, 2)
   tree: insert_column_list=[generated.a#1, generated.b#3]
 MERGE generated t USING source_pair s ON false WHEN NOT MATCHED THEN INSERT ROW
-  tree: when_clause_list: match_type=NotMatchedByTarget action_type=Insert insert_column_list=[generated.a#1, generated.b#3]
+  tree: when_clause_list: match_type=NotMatchedByTarget action=Insert column_list=[generated.a#1, generated.b#3]
 
 # DEFAULT is a value like any other
 UPDATE generated SET computed = DEFAULT WHERE true

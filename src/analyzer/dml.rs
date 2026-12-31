@@ -363,7 +363,9 @@ impl Analyzer<'_> {
         }
         // BigQuery reads the columns that the clauses update before those that they insert.
         for clause in &when_clause_list {
-            self.defer_inserted_partition_column(&table_scan, &clause.insert_column_list, "clause");
+            if let r::MergeAction::Insert { column_list, .. } = &clause.action {
+                self.defer_inserted_partition_column(&table_scan, column_list, "clause");
+            }
         }
         Ok(r::Statement::Merge(r::MergeStmt {
             table_scan,
@@ -410,42 +412,36 @@ impl Analyzer<'_> {
             );
         }
 
-        let mut when = r::MergeWhen {
-            match_type,
-            match_expr,
-            action_type: r::MergeActionType::Delete,
-            insert_column_list: Vec::new(),
-            insert_row: None,
-            update_item_list: Vec::new(),
-        };
-        match &clause.action.kind {
+        let action = match &clause.action.kind {
             ast::MergeActionKind::Update(items) => {
-                when.action_type = r::MergeActionType::Update;
-                when.update_item_list = self.resolve_update_items(
+                let items = self.resolve_update_items(
                     items,
                     table_scan,
                     target_scope,
                     visible_scope,
                     false,
                 )?;
-                for item in &when.update_item_list {
+                for item in &items {
                     self.defer_correlated_subquery(Node::DmlValue(&item.set_value), "UPDATE");
                 }
+                r::MergeAction::Update(items)
             }
             ast::MergeActionKind::Insert { columns, row } => {
-                when.action_type = r::MergeActionType::Insert;
-                let inserted = match columns {
+                let column_list = match columns {
                     None => writable_columns(table_scan, target_scope, clause.action.span)?,
                     Some(list) => listed_columns(list.iter(), None, table_scan, target_scope)?,
                 };
-                let row = self.resolve_merge_insert_row(row, &inserted, source_scope)?;
+                let row = self.resolve_merge_insert_row(row, &column_list, source_scope)?;
                 self.defer_correlated_subquery(Node::InsertRow(&row), "INSERT");
-                when.insert_column_list = inserted;
-                when.insert_row = Some(row);
+                r::MergeAction::Insert { column_list, row }
             }
-            ast::MergeActionKind::Delete => {}
-        }
-        Ok(when)
+            ast::MergeActionKind::Delete => r::MergeAction::Delete,
+        };
+        Ok(r::MergeWhen {
+            match_type,
+            match_expr,
+            action,
+        })
     }
 
     fn defer_inserted_partition_column(
