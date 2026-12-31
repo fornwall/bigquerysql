@@ -125,12 +125,12 @@ impl Parser<'_> {
             return None;
         }
         self.eat_span(kw::AT).map(|start| {
-            self.comma_list_in_parens(|p| {
+            let (arguments, _) = self.comma_list_in_parens(|p| {
                 p.parse_identifier();
                 p.expect(TokenKind::FatArrow);
                 p.parse_expr(0)
             });
-            self.not_supported("AtVersionClause", start, Vec::new())
+            self.not_supported("AtVersionClause", start, arguments)
         })
     }
 

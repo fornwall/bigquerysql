@@ -128,7 +128,7 @@ impl Parser<'_> {
         let span = expr.span_with_parentheses().to(ctor.span());
         if is_update_call {
             let start = expr.span_with_parentheses();
-            let constructor = self.not_supported("UpdateConstructor", start, vec![expr, ctor]);
+            let constructor = self.not_supported("UpdateConstructor", start, (expr, ctor));
             return Expr::NotSupported(constructor);
         }
         Expr::BracedConstructorExtendedExpr {

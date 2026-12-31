@@ -156,7 +156,7 @@ impl Parser<'_> {
         self.expect(TokenKind::LParen);
         self.expect(TokenKind::RParen);
         self.expect_all(&[kw::AS, kw::GROUP, kw::ROWS]);
-        let entry = self.not_supported("AliasedGroupRows", name.span, Vec::new());
+        let entry = self.not_supported("AliasedGroupRows", name.span, name);
         WithClauseEntry::GroupRows(entry)
     }
 

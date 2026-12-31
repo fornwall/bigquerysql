@@ -101,8 +101,8 @@ impl Parser<'_> {
             definition: self.parse_column_definition(true),
             position: self.at([kw::PRECEDING, kw::FOLLOWING]).then(|| {
                 let start = self.bump();
-                self.parse_identifier();
-                self.not_supported("ColumnPosition", start, Vec::new())
+                let column = self.parse_identifier();
+                self.not_supported("ColumnPosition", start, column)
             }),
             fill: self.eat(kw::FILL).then(|| {
                 self.expect(kw::USING);

@@ -406,6 +406,7 @@ mod tests {
         ("SELECT 1 AS k |> WITH t AS (SELECT 1 AS k)) AND EXISTS(SELECT * FROM t", &["t"]),
         ("SELECT 1 |> WITH t AS (SELECT 1 AS k), u AS (SELECT * FROM t) |> CROSS JOIN u", &[]),
         ("FROM (SELECT 1 AS x) |> RECURSIVE UNION ALL (FROM r |> WHERE x < 5) AS r", &[]),
+        ("SELECT 1 |> TEE (|> WITH t AS (SELECT 1)) |> CROSS JOIN t", &["t"]),
         // A path rooted in a range variable reads no table. A table subquery and the arguments of a
         // table function see the variables outside its query block, but not those beside it.
         ("SELECT * FROM UNNEST([STRUCT([1] AS a)]) x, x.a", &[]),
@@ -425,6 +426,8 @@ mod tests {
          &["ds.source", "s.b"]),
         ("SELECT 1 FROM ds.source s |> AS t |> CROSS JOIN s.arr |> CROSS JOIN t.arr",
          &["ds.source", "s.arr"]),
+        ("FROM ds.source |> TEE (|> AS s |> CROSS JOIN s.arr) |> CROSS JOIN s.b", &["ds.source", "s.b"]),
+        ("FROM ds.source |> IF TRUE THEN (|> AS s) |> CROSS JOIN s.arr", &["ds.source"]),
         ("SELECT * FROM ds.source s UNION ALL SELECT * FROM s.arr", &["ds.source", "s.arr"]),
         // The names an offset or postfix operator gives are no range variables here.
         ("SELECT * FROM UNNEST([1]) x WITH OFFSET AS p, p.arr", &["p.arr"]),
@@ -448,6 +451,8 @@ mod tests {
         }
         let update = "UPDATE ds.target SET a = (SELECT x.a FROM x.arr) FROM ds.source x WHERE true";
         assert_eq!(paths(update), ["ds.source"]);
+        let delete = "DELETE ds.target USING ds.source s WHERE EXISTS(SELECT 1 FROM s.arr)";
+        assert_eq!(paths(delete), ["ds.source"]);
         let merge = "MERGE ds.target t USING ds.source s ON t.a = s.a \
                      WHEN MATCHED AND EXISTS(SELECT 1 FROM s.arr) THEN DELETE";
         assert_eq!(paths(merge), ["ds.source"]);

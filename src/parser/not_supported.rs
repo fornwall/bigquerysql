@@ -8,18 +8,18 @@ impl Parser<'_> {
         &self,
         name: &'static str,
         start: Span,
-        operands: Vec<Expr>,
+        content: impl Nodes + 'static,
     ) -> NotSupported {
         NotSupported {
             name,
-            operands,
+            content: Content(Box::new(content)),
             span: start.to(self.prev_span()),
         }
     }
 
     /// The statement from `start` up to the cursor, which GoogleSQL calls `name`.
     pub(super) fn statement_not_supported(&self, name: &'static str, start: Span) -> Statement {
-        self.not_supported(name, start, Vec::new()).into()
+        self.not_supported(name, start, ()).into()
     }
 
     pub(super) fn parse_start_batch(&mut self) -> Statement {

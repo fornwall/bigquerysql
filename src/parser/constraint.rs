@@ -20,8 +20,8 @@ impl Parser<'_> {
         if self.eat(kw::CHECK) {
             let (condition, _) = self.parse_expr_in_parens();
             self.parse_optional_constraint_enforcement();
-            self.parse_optional_options_list();
-            let check = self.not_supported("CheckConstraint", start, vec![condition]);
+            let content = (condition, self.parse_optional_options_list());
+            let check = self.not_supported("CheckConstraint", start, content);
             return TableConstraint::Check(check);
         }
         self.expect_or(kw::FOREIGN, &["CHECK", "PRIMARY"]);

@@ -85,16 +85,15 @@ impl Parser<'_> {
             },
             Some(kw::DESCRIBE) => |p| {
                 p.bump();
-                not_supported("PipeDescribe", Vec::new())
+                not_supported("PipeDescribe", ())
             },
             Some(kw::STATIC_DESCRIBE) => |p| {
                 p.bump();
-                not_supported("PipeStaticDescribe", Vec::new())
+                not_supported("PipeStaticDescribe", ())
             },
             Some(kw::FINISH) => |p| {
                 p.bump();
-                p.parse_optional_hint();
-                not_supported("PipeFinish", Vec::new())
+                not_supported("PipeFinish", p.parse_optional_hint())
             },
             Some(kw::PIVOT) => |p| Kind::Pivot(Box::new(p.parse_pivot_clause())),
             Some(kw::UNPIVOT) => |p| Kind::Unpivot(Box::new(p.parse_unpivot_clause())),
@@ -105,18 +104,12 @@ impl Parser<'_> {
                 Kind::With(Box::new(with_clause))
             },
             Some(kw::CREATE) => Self::parse_pipe_create_table,
-            Some(kw::INSERT) => |p| {
-                p.parse_pipe_insert();
-                not_supported("PipeInsert", Vec::new())
-            },
+            Some(kw::INSERT) => Self::parse_pipe_insert,
             Some(kw::LOG) => |p| {
                 p.bump();
-                p.parse_optional_hint();
+                let hint = p.parse_optional_hint();
                 let subpipeline = p.at(TokenKind::LParen).then(|| p.parse_subpipeline());
-                not_supported(
-                    "PipeLog",
-                    subpipeline.map(Expr::subquery).into_iter().collect(),
-                )
+                not_supported("PipeLog", (hint, subpipeline))
             },
             Some(kw::FORK) => |p| {
                 p.bump();
@@ -124,13 +117,13 @@ impl Parser<'_> {
                 if hint.is_none() && !p.at(TokenKind::LParen) {
                     p.fail_expected(&["(", "@ for hint"]);
                 }
-                not_supported("PipeFork", p.parse_subpipelines())
+                not_supported("PipeFork", (hint, p.parse_subpipelines()))
             },
             Some(kw::TEE) => |p| {
                 p.bump();
-                p.parse_optional_hint();
+                let hint = p.parse_optional_hint();
                 let subpipelines = p.at(TokenKind::LParen).then(|| p.parse_subpipelines());
-                not_supported("PipeTee", subpipelines.unwrap_or_default())
+                not_supported("PipeTee", (hint, subpipelines))
             },
             Some(kw::IF) => Self::parse_pipe_if,
             Some(kw::RECURSIVE) => Self::parse_pipe_recursive_union,
@@ -160,11 +153,11 @@ impl Parser<'_> {
 
     fn parse_pipe_export_data(&mut self) -> PipeOperatorKind {
         self.bump();
-        self.parse_export_data_target();
+        let target = self.parse_export_data_target();
         if self.at(kw::AS) {
             self.fail(self.span(), "AS query is not allowed on pipe EXPORT DATA");
         }
-        not_supported("PipeExportData", Vec::new())
+        not_supported("PipeExportData", target)
     }
 
     fn parse_pipe_create_table(&mut self) -> PipeOperatorKind {
@@ -173,11 +166,11 @@ impl Parser<'_> {
         if self.at(kw::FUNCTION) {
             self.fail(self.span(), "Unexpected \"FUNCTION\"");
         }
-        self.parse_create_table_without_query(head);
+        let create = self.parse_create_table_without_query(head);
         if self.at(kw::AS) {
             self.fail(self.span(), "AS query is not allowed on pipe CREATE TABLE");
         }
-        not_supported("PipeCreateTable", Vec::new())
+        not_supported("PipeCreateTable", create)
     }
 
     fn parse_window_clause_in_pipe(&mut self, select: &mut Select) {
@@ -315,34 +308,35 @@ impl Parser<'_> {
         })
     }
 
-    fn parse_subpipelines(&mut self) -> Vec<Expr> {
-        let (subpipelines, _) = self.comma_separated_with_trailing_comma(
-            |p| Expr::subquery(p.parse_subpipeline()),
-            |p| p.at(TokenKind::LParen),
-        );
+    fn parse_subpipelines(&mut self) -> Vec<Query> {
+        let (subpipelines, _) = self
+            .comma_separated_with_trailing_comma(Self::parse_subpipeline, |p| {
+                p.at(TokenKind::LParen)
+            });
         subpipelines
     }
 
     fn parse_pipe_if(&mut self) -> PipeOperatorKind {
         self.bump();
-        self.parse_optional_hint();
-        let mut operands = Vec::new();
+        let hint = self.parse_optional_hint();
+        // The aliases that a branch gives stay visible after the operator, so it is no query.
+        let mut branches = Vec::new();
         loop {
-            operands.push(self.parse_expr(0));
+            let condition = self.parse_expr(0);
             self.expect(kw::THEN);
-            operands.push(Expr::subquery(self.parse_subpipeline()));
+            branches.push((condition, self.parse_subpipeline().pipe_operators));
             if !self.eat(kw::ELSEIF) {
                 break;
             }
         }
-        if let Some(start) = self.eat_span(kw::ELSE) {
+        let otherwise = self.eat_span(kw::ELSE).map(|start| {
             if self.at(kw::IF) {
                 self.fail(start, "Unexpected ELSE IF; Expected ELSEIF");
             }
             self.require_or(TokenKind::LParen, &["IF"]);
-            operands.push(Expr::subquery(self.parse_subpipeline()));
-        }
-        not_supported("PipeIf", operands)
+            self.parse_subpipeline().pipe_operators
+        });
+        not_supported("PipeIf", (hint, (branches, otherwise)))
     }
 
     /// Parses a set operation, whose span leaves out a trailing comma.
@@ -427,10 +421,11 @@ impl Parser<'_> {
             with_clause,
             ..Query::bare(QueryBody::Primary(QueryPrimary::Parenthesized(input)), span)
         };
-        not_supported("PipeRecursiveUnion", vec![Expr::subquery(query)])
+        not_supported("PipeRecursiveUnion", query)
     }
 }
 
-fn not_supported(name: &'static str, operands: Vec<Expr>) -> PipeOperatorKind {
-    PipeOperatorKind::NotSupported { name, operands }
+pub(super) fn not_supported(name: &'static str, content: impl Nodes + 'static) -> PipeOperatorKind {
+    let content = Content(Box::new(content));
+    PipeOperatorKind::NotSupported { name, content }
 }

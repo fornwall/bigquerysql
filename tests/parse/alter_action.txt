@@ -15,6 +15,7 @@ ALTER TABLE t ADD COLUMN IF NOT EXISTS c INT64 PRECEDING b FILL USING 1
             PathExpression [41-46] [INT64]
               Identifier(INT64) [41-46] [INT64]
         ColumnPosition [47-58] [PRECEDING b]
+          Identifier(b) [57-58] [b]
         IntLiteral(1) [70-71] [1]
 ALTER TABLE t ADD CONSTRAINT c PRIMARY KEY (a)
   tree: AlterTableStatement [0-46] [ALTER TABLE...PRIMARY KEY (a)]

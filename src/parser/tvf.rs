@@ -116,7 +116,12 @@ impl Parser<'_> {
         let name = self.parse_argument_name();
         let table = Box::new(self.parse_table_clause());
         let span = table.span;
-        let value = Expr::subquery(Query::bare(QueryBody::Table(table), span));
+        let value = Expr::ExpressionSubquery {
+            modifier: SubqueryModifier::Scalar,
+            hint: None,
+            query: Box::new(Query::bare(QueryBody::Table(table), span)),
+            span,
+        };
         Expr::NamedArgument {
             span: name.span.to(span),
             name,

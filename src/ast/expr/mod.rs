@@ -194,16 +194,6 @@ fn cast_label(is_safe: bool) -> &'static str {
 }
 
 impl Expr {
-    /// The scalar subquery `(query)`.
-    pub(crate) fn subquery(query: Query) -> Expr {
-        Expr::ExpressionSubquery {
-            modifier: SubqueryModifier::Scalar,
-            hint: None,
-            span: query.span,
-            query: Box::new(query),
-        }
-    }
-
     /// Whether this is a lambda, or a reference such as `MODEL name`, which only a call takes.
     pub(crate) fn is_only_an_argument(&self) -> bool {
         const ARGUMENTS: [&str; 4] = ["FunctionRefArg", "Lambda", "ModelArg", "SequenceArg"];

@@ -29,6 +29,8 @@ f(MODEL m)
     PathExpression [0-1] [f]
       Identifier(f) [0-1] [f]
     ModelArg [2-9] [MODEL m]
+      PathExpression [8-9] [m]
+        Identifier(m) [8-9] [m]
 x IS NOT UNKNOWN
   tree: UnaryExpression(IS NOT UNKNOWN) [0-16] [x IS NOT UNKNOWN]
     PathExpression [0-1] [x]

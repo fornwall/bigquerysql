@@ -41,6 +41,13 @@ from t⏎|> CREATE OR REPLACE TEMP TABLE IF NOT EXISTS t2 OPTIONS(k=1)
             PathExpression [5-6] [t]
               Identifier(t) [5-6] [t]
       PipeCreateTable [7-68] [|> CREATE...OPTIONS(k=1)]
+        CreateTableStatement(is_temp, is_or_replace, is_if_not_exists) [10-68] [CREATE OR...OPTIONS(k=1)]
+          PathExpression [53-55] [t2]
+            Identifier(t2) [53-55] [t2]
+          OptionsList [63-68] [(k=1)]
+            OptionsEntry [64-67] [k=1]
+              Identifier(k) [64-65] [k]
+              IntLiteral(1) [66-67] [1]
 
 # The join types are read as such once no set operator follows them
 select 1 x |> full

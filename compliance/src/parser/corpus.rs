@@ -149,11 +149,10 @@ fn expected_from_section(section: &[&str]) -> Option<Expected> {
 }
 
 /// The nodes that bigquerysql reads for their syntax errors, because BigQuery refuses them
-/// wherever they stand. Its tree has their name and span, and no more of their content than the
-/// expressions that BigQuery looks up tables in.
+/// wherever they stand. Its tree has their name and span, and of their content at most the nodes
+/// that BigQuery looks up tables in.
 const NODES_WITHOUT_CONTENT: &[&str] = &[
     "AbortBatchStatement",
-    "AliasedGroupRows",
     "AliasedQueryModifiers",
     "AlterAllRowAccessPoliciesStatement",
     "AlterApproxViewStatement",
@@ -166,7 +165,6 @@ const NODES_WITHOUT_CONTENT: &[&str] = &[
     "BracedConstructor",
     "BracedNewConstructor",
     "CheckConstraint",
-    "ClampedBetweenModifier",
     "CloneDataStatement",
     "ColumnPosition",
     "CreateConstantStatement",
@@ -177,41 +175,30 @@ const NODES_WITHOUT_CONTENT: &[&str] = &[
     "CreateSequenceStatement",
     "CreateSnapshotStatement",
     "DefineTableStatement",
-    "DeleteUsingClause",
     "DescribeStatement",
     "DropPrivilegeRestrictionStatement",
     "ExplainStatement",
-    "FunctionRefArg",
     "GqlDelete",
     "GqlInsert",
     "GqlRemove",
     "GqlSet",
     "GraphInlinedEdgeDefinition",
     "ImportStatement",
-    "InsertColumnUsingClause",
-    "Lambda",
-    "ModelArg",
     "ModuleStatement",
     "NewConstructor",
     "OnConflictClause",
     "ParameterAssignment",
-    "PipeAssert",
-    "PipeCreateTable",
-    "PipeDescribe",
     "PipeExportData",
-    "PipeFinish",
     "PipeFork",
     "PipeIf",
     "PipeInsert",
     "PipeLog",
     "PipeRecursiveUnion",
-    "PipeStaticDescribe",
     "PipeTee",
     "RenameStatement",
     "ReplaceFieldsExpression",
     "ReturningClause",
     "RunBatchStatement",
-    "SequenceArg",
     "SetTransactionStatement",
     "ShowStatement",
     "StartBatchStatement",
@@ -219,7 +206,6 @@ const NODES_WITHOUT_CONTENT: &[&str] = &[
     "SubpipelineStatement",
     "TypedBracedConstructor",
     "UpdateConstructor",
-    "WithReportModifier",
     "WithTimestamp",
 ];
 

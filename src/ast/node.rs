@@ -363,8 +363,31 @@ impl<F: FnOnce(&str, Span) -> String> Label<'_> for F {
 }
 
 /// The nodes a field holds.
-pub(super) trait Nodes {
+pub(crate) trait Nodes: Send + Sync {
     fn push_nodes<'a>(&'a self, out: &mut Vec<Node<'a>>);
+}
+
+/// Nodes of any types, which only the walks over the tree read.
+pub struct Content(pub(crate) Box<dyn Nodes>);
+
+// `Debug` as a supertrait of `Nodes` would keep the code of every node's `Debug`, 200 kB, in a program
+// that never calls it.
+impl std::fmt::Debug for Content {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let mut nodes = Vec::new();
+        self.push_nodes(&mut nodes);
+        f.debug_list().entries(nodes).finish()
+    }
+}
+
+impl Nodes for Content {
+    fn push_nodes<'a>(&'a self, out: &mut Vec<Node<'a>>) {
+        self.0.push_nodes(out);
+    }
+}
+
+impl Nodes for () {
+    fn push_nodes<'a>(&'a self, _: &mut Vec<Node<'a>>) {}
 }
 
 /// Appends `node` to `out`, out of line because inlining it grows each of the hundreds of fields

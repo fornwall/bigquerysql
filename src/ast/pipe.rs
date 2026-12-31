@@ -62,10 +62,11 @@ node! {
             inputs: Vec<PipeSetInput>,
         },
         /// An operator that BigQuery refuses wherever it stands, such as `|> FORK`, as
-        /// [`NotSupported`] describes it. A subpipeline in it is a query of its input.
+        /// [`NotSupported`] describes it. A subpipeline in it is a query of its input, except in
+        /// `|> IF`, which keeps the operators of its branches.
         NotSupported {
             -name: &'static str,
-            operands: Vec<Expr>,
+            content: Content,
         },
     },
     /// One input of a pipe set operation: a parenthesized query or `TABLE name`.

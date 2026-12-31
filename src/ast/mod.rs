@@ -49,7 +49,7 @@ mod match_recognize;
 mod merge;
 mod model;
 mod name;
-mod node;
+pub(crate) mod node;
 mod options;
 mod pipe;
 mod policy;
@@ -108,18 +108,19 @@ pub use window::*;
 
 use crate::error::Span;
 use crate::labelled_enum::labelled_enum;
+pub use node::Content;
 use node::node;
 
 node! {
     /// One parsed SQL statement.
     Statement { kind: StatementKind } as "",
     /// What GoogleSQL has and BigQuery refuses wherever it stands: a statement such as `EXPLAIN`,
-    /// an expression such as a lambda, or a clause such as `ON CONFLICT`. Its syntax is checked. Of
-    /// its content are kept the `operands` that BigQuery looks up tables in before it refuses it.
+    /// an expression such as a lambda, or a clause such as `ON CONFLICT`. Its syntax is checked. It
+    /// keeps the `content` that BigQuery looks up tables in before it refuses it.
     NotSupported {
         /// GoogleSQL's name for the node, such as `"ExplainStatement"`.
         -name: &'static str,
-        operands: Vec<Expr>,
+        content: Content,
     } as *name,
 }
 

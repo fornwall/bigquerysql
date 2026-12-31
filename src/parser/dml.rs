@@ -1,4 +1,5 @@
 use super::lookahead::ParenLookback;
+use super::pipe::not_supported;
 use super::*;
 use crate::ast::visit::list_span;
 
@@ -64,21 +65,28 @@ impl Parser<'_> {
     }
 
     /// Parses `|> INSERT`, which has no source.
-    pub(super) fn parse_pipe_insert(&mut self) {
+    pub(super) fn parse_pipe_insert(&mut self) -> PipeOperatorKind {
         self.bump();
         self.parse_insert_mode(false);
         self.eat(kw::INTO);
         self.parse_maybe_dashed_generalized_path_expression();
-        self.parse_optional_hint();
-        let version = self.parse_at_version_clause();
-        if version.or_else(|| self.parse_with_timestamp()).is_none() && self.eat(kw::WITH) {
+        let hint = self.parse_optional_hint();
+        let at_version = self.parse_at_version_clause();
+        let version = at_version.or_else(|| self.parse_with_timestamp());
+        if version.is_none() && self.eat(kw::WITH) {
             self.fail_expected(&["TIMESTAMP"]);
         }
-        self.at(TokenKind::LParen)
+        let columns = self
+            .at(TokenKind::LParen)
             .then(|| self.parse_insert_column_list());
-        self.parse_optional_on_conflict_clause();
-        self.parse_assert_rows_modified();
-        self.parse_optional_returning_clause();
+        let clauses = (
+            self.parse_optional_on_conflict_clause(),
+            (
+                self.parse_assert_rows_modified(),
+                self.parse_optional_returning_clause(),
+            ),
+        );
+        not_supported("PipeInsert", ((hint, version), (columns, clauses)))
     }
 
     /// Parses an optional `ON CONFLICT [target] DO {NOTHING | UPDATE SET ... [WHERE ...]}`.
@@ -92,17 +100,13 @@ impl Parser<'_> {
             self.fail_expected(&["(", "DO", "ON"]);
         }
         self.expect(kw::DO);
-        let mut values = Vec::new();
-        if self.expect_choice(&[(kw::NOTHING, false), (kw::UPDATE, true)]) {
-            self.expect(kw::SET);
-            for item in self.parse_update_item_list().items {
-                if let UpdateItemValue::SetValue(set) = item.value {
-                    values.push(set.value);
-                }
-            }
-            values.extend(self.parse_where_expression());
-        }
-        Some(self.not_supported("OnConflictClause", start, values))
+        let update = self
+            .expect_choice(&[(kw::NOTHING, false), (kw::UPDATE, true)])
+            .then(|| {
+                self.expect(kw::SET);
+                (self.parse_update_item_list(), self.parse_where_expression())
+            });
+        Some(self.not_supported("OnConflictClause", start, update))
     }
 
     fn parse_insert_mode(&mut self, bare_word: bool) -> InsertMode {
@@ -154,9 +158,8 @@ impl Parser<'_> {
         if !function.is_only_an_argument() {
             self.fail_expected(&["->"]);
         }
-        let mut operands = vec![function];
-        operands.extend(self.eat(kw::DEFAULT).then(|| self.parse_expr(0)));
-        self.not_supported("InsertColumnUsingClause", start, operands)
+        let default = self.eat(kw::DEFAULT).then(|| self.parse_expr(0));
+        self.not_supported("InsertColumnUsingClause", start, (function, default))
     }
 
     pub(super) fn parse_column_list(&mut self) -> ColumnList {
@@ -212,9 +215,7 @@ impl Parser<'_> {
                 if !ends {
                     self.fail_expected(&["JOIN"]);
                 }
-                let span = start.to(self.prev_span());
-                let tables = Expr::subquery(Query::from_table(table, span));
-                self.not_supported("DeleteUsingClause", start, vec![tables])
+                self.not_supported("DeleteUsingClause", start, table)
             }),
             where_expr: self.parse_where_expression(),
             assert_rows_modified: self.parse_assert_rows_modified(),
@@ -339,7 +340,7 @@ impl Parser<'_> {
         if self.at_keyword_path(kw::AS) {
             self.parse_optional_alias();
         }
-        Some(self.not_supported("WithTimestamp", start, Vec::new()))
+        Some(self.not_supported("WithTimestamp", start, ()))
     }
 
     fn parse_assert_rows_modified(&mut self) -> Option<ExprClause> {
@@ -356,10 +357,7 @@ impl Parser<'_> {
             self.expect(kw::ACTION);
             self.eat(kw::AS).then(|| self.parse_identifier());
         }
-        let list = self.parse_select_list();
-        let span = list.span;
-        let select = QueryPrimary::Select(Box::new(Select::over_list(list, span)));
-        let query = Query::bare(QueryBody::Primary(select), span);
-        Some(self.not_supported("ReturningClause", start, vec![Expr::subquery(query)]))
+        let select_list = self.parse_select_list();
+        Some(self.not_supported("ReturningClause", start, select_list))
     }
 }
