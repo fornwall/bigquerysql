@@ -1,4 +1,5 @@
 use super::*;
+use crate::bigquery::option_setting::string_pairs;
 use crate::bigquery::resource::validate_labels;
 
 /// The labels a created or altered table, view, materialized view, model or external schema
@@ -39,27 +40,4 @@ pub(super) fn labels(stmt: &r::Statement, values: &mut OptionValueChecker<'_>) -
 pub(super) fn valid_labels(labels: Option<&r::Value>) -> Result<()> {
     let labels = labels.map_or_default(string_pairs);
     validate_labels(labels).or_else(reject_value)
-}
-
-/// The pairs in the value of an option such as `labels`.
-pub(super) fn string_pairs(labels: &r::Value) -> Vec<(&str, &str)> {
-    let labels = match labels {
-        r::Value::Array(labels) => &labels[..],
-        _ => &[],
-    };
-    let pairs = labels.iter().filter_map(|label| match label {
-        r::Value::Struct(fields) => match &fields[..] {
-            [key, value] => Some((text_of(key), text_of(value))),
-            _ => None,
-        },
-        _ => None,
-    });
-    pairs.collect()
-}
-
-fn text_of(text: &r::Value) -> &str {
-    match text {
-        r::Value::String(text) => text,
-        _ => "",
-    }
 }

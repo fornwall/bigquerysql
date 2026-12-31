@@ -1,6 +1,5 @@
 //! The rules of `CREATE FUNCTION` and `CREATE TABLE FUNCTION`.
 
-use super::labels::string_pairs;
 use super::*;
 use crate::ascii::{NameSet, has_identifier_spelling};
 use crate::bigquery::nesting_depth::routine_error;
@@ -125,7 +124,10 @@ pub(super) fn language_options(language: &str, options: &OptionValues<'_>) -> Re
             if !options.is_given("endpoint") {
                 reject!("\"endpoint\" function OPTIONS is required for remote functions");
             }
-            return repeated_context_key(options);
+            let repeated = options.repeated_key("user_defined_context");
+            return reject_if(repeated.map(|key| {
+                format!("\"user_defined_context\" function OPTIONS has a duplicate key \"{key}\"")
+            }));
         }
         _ => {
             refuse_all(&LANGUAGE_OPTIONS, language)?;
@@ -144,20 +146,6 @@ pub(super) fn language_options(language: &str, options: &OptionValues<'_>) -> Re
             format!("\"{name}\" function OPTIONS is allowed only for remote functions")
         }),
     )
-}
-
-fn repeated_context_key(options: &OptionValues<'_>) -> Result<()> {
-    let Some(context) = options.value("user_defined_context") else {
-        return Ok(());
-    };
-    let mut keys = Vec::new();
-    for (key, _) in string_pairs(context) {
-        if keys.contains(&key) {
-            reject!("\"user_defined_context\" function OPTIONS has a duplicate key \"{key}\"");
-        }
-        keys.push(key);
-    }
-    Ok(())
 }
 
 pub(super) fn remote_connection(function: &r::CreateFunctionStmt) -> Result<()> {

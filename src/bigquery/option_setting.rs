@@ -2,6 +2,7 @@ use crate::ascii::AsciiCase as _;
 use crate::catalog::ConstantEvaluator;
 use crate::error::{AnalysisKind, Error, Result};
 use crate::function::Function;
+use crate::hash::HashSet;
 use crate::resolved as r;
 use crate::types::Collation;
 use std::borrow::Cow;
@@ -84,9 +85,37 @@ impl<'o> OptionValues<'o> {
         values.filter_map(r::Value::as_string).collect()
     }
 
+    /// The first key that the pairs of the option `name` repeat.
+    pub(crate) fn repeated_key(&self, name: &str) -> Option<&str> {
+        let mut seen = HashSet::default();
+        let mut keys = string_pairs(self.value(name)?)
+            .into_iter()
+            .map(|(key, _)| key);
+        keys.find(|key| !seen.insert(*key))
+    }
+
     pub(crate) fn all_are_known(&self) -> bool {
         self.0.iter().all(|(_, value)| value.is_some())
     }
+}
+
+/// The pairs in the value of an option such as `labels`. A `NULL` text is empty.
+pub(crate) fn string_pairs(value: &r::Value) -> Vec<(&str, &str)> {
+    let r::Value::Array(pairs) = value else {
+        return Vec::new();
+    };
+    let pairs = pairs.iter().filter_map(|pair| match pair {
+        r::Value::Struct(fields) => match &fields[..] {
+            [key, value] => Some((text_of(key), text_of(value))),
+            _ => None,
+        },
+        _ => None,
+    });
+    pairs.collect()
+}
+
+fn text_of(value: &r::Value) -> &str {
+    value.as_string().unwrap_or_default()
 }
 
 /// A skipped value may change the first error BigQuery reports.
