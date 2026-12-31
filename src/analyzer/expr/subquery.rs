@@ -216,7 +216,7 @@ impl Analyzer<'_> {
         let is_comparable = types::supports_equality(column_ty)
             && (lhs_ty.equivalent(column_ty) || lhs_ty.is_numeric() && column_ty.is_numeric());
         let operands = [Arg::of(&lhs), Arg::Typed(Operand::plain(column_ty))];
-        let target = is_comparable.then(|| types::unify_args(operands.into()));
+        let target = is_comparable.then(|| types::unify_args(operands.into_iter()));
         let Some(target) = target.flatten() else {
             reject!(
                 at,

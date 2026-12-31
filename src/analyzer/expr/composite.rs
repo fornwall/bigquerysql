@@ -34,7 +34,7 @@ impl Analyzer<'_> {
             ));
         }
 
-        let common_type = || unify_args(resolved.iter().map(Arg::of).collect());
+        let common_type = || unify_args(resolved.iter().map(Arg::of));
         let Some(element_ty) = declared_element.or_else(common_type) else {
             let explanation = no_supertype_of_measures(resolved.iter().map(r::Expr::ty));
             let types = functions::argument_type_set(&mut resolved.iter().map(Arg::of));

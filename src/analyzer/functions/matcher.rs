@@ -250,11 +250,10 @@ fn unify<'a>(
     args: impl Iterator<Item = Arg<'a>> + Clone,
     explain: Explain,
 ) -> std::result::Result<Option<Type>, String> {
-    let given: Vec<Arg<'_>> = args.clone().collect();
-    if given.is_empty() {
+    if args.clone().next().is_none() {
         return Ok(None);
     }
-    unify_args(given).map(Some).ok_or_else(|| {
+    unify_args(args.clone()).map(Some).ok_or_else(|| {
         explain.say(|| {
             let kind = kind.kind_string();
             let mut typed = args.filter(|arg| matches!(arg, Arg::Typed(_)));

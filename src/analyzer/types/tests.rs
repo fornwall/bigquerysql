@@ -133,7 +133,7 @@ fn operand(ty: &Type, literal: bool) -> Operand<'_> {
 }
 
 fn unify_types(operands: &[Operand<'_>]) -> Option<Type> {
-    unify_args(operands.iter().copied().map(Arg::Typed).collect())
+    unify_args(operands.iter().copied().map(Arg::Typed))
 }
 
 fn structure(fields: Vec<(Option<&str>, Type)>) -> Type {
@@ -243,8 +243,8 @@ fn graph_path_supertypes_union_both_element_kinds_and_admit_nulls() {
         Arg::Typed(Operand::plain(&union)),
         Arg::Untyped(Untyped::EmptyArray),
     ];
-    assert_eq!(unify_args(args[..2].to_vec()), Some(union.clone()));
-    assert_eq!(unify_args(args.to_vec()), None);
+    assert_eq!(unify_args(args[..2].iter().copied()), Some(union.clone()));
+    assert_eq!(unify_args(args.into_iter()), None);
 }
 
 #[test]

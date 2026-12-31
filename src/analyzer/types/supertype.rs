@@ -2,7 +2,7 @@ use super::*;
 use crate::types::{GraphElementType, GraphPathType, GraphPropertyType};
 
 pub(crate) fn common_supertype(a: &Type, b: &Type) -> Option<Type> {
-    unify_args([a, b].map(|ty| Arg::Typed(Operand::plain(ty))).into())
+    unify_args([a, b].into_iter().map(|ty| Arg::Typed(Operand::plain(ty))))
 }
 
 /// Where a typed argument's value comes from, which decides the coercions it takes.
@@ -418,7 +418,7 @@ pub(crate) fn set_operation_column_supertype(
     at: Span,
 ) -> Result<Type> {
     let place = || format!("Column {} in {}", column(), op_type.sql());
-    let Some(unified) = unify_args(args.iter().map(|e| Arg::of(e)).collect()) else {
+    let Some(unified) = unify_args(args.iter().map(|e| Arg::of(e))) else {
         let types = Vec::from_iter(args.iter().map(|e| functions::set_member_name(e))).join(", ");
         let measures = no_supertype_of_measures(args.iter().map(|arg| arg.ty()));
         let place = place();
@@ -437,6 +437,16 @@ pub(crate) fn set_operation_column_supertype(
 }
 
 /// The type `args` have in common; `INT64` when there are none.
-pub(crate) fn unify_args(args: Vec<Arg<'_>>) -> Option<Type> {
-    unify_set(&ArgSet::new(args), &mut StructSupertypes::default())
+pub(crate) fn unify_args<'a>(args: impl Iterator<Item = Arg<'a>> + Clone) -> Option<Type> {
+    // Arguments of one simple type, the most frequent ones, need no search.
+    if let Some(Arg::Typed(Operand { ty, .. })) = args.clone().next()
+        && ty.is_simple_type()
+        && (args.clone()).all(|arg| arg.typed().is_some_and(|operand| operand.ty == ty))
+    {
+        return Some(ty.clone());
+    }
+    unify_set(
+        &ArgSet::new(args.collect()),
+        &mut StructSupertypes::default(),
+    )
 }
