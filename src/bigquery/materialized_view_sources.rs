@@ -1,5 +1,4 @@
 use crate::Analysis;
-use crate::ast;
 use crate::catalog::{Catalog, Table, TableKind, TableValuedFunction};
 use crate::error::{Error, Result};
 use crate::function::UserDefinedFunction;
@@ -15,33 +14,6 @@ pub const MAX_NESTING_DEPTH: usize = 16;
 pub const TOO_MANY_NESTED_STORED_BODIES: &str = "Too many nested views/persistent user-defined functions or possible circular reference of \
      views/persistent user-defined functions referenced in query. Only 16 levels of nested \
      views/persistent user-defined functions are allowed.";
-
-pub(crate) fn read(query: &ast::Query, catalog: &dyn Catalog) -> Result<()> {
-    let mut sources = Sources::of(catalog);
-    for source in ast::visit::Node::Query(query).catalog_table_paths() {
-        let path = source.path.name_strs();
-        if let Ok(table) = catalog.find_table(&path) {
-            sources.read_view(&*table, &path.join("."), 1)?;
-        }
-    }
-    for node in ast::visit::Node::Query(query).descendants() {
-        match node {
-            ast::visit::Node::FunctionCall(call) => {
-                if let Ok(function) = catalog.find_function(&call.name.name_strs()) {
-                    sources.read_function(&function, 1)?;
-                }
-            }
-            ast::visit::Node::Tvf(call) => {
-                let path = call.name.name_strs();
-                if let Ok(function) = catalog.find_table_valued_function(&path) {
-                    sources.read_table_function(&function, 1)?;
-                }
-            }
-            _ => {}
-        }
-    }
-    Ok(())
-}
 
 pub(crate) fn read_resolved<'c>(query: &r::Scan, catalog: &'c dyn Catalog) -> Result<Sources<'c>> {
     let mut sources = Sources::of(catalog);

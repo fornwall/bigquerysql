@@ -199,17 +199,9 @@ impl<'a> Request<'a> {
     }
 
     pub(crate) fn look_up_tables(&self, reads: &TableLookup<'_>) -> Result<()> {
-        let mut analyzer = self.analyzer();
-        analyzer
+        self.analyzer()
             .look_up_tables(reads)
-            .map_err(|error| error.with_source(self.sql))?;
-        if let S::CreateView(create) = &self.statement.unhinted().kind
-            && create.kind == ast::ViewKind::Materialized
-            && let Some(query) = create.source.query()
-        {
-            crate::bigquery::materialized_view_sources::read(query, self.catalog)?;
-        }
-        Ok(())
+            .map_err(|error| error.with_source(self.sql))
     }
 
     /// BigQuery creates no function that stays after a temporary one, and says so before anything
