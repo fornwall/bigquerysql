@@ -4,7 +4,7 @@ mod argument_type;
 pub(crate) mod builtins;
 mod collation;
 mod constraint;
-mod format;
+pub(crate) mod format;
 mod matcher;
 pub(crate) mod message;
 mod ml;

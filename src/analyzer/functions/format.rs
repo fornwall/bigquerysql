@@ -122,6 +122,18 @@ pub(super) fn check(call: &Arguments<'_>) -> Result<()> {
     Ok(())
 }
 
+/// Whether the valid `pattern` holds any text but its conversions of values.
+pub(crate) fn has_text(pattern: &str) -> bool {
+    let mut text = pattern;
+    while let Some(conversion) = text.strip_prefix('%').and_then(conversion) {
+        if conversion.specifier == '%' {
+            return true;
+        }
+        text = conversion.rest;
+    }
+    !text.is_empty()
+}
+
 struct Conversion<'a> {
     width: &'a str,
     precision: &'a str,

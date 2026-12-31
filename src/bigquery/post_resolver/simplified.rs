@@ -16,6 +16,8 @@ use super::join_predicate::{Sides, join_condition};
 use super::liveness::{Liveness, Location, RowCounts};
 use super::walk::entry_read;
 use super::*;
+use crate::analyzer::functions::ai::is_object_ref;
+use crate::analyzer::functions::format::has_text;
 use crate::analyzer::{ColumnIdSet, referenced_column_ids};
 
 /// The arguments of `call` that must be constant and are not literals, with their positions.
@@ -138,6 +140,14 @@ pub(super) fn refused_call(expr: &r::Expr) -> Option<(Rule, String)> {
         let error = format!("The max_error_ratio argument to {name} must be between 0.0 and 1.0.");
         return Some((Rule::ErrorRatio, error));
     }
+    if *function == B::AiScore
+        && let Type::Struct(fields) = args[0].ty()
+        && (fields.iter()).any(|field| field.ty.array_element() == Some(&Type::String))
+    {
+        let error = "Input prompt of ai.score only supports string, or struct consists of either \
+                     string or object ref.";
+        return Some((Rule::Prompt, error.to_owned()));
+    }
     let Some(r::Value::Array(categories)) = literal("categories") else {
         return None;
     };
@@ -216,7 +226,7 @@ pub(super) fn validate(stmt: &r::Statement, in_called_bodies: Vec<(Rule, String)
                 constant_arguments(call).find_map(|(position, arg)| {
                     let found = match query.simplify(arg, inside_expression(ancestors)) {
                         Simplified::Column => "Deref",
-                        Simplified::Call => "Function",
+                        Simplified::Call(_) => "Function",
                         _ => return None,
                     };
                     let error = format!(
@@ -232,10 +242,7 @@ pub(super) fn validate(stmt: &r::Statement, in_called_bodies: Vec<(Rule, String)
                     Some((B::AiScore, args)) => &args[0],
                     _ => return None,
                 };
-                let error = "Input prompt of ai.score must contain at least one string-literal \
-                             instruction field.";
-                (query.lacks_an_instruction(prompt, inside_expression(ancestors)))
-                    .then(|| (Rule::Prompt, error.to_owned()))
+                Some((Rule::Prompt, query.refused_prompt(prompt)?))
             }),
             _ if is_a_full_join(node) && query.lacks_an_equality(node, ancestors) => {
                 let error = "FULL OUTER JOIN cannot be used without a condition that is an \
@@ -303,16 +310,16 @@ pub(super) fn validate(stmt: &r::Statement, in_called_bodies: Vec<(Rule, String)
 enum Simplified<'a> {
     Constant(&'a r::Value),
     Column,
-    Call,
+    Call(&'a r::Expr),
     /// A constant that is not NULL, such as the current date.
     NotNull,
     /// Possibly a constant.
     Unknown,
 }
 
-impl Simplified<'_> {
-    /// What is left of `self = other`.
-    fn equal(self, other: Self) -> Self {
+impl<'a> Simplified<'a> {
+    /// What is left of `self = other`, which `expr` compares.
+    fn equal(self, other: Self, expr: &'a r::Expr) -> Self {
         use r::Value as V;
         match (self, other) {
             (Simplified::Constant(V::Null), _) => self,
@@ -321,7 +328,7 @@ impl Simplified<'_> {
                 Simplified::bool(left == right)
             }
             (Simplified::Unknown, _) | (_, Simplified::Unknown) => Simplified::Unknown,
-            _ if self.varies() || other.varies() => Simplified::Call,
+            _ if self.varies() || other.varies() => Simplified::Call(expr),
             _ => Simplified::Unknown,
         }
     }
@@ -339,7 +346,7 @@ impl Simplified<'_> {
     }
 
     fn varies(self) -> bool {
-        matches!(self, Simplified::Column | Simplified::Call)
+        matches!(self, Simplified::Column | Simplified::Call(_))
     }
 }
 
@@ -472,18 +479,66 @@ impl<'a> Simplifier<'a> {
         condition.is_some_and(|condition| self.simplify(condition, true).as_bool() != Some(true))
     }
 
-    /// Whether only columns are left of `prompt`, and so no text that says what to do with them.
-    fn lacks_an_instruction(&self, prompt: &r::Expr, inside_expression: bool) -> bool {
-        let is_column = |part: &r::Expr| match (part, part.ty()) {
+    /// Why AI.SCORE does not take `prompt`, if that is so. It looks for a constant text that says what
+    /// to do with the rest: a field of a STRUCT, or an argument of a call that joins strings.
+    fn refused_prompt(&self, prompt: &r::Expr) -> Option<String> {
+        let varies = |part: &r::Expr| self.simplify(part, true).varies();
+        let lacks_an_instruction = match (prompt.ty(), prompt) {
+            (Type::Struct(fields), _)
+                if is_object_ref(prompt.ty())
+                    || fields.iter().all(|field| field.ty != Type::String) =>
+            {
+                true
+            }
+            (_, r::Expr::MakeStruct { fields, .. }) => (fields.iter())
+                .filter(|field| *field.ty() == Type::String)
+                .all(varies),
             // The text may be in a field of a computed one.
-            (r::Expr::ColumnRef { column, .. }, Type::Struct(_)) => self.computed(column).is_none(),
-            (_, Type::Struct(_)) => false,
-            _ => matches!(self.simplify(part, inside_expression), Simplified::Column),
+            (Type::Struct(_), r::Expr::ColumnRef { column, .. }) => self.computed(column).is_none(),
+            (Type::Struct(_), _) => false,
+            _ => match self.simplify(prompt, true) {
+                Simplified::Column => true,
+                Simplified::Call(call) => {
+                    let (name, is_safe) = match call {
+                        r::Expr::FunctionCall {
+                            function: Function::Builtin(function),
+                            error_mode,
+                            ..
+                        } => (function.name(), *error_mode == r::ErrorMode::SafeErrorMode),
+                        r::Expr::Cast {
+                            return_null_on_error,
+                            ..
+                        } => ("$cast_to_STRING", *return_null_on_error),
+                        _ => return None,
+                    };
+                    match call.as_builtin_call().filter(|_| !is_safe) {
+                        Some((B::Concat | B::InternalConcatOp, args)) => args.iter().all(varies),
+                        Some((B::Format, args)) => match self.simplify(&args[0], true) {
+                            Simplified::Constant(r::Value::String(pattern)) => !has_text(pattern),
+                            pattern if pattern.varies() => {
+                                let error = "The format string argument of FORMAT in AI operator \
+                                             prompts must be a non-null constant string expression.";
+                                return Some(error.to_owned());
+                            }
+                            _ => false,
+                        },
+                        _ => {
+                            let prefix = if is_safe { "$safefn_" } else { "" };
+                            return Some(format!(
+                                "Input prompt of ai.score, if provided as a string, does not \
+                                 support {prefix}{name}. Also consider providing the prompt as a \
+                                 struct instead."
+                            ));
+                        }
+                    }
+                }
+                _ => false,
+            },
         };
-        match prompt {
-            r::Expr::MakeStruct { fields, .. } => fields.iter().all(is_column),
-            _ => is_column(prompt),
-        }
+        lacks_an_instruction.then(|| {
+            "Input prompt of ai.score must contain at least one string-literal instruction field."
+                .to_owned()
+        })
     }
 
     /// Whether `node` surely stays the FULL JOIN that it is, without an equality to join on.
@@ -554,7 +609,9 @@ impl<'a> Simplifier<'a> {
                     (left, right) => left == right && left != [false; 2],
                 }
             }
-            B::InternalCaseWithValue => simplify(&args[0]).equal(simplify(&args[1])).varies(),
+            B::InternalCaseWithValue => {
+                (simplify(&args[0]).equal(simplify(&args[1]), condition)).varies()
+            }
             _ => true,
         }
     }
@@ -586,27 +643,30 @@ impl<'a> Simplifier<'a> {
                 function: Function::Builtin(function),
                 args,
                 ..
-            } => self.call(*function, args, inside_expression),
-            r::Expr::Cast { expr, .. }
-                if !inside_expression && is_replaced_late(expr) || simplify(expr).varies() =>
+            } => self.call(expr, *function, args, inside_expression),
+            r::Expr::Cast { expr: from, .. }
+                if !inside_expression && is_replaced_late(from) || simplify(from).varies() =>
             {
-                Simplified::Call
+                Simplified::Call(expr)
             }
             r::Expr::MakeStruct { fields, .. } => {
                 let mut fields = fields.iter().map(simplify);
                 (fields.find(|field| field.varies())).unwrap_or(Simplified::Unknown)
             }
-            r::Expr::GetStructField { expr, .. } | r::Expr::GetJsonField { expr, .. } => {
-                match &**expr {
-                    r::Expr::ColumnRef { column, .. } if self.computed(column).is_some() => {
-                        Simplified::Unknown
-                    }
-                    r::Expr::ColumnRef { .. }
-                    | r::Expr::GetStructField { .. }
-                    | r::Expr::GetJsonField { .. } => simplify(expr),
-                    _ => Simplified::Unknown,
-                }
+            r::Expr::GetJsonField { expr, .. }
+                if !inside_expression && is_replaced_late(expr) || simplify(expr).varies() =>
+            {
+                Simplified::Column
             }
+            r::Expr::GetStructField { expr, .. } => match &**expr {
+                r::Expr::ColumnRef { column, .. } if self.computed(column).is_some() => {
+                    Simplified::Unknown
+                }
+                r::Expr::ColumnRef { .. }
+                | r::Expr::GetStructField { .. }
+                | r::Expr::GetJsonField { .. } => simplify(expr),
+                _ => Simplified::Unknown,
+            },
             r::Expr::SubqueryExpr(subquery) => match subquery.subquery_type {
                 r::SubqueryType::Scalar => match subquery.subquery.column_list() {
                     [column] if self.row_counts.may_be_one(&subquery.subquery) => {
@@ -623,10 +683,10 @@ impl<'a> Simplifier<'a> {
                         Simplified::Column
                     }
                 }
-                r::SubqueryType::Exists => Simplified::Call,
+                r::SubqueryType::Exists => Simplified::Call(expr),
                 r::SubqueryType::In => match subquery.in_expr.as_deref() {
                     Some(r::Expr::Literal { .. }) => Simplified::Column,
-                    _ => Simplified::Call,
+                    _ => Simplified::Call(expr),
                 },
             },
             r::Expr::WithExpr(with) => self.simplify(&with.expr, true),
@@ -637,6 +697,7 @@ impl<'a> Simplifier<'a> {
             | r::Expr::FunctionCall { .. }
             | r::Expr::CatalogColumnRef { .. }
             | r::Expr::ArgumentRef { .. }
+            | r::Expr::GetJsonField { .. }
             | r::Expr::GraphGetElementProperty(_) => Simplified::Unknown,
         }
     }
@@ -656,7 +717,14 @@ impl<'a> Simplifier<'a> {
         self.computed[column.id] = Some(simplified);
     }
 
-    fn call<'e>(&self, function: B, args: &'e [r::Expr], inside_expression: bool) -> Simplified<'e>
+    /// What is left of `expr`, which calls `function` with `args`.
+    fn call<'e>(
+        &self,
+        expr: &'e r::Expr,
+        function: B,
+        args: &'e [r::Expr],
+        inside_expression: bool,
+    ) -> Simplified<'e>
     where
         'a: 'e,
     {
@@ -671,19 +739,19 @@ impl<'a> Simplifier<'a> {
                     let right = match simplify(arg) {
                         value if value.as_bool() == Some(!neutral) => return value,
                         value if value.varies() || !stays(arg) => value,
-                        _ => Simplified::Call,
+                        _ => Simplified::Call(expr),
                     };
                     left = match (left, right) {
                         _ if left.as_bool().is_some() => right,
                         _ if right.as_bool().is_some() => left,
-                        _ if left.varies() && right.varies() => Simplified::Call,
+                        _ if left.varies() && right.varies() => Simplified::Call(expr),
                         _ => Simplified::Unknown,
                     };
                 }
                 left
             }
             B::InternalEqual if !args.iter().any(stays) => {
-                simplify(&args[0]).equal(simplify(&args[1]))
+                simplify(&args[0]).equal(simplify(&args[1]), expr)
             }
             B::If | B::InternalCaseNoValue | B::InternalCaseWithValue => {
                 let has_base = function == B::InternalCaseWithValue;
@@ -699,7 +767,7 @@ impl<'a> Simplifier<'a> {
                 for [condition, value] in branches {
                     is_late |= has_a_late_part(condition);
                     let condition = self.simplify(condition, true);
-                    match base.map_or(condition, |base| base.equal(condition)) {
+                    match base.map_or(condition, |base| base.equal(condition, expr)) {
                         Simplified::Constant(r::Value::Bool(true)) => {
                             return self.simplify(value, is_late);
                         }
@@ -713,19 +781,19 @@ impl<'a> Simplifier<'a> {
                                     otherwise
                                 }
                                 (Simplified::Constant(_), Simplified::Constant(_)) => {
-                                    Simplified::Call
+                                    Simplified::Call(expr)
                                 }
-                                (a, b) if a.varies() || b.varies() => Simplified::Call,
+                                (a, b) if a.varies() || b.varies() => Simplified::Call(expr),
                                 _ => Simplified::Unknown,
                             };
                         }
-                        _ => return Simplified::Call,
+                        _ => return Simplified::Call(expr),
                     }
                 }
                 (otherwise.first()).map_or(Simplified::Unknown, |arg| self.simplify(arg, is_late))
             }
             B::Typeof => Simplified::NotNull,
-            B::AiClassify | B::AiIf | B::AiScore | B::Collate | B::Error => Simplified::Call,
+            B::AiClassify | B::AiIf | B::AiScore | B::Collate | B::Error => Simplified::Call(expr),
             _ if function.is_volatile() => Simplified::Column,
             _ => {
                 let is_computed_late = matches!(
@@ -752,7 +820,17 @@ impl<'a> Simplifier<'a> {
                     }
                 }
                 match function {
-                    _ if varies => Simplified::Call,
+                    // BigQuery reads the part of a JSON value as a column of its own.
+                    B::InternalSubscript
+                    | B::JsonExtract
+                    | B::JsonExtractScalar
+                    | B::JsonQuery
+                    | B::JsonValue
+                        if varies && *args[0].ty() == Type::Json =>
+                    {
+                        Simplified::Column
+                    }
+                    _ if varies => Simplified::Call(expr),
                     B::CurrentDate
                     | B::CurrentDatetime
                     | B::CurrentTimestamp

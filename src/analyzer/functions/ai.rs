@@ -7,7 +7,7 @@ use crate::hash::HashSet;
 use crate::stable_sort;
 
 /// Whether `ty` is an `ObjectRef`, by the names and types of its fields.
-fn is_object_ref(ty: &Type) -> bool {
+pub(crate) fn is_object_ref(ty: &Type) -> bool {
     ty.equals(A::ObjectRef.concrete())
 }
 

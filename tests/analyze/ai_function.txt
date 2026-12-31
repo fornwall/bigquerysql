@@ -298,3 +298,54 @@ SELECT AI.SCORE((x, 'b')), AI.SCORE(CONCAT('b', x)) FROM UNNEST(['a']) AS x
 SELECT AI.SCORE((SELECT 'b' |> DISTINCT))
 SELECT AI.SCORE(p) FROM (SELECT (x, 'b') AS p FROM UNNEST(['a']) AS x)
 SELECT AI.SCORE(x) FROM UNNEST(['a']) AS x WHERE FALSE
+
+# In a prompt that a call computes, AI.SCORE looks for the text only in the arguments of CONCAT and `||` and in the
+# pattern of FORMAT, and it takes no other call (dry runs of 2026-12-31)
+SELECT AI.SCORE('Rate ' || x || UPPER(x)), AI.SCORE(FORMAT('%d%% of %s', LENGTH(x), x)), AI.SCORE(CONCAT(x, UPPER('a'))) FROM UNNEST(['a']) AS x
+SELECT AI.SCORE(CONCAT(x, UPPER(x))) FROM UNNEST(['a']) AS x
+  Input prompt of ai.score must contain at least one string-literal instruction field.
+SELECT AI.SCORE(CONCAT(x, CONCAT('Rate ', x))) FROM UNNEST(['a']) AS x
+  Input prompt of ai.score must contain at least one string-literal instruction field.
+SELECT AI.SCORE(FORMAT('%s%5d', x, LENGTH(x))) FROM UNNEST(['a']) AS x
+  Input prompt of ai.score must contain at least one string-literal instruction field.
+SELECT AI.SCORE(FORMAT(x, 1)) FROM UNNEST(['a']) AS x
+  The format string argument of FORMAT in AI operator prompts must be a non-null constant string expression.
+SELECT AI.SCORE(UPPER(x)) FROM UNNEST(['a']) AS x
+  Input prompt of ai.score, if provided as a string, does not support upper. Also consider providing the prompt as a struct instead.
+SELECT AI.SCORE(SAFE.CONCAT('Rate ', x)) FROM UNNEST(['a']) AS x
+  Input prompt of ai.score, if provided as a string, does not support $safefn_concat. Also consider providing the prompt as a struct instead.
+SELECT AI.SCORE(CAST(LENGTH(x) AS STRING)) FROM UNNEST(['a']) AS x
+  Input prompt of ai.score, if provided as a string, does not support $cast_to_STRING. Also consider providing the prompt as a struct instead.
+SELECT AI.SCORE(SAFE_CAST(LENGTH(x) AS STRING)) FROM UNNEST(['a']) AS x
+  Input prompt of ai.score, if provided as a string, does not support $safefn_$cast_to_STRING. Also consider providing the prompt as a struct instead.
+SELECT AI.SCORE(CASE WHEN x = 'a' THEN 'Rate b' ELSE CONCAT('Rate ', x) END) FROM UNNEST(['a']) AS x
+  Input prompt of ai.score, if provided as a string, does not support $case_no_value. Also consider providing the prompt as a struct instead.
+SELECT AI.SCORE(p) FROM (SELECT LOWER(x) AS p FROM UNNEST(['a']) AS x)
+  Input prompt of ai.score, if provided as a string, does not support lower. Also consider providing the prompt as a struct instead.
+SELECT AI.CLASSIFY('a', ['b']), AI.SCORE(UPPER(x)) FROM UNNEST(['a']) AS x
+  Input prompt of ai.score, if provided as a string, does not support upper. Also consider providing the prompt as a struct instead.
+SELECT AI.SCORE(UPPER(x), max_error_ratio => 2.0) FROM UNNEST(['a']) AS x
+  The max_error_ratio argument to ai.score must be between 0.0 and 1.0.
+SELECT AI.SCORE(UPPER(x)) FROM UNNEST(['a']) AS x WHERE FALSE
+SELECT AI.SCORE(CONCAT(q, x)), AI.SCORE(UPPER(p)), AI.SCORE(FORMAT(p, 1)) FROM (SELECT UPPER(p) AS q, p, x FROM (SELECT 'Rate %d' AS p, x FROM UNNEST(['a']) AS x))
+SELECT AI.IF(UPPER(x)), AI.CLASSIFY(UPPER(x), ['a', 'b']), AI.GENERATE_BOOL(UPPER(x)) FROM UNNEST(['a']) AS x
+
+# In a STRUCT, only a constant STRING is a text, and an array of them is refused
+SELECT AI.SCORE((x, CONCAT('Rate ', x))) FROM UNNEST(['a']) AS x
+  Input prompt of ai.score must contain at least one string-literal instruction field.
+SELECT AI.SCORE((x, OBJ.MAKE_REF('gs://b/p', 'us.c'))) FROM UNNEST(['a']) AS x
+  Input prompt of ai.score must contain at least one string-literal instruction field.
+SELECT AI.SCORE(STRUCT([OBJ.MAKE_REF('gs://b/p', 'us.c')], UPPER('a'))) FROM UNNEST(['a']) AS x
+SELECT AI.SCORE((['a'], 'b'))
+  Input prompt of ai.score only supports string, or struct consists of either string or object ref.
+SELECT AI.SCORE((['a'], 'b')) FROM UNNEST(['a']) AS x WHERE FALSE
+
+# BigQuery reads a part of a JSON value as a column
+SELECT AI.SCORE(JSON_VALUE(j, '$.a')) FROM UNNEST([JSON '1']) AS j
+  Input prompt of ai.score must contain at least one string-literal instruction field.
+SELECT AI.SCORE(STRING(PARSE_JSON(x).a)) FROM UNNEST(['a']) AS x
+  Input prompt of ai.score, if provided as a string, does not support string. Also consider providing the prompt as a struct instead.
+SELECT LAG(x, 1, JSON_VALUE(j, '$.a')) OVER (ORDER BY x) FROM UNNEST(['a']) AS x, UNNEST([JSON '1']) AS j
+  Argument 3 to analytic function 'lag' has to be a constant. Found Deref.
+SELECT LAG(j, 1, PARSE_JSON(x)[0]) OVER (ORDER BY x) FROM UNNEST(['a']) AS x, UNNEST([JSON '1']) AS j
+  Argument 3 to analytic function 'lag' has to be a constant. Found Deref.
