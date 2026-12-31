@@ -38,7 +38,7 @@ pub(super) fn validate(
     values: &mut OptionValueChecker<'_>,
 ) -> Result<()> {
     let output = |column: &r::ResolvedColumn| {
-        let mut definitions = view.base.column_definition_list.iter();
+        let mut definitions = view.columns().iter();
         let at = definitions.position(|definition| definition.column.id == column.id)?;
         outputs.get(at)
     };

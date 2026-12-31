@@ -76,7 +76,7 @@ pub(super) fn query(
         query,
         output_columns,
         ..
-    }) = &view.base.query
+    }) = view.body().map(|body| &body.query)
     else {
         return Ok(());
     };

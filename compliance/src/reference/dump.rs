@@ -500,10 +500,14 @@ impl Tree for r::Statement {
                 is_remote?,
                 connection_list = s.connection.as_deref().map(connection_list),
             ),
-            r::Statement::CreateView(s) => create_view_base(node, &s.base),
+            r::Statement::CreateView(s) => create_view_base(node, &s.base, Some(&s.body)),
             r::Statement::CreateMaterializedView(s) => fields!(
-                create_view_base(node, &s.base), s;
-                partition_by_list, cluster_by_list, replica_source,
+                create_view_base(node, &s.base, s.body()), s;
+                partition_by_list, cluster_by_list,
+                replica_source = match &s.source {
+                    r::MaterializedViewSource::Query(_) => None,
+                    r::MaterializedViewSource::ReplicaOf(source) => Some(source),
+                },
             ),
             r::Statement::CreateFunction(s) => {
                 let arguments = s.signature.arguments.iter();
@@ -732,18 +736,18 @@ fn scan(query: Option<&r::QueryStmt>) -> Option<&r::Scan> {
     query.map(|query| &query.query)
 }
 
-fn create_view_base(node: Node, base: &r::CreateViewBase) -> Node {
-    let query = base.query.as_ref();
+fn create_view_base(node: Node, base: &r::CreateViewBase, body: Option<&r::ViewBody>) -> Node {
+    let query = body.map(|body| &body.query);
     fields!(
         create_header(node, &base.name_path, base.is_temp, base.create_mode), base;
         option_list,
         output_column_list = output_columns(query),
         has_explicit_columns?,
         query = scan(query),
-        sql = query.map(|_| &base.sql),
+        sql = body.map(|body| &body.sql),
         sql_security?,
         is_value_table? = &query.is_some_and(|query| query.is_value_table),
-        column_definition_list,
+        column_definition_list = body.map_or_default(|body| &body.column_definition_list[..]),
     )
 }
 

@@ -233,7 +233,7 @@ pub(super) fn materialized_view_options(
     if values.value(option, &target.into())?.as_deref() == Some(&r::Value::Null) {
         return Ok(());
     }
-    if view.replica_source.is_some() {
+    if view.body().is_none() {
         return Err(Error::unsupported(
             "replication_interval_seconds on CREATE MATERIALIZED VIEW AS REPLICA OF, which \
              BigQuery rejects with an internal error",

@@ -8,45 +8,47 @@ impl Analyzer<'_> {
         &mut self,
         stmt: &ast::CreateViewStatement,
     ) -> Result<r::Statement> {
-        match stmt.kind {
-            ast::ViewKind::View => Ok(r::Statement::CreateView(r::CreateViewStmt {
-                base: self.resolve_create_view_base(stmt, "VIEW", OptionTarget::View)?,
-            })),
-            ast::ViewKind::Materialized => self.resolve_create_materialized_view(stmt),
-            ast::ViewKind::Approx => Err(invalid!("CREATE APPROX VIEW is not supported")),
-        }
-    }
-
-    fn resolve_create_materialized_view(
-        &mut self,
-        stmt: &ast::CreateViewStatement,
-    ) -> Result<r::Statement> {
-        if stmt.columns.is_some() {
+        let option_target = match stmt.kind {
+            ast::ViewKind::View => OptionTarget::View,
+            ast::ViewKind::Materialized => OptionTarget::MaterializedView,
+            ast::ViewKind::Approx => reject!("CREATE APPROX VIEW is not supported"),
+        };
+        let is_materialized = stmt.kind == ast::ViewKind::Materialized;
+        if is_materialized && stmt.columns.is_some() {
             self.deferred_errors.defer(
                 Before::Declaration,
                 invalid!("Explicit column lists not supported for MATERIALIZED VIEW"),
             );
         }
-        let base = self.resolve_create_view_base(
-            stmt,
-            "MATERIALIZED VIEW",
-            OptionTarget::MaterializedView,
-        )?;
-        let replica_source = match &stmt.replica_source {
-            None => None,
-            Some(path) => Some(self.scan_table(path, None)?.0),
+        let base = self.resolve_create_view_base(stmt, option_target)?;
+        let (source, scope) = match &stmt.source {
+            ast::ViewSource::Query(query) => {
+                let body = self.resolve_view_body(stmt, query)?;
+                if !is_materialized {
+                    return Ok(r::Statement::CreateView(r::CreateViewStmt { base, body }));
+                }
+                let scope = layout_scope(&body.column_definition_list, &[]);
+                (r::MaterializedViewSource::Query(body), scope)
+            }
+            ast::ViewSource::ReplicaOf(path) => {
+                let (table, _) = self.scan_table(path, None)?;
+                (
+                    r::MaterializedViewSource::ReplicaOf(table),
+                    Scope::default(),
+                )
+            }
         };
         let (partition_by_list, cluster_by_list) = self.resolve_partition_and_cluster(
             stmt.partition_by.as_ref(),
             stmt.cluster_by.as_ref(),
-            &layout_scope(&base.column_definition_list, &[]),
+            &scope,
         )?;
         Ok(r::Statement::CreateMaterializedView(
             r::CreateMaterializedViewStmt {
                 base,
+                source,
                 partition_by_list,
                 cluster_by_list,
-                replica_source,
             },
         ))
     }
@@ -54,35 +56,35 @@ impl Analyzer<'_> {
     fn resolve_create_view_base(
         &mut self,
         stmt: &ast::CreateViewStatement,
-        object_type: &str,
         option_target: OptionTarget,
     ) -> Result<r::CreateViewBase> {
-        let statement = format!("CREATE {object_type}");
+        let statement = format!("CREATE {}", stmt.kind.keyword());
         let create_mode = create_mode_of!(stmt, &statement)?;
         let is_temp = is_temp(stmt.span, stmt.scope, &statement)?;
-        let option_list = self.resolve_options_list(stmt.options.as_ref(), option_target)?;
-        let mut base = r::CreateViewBase {
+        Ok(r::CreateViewBase {
             name_path: identifier_vector(&stmt.name),
             is_temp,
             create_mode,
-            option_list,
+            option_list: self.resolve_options_list(stmt.options.as_ref(), option_target)?,
             has_explicit_columns: stmt.columns.is_some(),
-            query: None,
-            sql: String::new(),
             sql_security: stmt.sql_security,
-            column_definition_list: Vec::new(),
-        };
-        let Some(query) = &stmt.query else {
-            return Ok(base);
-        };
-        query.span.text(self.src).clone_into(&mut base.sql);
+        })
+    }
+
+    fn resolve_view_body(
+        &mut self,
+        stmt: &ast::CreateViewStatement,
+        query: &ast::Query,
+    ) -> Result<r::ViewBody> {
+        let object_type = stmt.kind.keyword();
+        let sql = query.span.text(self.src).to_owned();
         let table_name = stmt.name.to_sql();
         let producer = if stmt.recursive && reads_table(query, &stmt.name) {
-            QueryProducer::RecursiveView(base.name_path.clone())
+            QueryProducer::RecursiveView(identifier_vector(&stmt.name))
         } else {
             QueryProducer::Named("$view")
         };
-        let (query, columns) = self.enclosed(
+        let (query, column_definition_list) = self.enclosed(
             |enclosing| {
                 enclosing.query_parameter_error =
                     Some("Query parameters cannot be used inside SQL view bodies");
@@ -100,8 +102,6 @@ impl Analyzer<'_> {
             },
         )?;
         self.defer_value_table_error(object_type, query.is_value_table);
-        base.query = Some(query);
-        base.column_definition_list = columns;
         if self.analyze_options.follows_temporary_function {
             self.deferred_errors.defer(
                 Before::Rules,
@@ -112,10 +112,15 @@ impl Analyzer<'_> {
             let object_type = object_type.replace("VIEW", "RECURSIVE VIEW");
             Some(invalid!("CREATE {object_type} is not supported."))
         } else {
-            is_temp.then(|| invalid!("CREATE TEMP VIEW is unsupported"))
+            (stmt.scope == ast::CreateScope::Temporary)
+                .then(|| invalid!("CREATE TEMP VIEW is unsupported"))
         };
         self.deferred_errors.defer(Before::Declaration, unsupported);
-        Ok(base)
+        Ok(r::ViewBody {
+            query,
+            sql,
+            column_definition_list,
+        })
     }
 
     /// Gives the columns of a view, and the `outputs` of its query, the names and options in `list`.

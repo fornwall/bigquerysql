@@ -1,15 +1,31 @@
 use super::*;
 
 node! {
-    /// `CREATE [MATERIALIZED | APPROX] [RECURSIVE] VIEW name ... AS query`; a materialized
-    /// replica, `AS REPLICA OF source`, sets `replica_source` instead of `query`.
+    /// `CREATE [MATERIALIZED | APPROX] [RECURSIVE] VIEW name ... AS source`.
     CreateViewStatement {
         -kind: ViewKind, name: PathExpression, columns: Option<ColumnWithOptionsList>,
         partition_by: Option<PartitionBy>, cluster_by: Option<ClusterBy>,
-        options: Option<OptionsList>, query: Option<Query>,
-        replica_source: Option<PathExpression>, +scope: CreateScope, +is_or_replace: bool,
-        +is_if_not_exists: bool, +sql_security: SqlSecurity, +recursive: bool,
+        options: Option<OptionsList>, source: ViewSource, +scope: CreateScope,
+        +is_or_replace: bool, +is_if_not_exists: bool, +sql_security: SqlSecurity,
+        +recursive: bool,
     } as kind.node_name(),
+    /// Where a view gets its rows.
+    kind ViewSource {
+        /// `query`
+        Query(Query),
+        /// `REPLICA OF view`, of a materialized view only.
+        ReplicaOf(PathExpression),
+    },
+}
+
+impl ViewSource {
+    /// The query, unless the view is a replica.
+    pub fn query(&self) -> Option<&Query> {
+        match self {
+            ViewSource::Query(query) => Some(query),
+            ViewSource::ReplicaOf(_) => None,
+        }
+    }
 }
 
 /// Which kind of view a [`CreateViewStatement`] creates.

@@ -126,7 +126,7 @@ fn rules(
     if contents.grouping_sets {
         grouping_sets::expansion_limits(stmt)?;
     }
-    let is_view = view_base(stmt).is_some();
+    let is_view = matches!(stmt, S::CreateView(_) | S::CreateMaterializedView(_));
     if is_view {
         stored_body::temporary_objects(stmt)?;
     }
@@ -153,8 +153,8 @@ fn rules(
     if (contents.builtin_table_function || contents.user_defined_call) && checks_body {
         unsupported_calls::planned_builtin_table_functions(stmt, context.options)?;
     }
-    if let Some(view) = view_base(stmt) {
-        collation::view_columns(view)?;
+    if is_view && let Some(query) = stmt.query() {
+        collation::view_columns(query)?;
     }
     // External tables check names, duplicates and defaults with their own rules.
     if !matches!(stmt, S::CreateExternalTable(_))
@@ -346,7 +346,7 @@ fn declaration(
         S::CreateView(view) => {
             deferred.report(Before::Declaration)?;
             ColumnWalk::new(OptionTarget::ViewColumn, values)
-                .annotated_columns(&view.base.column_definition_list)
+                .annotated_columns(&view.body.column_definition_list)
         }
         S::AlterObject(alter) => altered_object(alter, deferred, values),
         S::CreateIndex(create) => index::created_index(create, values),
@@ -435,21 +435,12 @@ fn defers_body(stmt: &r::Statement, is_stored_definition: bool) -> bool {
     }
 }
 
-fn view_base(stmt: &r::Statement) -> Option<&r::CreateViewBase> {
-    match stmt {
-        S::CreateView(view) => Some(&view.base),
-        S::CreateMaterializedView(view) => Some(&view.base),
-        _ => None,
-    }
-}
-
 fn declared_columns(stmt: &r::Statement) -> Option<&[r::ColumnDefinition]> {
     match stmt {
         S::CreateExternalTable(create) => Some(&create.base.column_definition_list),
-        _ => match view_base(stmt) {
-            Some(view) => Some(&view.column_definition_list),
-            None => Some(&created_table(stmt)?.column_definition_list),
-        },
+        S::CreateView(view) => Some(&view.body.column_definition_list),
+        S::CreateMaterializedView(view) => Some(view.columns()),
+        _ => Some(&created_table(stmt)?.column_definition_list),
     }
 }
 

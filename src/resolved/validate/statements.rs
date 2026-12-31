@@ -59,9 +59,9 @@ impl Validator<'_> {
                 let aggregates = c.aggregate_expression_list.iter();
                 return IdSet::of(aggregates.map(|computed| &computed.column));
             }
-            Node::CreateViewStmt(CreateViewStmt { base, .. })
-            | Node::CreateMaterializedViewStmt(CreateMaterializedViewStmt { base, .. }) => {
-                return self.check_view(base);
+            Node::CreateViewStmt(c) => return self.check_view(&c.body),
+            Node::CreateMaterializedViewStmt(c) => {
+                return c.body().map_or_default(|body| self.check_view(body));
             }
             Node::CreateTableStmt(c) => return self.check_table(&c.base),
             Node::CreateExternalTableStmt(CreateExternalTableStmt {
@@ -176,12 +176,9 @@ impl Validator<'_> {
         IdSet::default()
     }
 
-    fn check_view(&mut self, base: &CreateViewBase) -> IdSet {
-        let outputs = base
-            .query
-            .as_ref()
-            .map_or_default(|query| &query.output_columns[..]);
-        let definitions = &base.column_definition_list;
+    fn check_view(&mut self, body: &ViewBody) -> IdSet {
+        let outputs = &body.query.output_columns;
+        let definitions = &body.column_definition_list;
         check_len! { self, "output_columns": outputs, "column_definition_list": definitions }
         for (output, definition) in outputs.iter().zip(definitions) {
             self.check_column_type("output", &output.column, &definition.ty);

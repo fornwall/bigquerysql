@@ -13,6 +13,10 @@ and what is new. How each answer moved closer to BigQuery's is in the history of
   action, in place of `action_type` and three lists; `MergeActionType` is gone.
 - `CreateProcedureStmt::definition` tells the body of a procedure in SQL from the program of one for
   Spark, in Python, Java or Scala, which is now accepted. It replaces `procedure_body`.
+- `CreateViewStmt::body` holds the query, text and columns of a view, and
+  `CreateMaterializedViewStmt::source` such a body or the source of a replica, in place of fields of
+  `CreateViewBase` and `replica_source`. In the parse tree `CreateViewStatement::source` replaces
+  `query` and `replica_source`.
 
 ### Added
 

@@ -172,27 +172,37 @@ tree_types! {
         pub option_list: Vec<ResolvedOption>,
         /// Whether the statement lists the view's column names.
         pub has_explicit_columns: bool,
-        /// The view's query, whose output columns have the names of the view's; `None` for a
-        /// materialized view replica.
-        pub query: Option<QueryStmt>,
-        /// The view's query text as written.
-        pub sql: String,
         pub sql_security: SqlSecurity,
+    }
+
+    /// The query of a view, and the columns that it gives the view.
+    pub struct ViewBody {
+        /// The query, whose output columns have the names of the view's.
+        pub query: QueryStmt,
+        /// The query's text as written.
+        pub sql: String,
         pub column_definition_list: Vec<ColumnDefinition>,
     }
 
     /// A `CREATE VIEW` statement.
     pub struct CreateViewStmt {
         pub base: CreateViewBase,
+        pub body: ViewBody,
     }
 
     /// A `CREATE MATERIALIZED VIEW` statement.
     pub struct CreateMaterializedViewStmt {
         pub base: CreateViewBase,
+        pub source: MaterializedViewSource,
         pub partition_by_list: Vec<Expr>,
         pub cluster_by_list: Vec<Expr>,
-        /// The source of `AS REPLICA OF`.
-        pub replica_source: Option<TableScan>,
+    }
+
+    /// Where a materialized view gets its rows.
+    pub enum MaterializedViewSource {
+        Query(ViewBody),
+        /// `REPLICA OF`
+        ReplicaOf(TableScan),
     }
 
     /// A `CREATE SNAPSHOT TABLE` statement.
@@ -613,6 +623,22 @@ impl CreateTableStmt {
             Some(CreateTableSource::Query(query)) => Some(query),
             _ => None,
         }
+    }
+}
+
+impl CreateMaterializedViewStmt {
+    /// The query and the columns, unless the view is a replica.
+    pub fn body(&self) -> Option<&ViewBody> {
+        match &self.source {
+            MaterializedViewSource::Query(body) => Some(body),
+            MaterializedViewSource::ReplicaOf(_) => None,
+        }
+    }
+
+    /// The columns that the query gives the view; none for a replica.
+    pub(crate) fn columns(&self) -> &[ColumnDefinition] {
+        self.body()
+            .map_or_default(|body| &body.column_definition_list[..])
     }
 }
 

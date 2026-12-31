@@ -219,8 +219,11 @@ violations! {
                 "GraphGetElementProperty: GRAPH_NODE(g)<id INT64> has no property `id` of type STRING",
             ];
         "CREATE MATERIALIZED VIEW mv AS SELECT x FROM t",
-            NodeMut::CreateMaterializedViewStmt(view) => {
-                view.base.column_definition_list[0].ty = Type::String;
+            NodeMut::CreateMaterializedViewStmt(CreateMaterializedViewStmt {
+                source: MaterializedViewSource::Query(body),
+                ..
+            }) => {
+                body.column_definition_list[0].ty = Type::String;
             },
             ["CreateMaterializedViewStmt: output t.x#1 has type INT64, not STRING"];
         "CREATE TABLE d.n (x INT64 NOT NULL)",

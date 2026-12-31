@@ -12,7 +12,7 @@ use crate::ascii::{AsciiCase as _, has_identifier_spelling, is_identifier_byte};
 use crate::ast::visit::Node;
 use crate::ast::{
     AlterObject, CreateScope, Identifier, IndexType, PathExpression, SchemaObjectKind, Statement,
-    StatementKind, TableClauseSource, TablePathBase, ViewKind,
+    StatementKind, TableClauseSource, TablePathBase, ViewKind, ViewSource,
 };
 use crate::error::{AnalysisKind, Error};
 
@@ -78,7 +78,10 @@ pub fn object_paths(node: Node<'_>) -> impl Iterator<Item = ObjectPath<'_>> {
     let copied = match node {
         Node::Statement(statement) => match &statement.kind {
             StatementKind::CreateTable(create) => create.like_path.as_ref(),
-            StatementKind::CreateView(create) => create.replica_source.as_ref(),
+            StatementKind::CreateView(create) => match &create.source {
+                ViewSource::ReplicaOf(path) => Some(path),
+                ViewSource::Query(_) => None,
+            },
             _ => None,
         },
         _ => None,

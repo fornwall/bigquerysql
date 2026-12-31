@@ -1,6 +1,6 @@
 # A materialized view resolves like a view
 CREATE OR REPLACE MATERIALIZED VIEW mv OPTIONS(description = 'd') AS SELECT Key AS k FROM KeyValue
-  tree: CreateMaterializedViewStmt name_path=[mv] create_mode=CreateOrReplace sql="SELECT Key AS k FROM KeyValue"
+  tree: CreateMaterializedViewStmt name_path=[mv] create_mode=CreateOrReplace source=Query sql="SELECT Key AS k FROM KeyValue"
     option_list: name=description value=Literal(String("d"), STRING)
     query:
       output_columns: name=k column=KeyValue.Key#1 INT64
@@ -181,11 +181,11 @@ CREATE TEMP RECURSIVE VIEW sq_scratch.zz_x22_tv AS SELECT 1 AS x
 
 # A materialized view resolves like a view with a partitioning list
 CREATE MATERIALIZED VIEW mv AS SELECT Key AS k FROM KeyValue
-  tree: CreateMaterializedViewStmt name_path=[mv] sql="SELECT Key AS k FROM KeyValue"
+  tree: CreateMaterializedViewStmt name_path=[mv] source=Query sql="SELECT Key AS k FROM KeyValue"
 
 # A partitioning expression of a materialized view names the created columns
 CREATE MATERIALIZED VIEW mv PARTITION BY d CLUSTER BY s AS SELECT d, s FROM PartitionedTable
-  tree: CreateMaterializedViewStmt name_path=[mv] sql="SELECT d, s FROM PartitionedTable" partition_by_list=[ColumnRef(mv.d#3 DATE)] cluster_by_list=[ColumnRef(mv.s#4 STRING)]
+  tree: CreateMaterializedViewStmt name_path=[mv] source=Query sql="SELECT d, s FROM PartitionedTable" partition_by_list=[ColumnRef(mv.d#3 DATE)] cluster_by_list=[ColumnRef(mv.s#4 STRING)]
     query:
       output_columns: name=d column=PartitionedTable.d#1 DATE
       output_columns: name=s column=PartitionedTable.s#2 STRING
@@ -196,10 +196,9 @@ CREATE MATERIALIZED VIEW mv PARTITION BY d CLUSTER BY s AS SELECT d, s FROM Part
 CREATE MATERIALIZED VIEW mv PARTITION BY zz AS SELECT Key AS k FROM KeyValue
   Unrecognized name: zz at [1:42]
 
-# A replica source is a table scan and leaves the view body empty
+# A replica has a table in place of a query and columns
 CREATE MATERIALIZED VIEW mv AS REPLICA OF KeyValue
-  tree: CreateMaterializedViewStmt name_path=[mv]
-    replica_source: table=KeyValue path=KeyValue
+  tree: CreateMaterializedViewStmt name_path=[mv] source=ReplicaOf table=KeyValue path=KeyValue
 CREATE MATERIALIZED VIEW mv AS REPLICA OF no_such_table
   Table not found: no_such_table at [1:43]
 

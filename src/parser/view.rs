@@ -18,11 +18,11 @@ impl Parser<'_> {
         let options = self.parse_optional_options_list();
         self.expect(kw::AS);
         let is_replica = kind == ViewKind::Materialized && self.eat(kw::REPLICA);
-        let (query, replica_source) = if is_replica {
+        let source = if is_replica {
             self.expect(kw::OF);
-            (None, Some(self.parse_maybe_dashed_path_expression()))
+            ViewSource::ReplicaOf(self.parse_maybe_dashed_path_expression())
         } else {
-            (Some(self.parse_query_after_as()), None)
+            ViewSource::Query(self.parse_query_after_as())
         };
         CreateViewStatement {
             kind,
@@ -31,8 +31,7 @@ impl Parser<'_> {
             partition_by,
             cluster_by,
             options,
-            query,
-            replica_source,
+            source,
             scope: head.scope,
             is_or_replace: head.is_or_replace,
             is_if_not_exists,
