@@ -266,7 +266,6 @@ impl Analyzer<'_> {
         Ok(())
     }
 
-    /// Checks `path` and collects its `named_edges`.
     fn path_info<'p>(
         &self,
         path: &'p ast::GraphPathPattern,
@@ -402,8 +401,7 @@ fn reject_redeclared_group_variable(
     }
 }
 
-/// Adds an edge with a name to `named_edges` and returns whether it has a cost. An edge without a
-/// name has none for BigQuery, even if one is written.
+/// An edge without a name has no cost for BigQuery, even if one is written.
 fn declares_edge_cost<'p>(
     edge: &'p ast::GraphEdgePattern,
     named_edges: &mut Vec<&'p ast::GraphElementPatternFiller>,

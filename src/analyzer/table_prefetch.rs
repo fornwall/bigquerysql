@@ -21,8 +21,7 @@ impl Analyzer<'_> {
         self.read_stored_bodies(views, reads.reader)
     }
 
-    /// The error of the first table without a dataset that the catalog refuses for that, which
-    /// BigQuery gives before it finds that any table is missing.
+    /// BigQuery refuses the first table without a dataset before it finds that any is missing.
     fn unqualified_table(&self, reads: &TableLookup<'_>) -> Option<Error> {
         let mut tables = reads.reader.catalog_table_paths();
         tables.extend(&reads.named);
@@ -38,8 +37,7 @@ impl Analyzer<'_> {
             .find(|error| error.analysis_kind() == Some(AnalysisKind::CatalogFailure))
     }
 
-    /// Finds all of `tables`, which queries read, and of `named`, and returns the views among those
-    /// that queries read.
+    /// Finds `tables`, which queries read, and `named`; returns the views among `tables`.
     pub(super) fn find_views_among<'t>(
         &mut self,
         mut tables: Vec<CatalogTablePath<'t>>,
@@ -78,8 +76,8 @@ impl Analyzer<'_> {
         })
     }
 
-    /// Reads the stored bodies a statement names in path order: its views, the routines it calls,
-    /// then its graphs. A missing object is reported ahead of a body that no longer resolves.
+    /// Reads the stored bodies in path order: views, called routines, then graphs. A missing object
+    /// is reported ahead of a body that no longer resolves.
     pub(super) fn read_stored_bodies(
         &self,
         views: Vec<(&ast::PathExpression, Arc<dyn Table>)>,
@@ -119,8 +117,7 @@ impl Analyzer<'_> {
         broken.map_or(Ok(()), Err)
     }
 
-    /// Reports a graph that no longer resolves ahead of the statement's own names. A missing graph
-    /// is reported where the statement names it.
+    /// Leaves the error for a missing graph to where the statement names it.
     fn read_graph(&self, path: &ast::PathExpression) -> Result<()> {
         (self.catalog.find_property_graph(&path.name_strs())).map(drop)
     }
@@ -143,8 +140,7 @@ impl Analyzer<'_> {
         }
     }
 
-    /// Reports a view that no longer resolves to a statement that reads it, as opposed to one that
-    /// alters it or asks about it.
+    /// Reports a view that no longer resolves to a statement that reads it.
     pub(super) fn read_view_body(
         &self,
         path: &ast::PathExpression,

@@ -37,7 +37,6 @@ pub(super) fn reject_privacy_query_without_grouping(
 /// The privacy-policy tables the statement reads, directly or through WITH entries.
 #[derive(Default)]
 pub(super) struct PrivacyPolicyReads {
-    /// Whether a table scanned so far carries a privacy policy.
     pub(super) any_table: bool,
     /// The WITH entries whose bodies read such a table.
     pub(super) with_entries: Vec<String>,

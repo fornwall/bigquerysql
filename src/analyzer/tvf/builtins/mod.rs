@@ -130,7 +130,6 @@ impl<'a> Call<'a> {
         }
     }
 
-    /// The argument at `index`, if it is an expression.
     fn expr(self, index: usize) -> Option<&'a r::Expr> {
         self.arguments[index].as_expr()
     }
@@ -144,13 +143,11 @@ impl<'a> Call<'a> {
         arguments.filter_map(r::TvfArgument::as_relation)
     }
 
-    /// The first table that the call passes.
     fn relation(self) -> &'a r::RelationArgument {
         let table = self.relations().next();
         table.expect("the signature requires a table")
     }
 
-    /// The columns of the tables that the call passes.
     fn tables(self) -> impl Iterator<Item = &'a [Column]> {
         self.relations().map(|table| &table.schema[..])
     }
@@ -182,7 +179,6 @@ impl<'a> Call<'a> {
         Some(result)
     }
 
-    /// The number of arguments that the call has.
     fn passed(self) -> usize {
         let arguments = self.arguments.iter();
         arguments.filter(|argument| !argument.is_omitted()).count()

@@ -6,8 +6,7 @@ use crate::resolved::visit::{NodeMut, VisitableMut as _};
 use crate::resolved::{Expr, ResolvedColumn};
 use crate::types::MeasureDefinition;
 
-/// The position of the property `name` among the `fields` of a measure's value, whose first
-/// `key_len` are the key.
+/// The position of the property `name` after the first `key_len` of `fields`, the key.
 pub(crate) fn measured_field(fields: &[StructField], key_len: usize, name: &str) -> Option<usize> {
     let is_named = |field: &StructField| {
         (field.name.as_deref()).is_some_and(|field_name| field_name.eq_ignore_case(name))
@@ -15,11 +14,8 @@ pub(crate) fn measured_field(fields: &[StructField], key_len: usize, name: &str)
     (fields.iter().skip(key_len).position(is_named)).map(|position| key_len + position)
 }
 
-/// Replaces `AGG(m)` by the definition of the measure `m`: each `SUM(x)` in it becomes
-/// `SUM(ANY_VALUE(x) GROUP BY <key>)` over the fields of `m`. The new columns are numbered from
-/// `next_column_id`.
-///
-/// `AGG` stays where the measure has no definition, as one that a catalog table has.
+/// Replaces `AGG(m)` by the definition of the measure `m`, if it has one: each `SUM(x)` in it
+/// becomes `SUM(ANY_VALUE(x) GROUP BY <key>)` over the fields of `m`.
 pub(crate) fn aggregate_measures(stmt: &mut r::Statement, next_column_id: usize) {
     let mut columns = NewColumns(next_column_id);
     stmt.for_each_node_mut(|node| {
@@ -47,8 +43,7 @@ impl NewColumns {
         ResolvedColumn::new(self.0 - 1, producer, name, ty)
     }
 
-    /// Expands the calls of `AGG` that `scan` computes, those that take more than one aggregate
-    /// call in a scan above it.
+    /// Expands calls that take more than one aggregate call in a scan above `scan`.
     fn expand_calls(&mut self, scan: &mut r::Scan) {
         let r::Scan::Aggregate(aggregate) = scan else {
             return;

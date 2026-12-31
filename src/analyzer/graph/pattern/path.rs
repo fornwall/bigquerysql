@@ -60,8 +60,7 @@ impl Analyzer<'_> {
     }
 }
 
-/// The types of the nodes and edges that `scans` find, with those in repetitions and those that
-/// have no variable.
+/// The types of the nodes and edges that `scans` find, also without a variable.
 fn add_element_types<'s>(scans: &'s [r::Scan], elements: &mut Vec<&'s GraphElementType>) {
     for scan in scans {
         let columns = match scan {
@@ -80,7 +79,6 @@ fn add_element_types<'s>(scans: &'s [r::Scan], elements: &mut Vec<&'s GraphEleme
     }
 }
 
-/// The type that the nodes, or the edges, of a path share.
 fn common_element_type(
     graph: &PropertyGraph,
     elements: &[&GraphElementType],

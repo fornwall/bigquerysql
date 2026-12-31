@@ -1,4 +1,3 @@
-//! Finds the entries of a list by name.
 
 use super::*;
 use crate::ascii::CaseInsensitiveName;
@@ -63,7 +62,6 @@ impl<T: Named, L: Deref<Target = [T]>> Names<L> {
         self.positions(name).next()
     }
 
-    /// The first entry named `name`.
     pub(super) fn first(&self, name: &str) -> Option<&T> {
         self.position(name).map(|at| &self.list[at])
     }

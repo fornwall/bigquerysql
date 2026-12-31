@@ -16,7 +16,6 @@ pub(super) fn path_starts_from_preceding_scan(path: &ast::PathExpression, scope:
     path.names.len() >= 2 && !matches!(scope.lookup(&path.names[0].name), Lookup::NotFound)
 }
 
-/// `operand` if it scans an array, after the operands in `scope`.
 pub(super) fn array_operand<'a>(
     operand: &'a ast::TableExpr,
     scope: &Scope,

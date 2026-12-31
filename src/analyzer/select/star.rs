@@ -3,16 +3,14 @@ use crate::analyzer::index::Names;
 use crate::ascii::CaseInsensitiveName;
 use std::cell::Cell;
 
-/// The names that the validated EXCEPT and REPLACE lists of a star hold: none for a name of EXCEPT,
-/// and for one of REPLACE the item for the only column of that name.
+/// Nothing for each name of EXCEPT, and for one of REPLACE the item for its column.
 #[derive(Default)]
 pub(crate) struct StarReplacements<'a>(
     HashMap<CaseInsensitiveName<'a>, Cell<Option<SelectItem<'a>>>>,
 );
 
 impl<'a> StarReplacements<'a> {
-    /// Adds what the star gives for one column or field: nothing where EXCEPT lists it, its
-    /// REPLACE item, or `resolved`.
+    /// Adds what the star gives for one column or field.
     fn expand(
         &self,
         name: Arc<str>,

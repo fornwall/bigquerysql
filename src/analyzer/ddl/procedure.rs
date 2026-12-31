@@ -34,8 +34,7 @@ impl Analyzer<'_> {
         if is_temp(stmt.span, stmt.head, "CREATE PROCEDURE")? {
             reject!(stmt.span, "CREATE TEMP PROCEDURE is not supported");
         }
-        // BigQuery checks a strict procedure before it runs the statement that creates it. The errors
-        // of others, and those in the body of another procedure, are of the step.
+        // BigQuery checks a strict procedure before the statement runs; other errors are a step's.
         let in_step = |error: Error| error.in_a_script_step_at(stmt.span);
         let is_nested = self.analyze_options.in_procedure_body;
         self.check_strict_modes(stmt)
@@ -168,8 +167,7 @@ impl Analyzer<'_> {
         }))
     }
 
-    /// Checks each `strict_mode` of a procedure, which BigQuery reads before the rest of the
-    /// statement.
+    /// BigQuery reads each `strict_mode` before the rest of the statement.
     fn check_strict_modes(&mut self, stmt: &ast::CreateProcedureStatement) -> Result<()> {
         for entry in option_entries(stmt.options.as_ref()) {
             if !entry.name.name.eq_ignore_case(STRICT_MODE) {
@@ -212,9 +210,8 @@ impl Analyzer<'_> {
         options.collect()
     }
 
-    /// Rejects `stmt`'s name and options as BigQuery does once it has checked its body: it checks
-    /// the name of the procedure's dataset, looks that up, sets the options, checks the procedure's
-    /// name, and then the options and the code of a Spark procedure.
+    /// Checks, in BigQuery's order after the body: the dataset's name, the dataset, the options,
+    /// the name of the procedure, and then the options and the code of a Spark procedure.
     fn reject_procedure_options(
         &self,
         stmt: &ast::CreateProcedureStatement,
@@ -237,10 +234,8 @@ impl Analyzer<'_> {
         ))
     }
 
-    /// Reads each option's name and type in written order, then the parameters, sets each option in
-    /// written order, rejecting a repeat, a value that is not a constant and a value its option
-    /// does not take, and then checks which options are set for the procedure's language, and that the
-    /// keys of its `properties` are distinct.
+    /// Reads the name and type of each option, then the parameters, then sets each option, and then
+    /// checks which are set for the language and that the keys of `properties` are distinct.
     fn set_procedure_options<'o>(
         &self,
         stmt: &ast::CreateProcedureStatement,
@@ -309,8 +304,7 @@ impl Analyzer<'_> {
     }
 }
 
-/// BigQuery's error for evaluating `value`, if that reads a parameter without a value: it names the
-/// first of them by name.
+/// BigQuery's error for a parameter without a value in `value`: the first of them by name.
 fn undeclared_parameter_error(value: &r::Expr) -> Option<String> {
     let nodes = r::visit::Node::Expr(value).descendants();
     let undeclared = nodes.filter_map(|node| match node.as_expr()? {
@@ -373,7 +367,6 @@ fn code_of(stmt: &ast::CreateProcedureStatement) -> &str {
     code.map_or("", ast::Expr::string_literal_text)
 }
 
-/// What the first lower-case `strict_mode` of a procedure is set to.
 fn strict_mode(stmt: &ast::CreateProcedureStatement) -> Option<&ast::Expr> {
     let mut entries = option_entries(stmt.options.as_ref()).iter();
     let entry = entries.find(|entry| entry.name.as_str() == STRICT_MODE)?;
@@ -388,8 +381,7 @@ fn strict_mode_is_off(stmt: &ast::CreateProcedureStatement) -> bool {
     )
 }
 
-/// Refuses a SQL procedure whose first lower-case `strict_mode` is not written as `TRUE` or
-/// `FALSE`.
+/// The first lower-case `strict_mode` of a SQL procedure has to be written `TRUE` or `FALSE`.
 fn check_strict_mode_is_literal(stmt: &ast::CreateProcedureStatement) -> Result<()> {
     match strict_mode(stmt) {
         None | Some(ast::Expr::BoolLiteral { .. }) => Ok(()),
@@ -398,9 +390,8 @@ fn check_strict_mode_is_literal(stmt: &ast::CreateProcedureStatement) -> Result<
     }
 }
 
-/// Checks a statement of a script before it is analyzed, as BigQuery does for the `strict_mode` of
-/// a procedure. It does not for a request that is one `CREATE PROCEDURE`, with or without temporary
-/// functions before it.
+/// BigQuery checks a step of a script before it analyzes it, though not for a request that is one
+/// `CREATE PROCEDURE`, with or without temporary functions before it.
 pub fn check_script_step(statement: &ast::Statement, sql: &str) -> Result<()> {
     let ast::StatementKind::CreateProcedure(create) = &statement.unhinted().kind else {
         return Ok(());
@@ -408,8 +399,7 @@ pub fn check_script_step(statement: &ast::Statement, sql: &str) -> Result<()> {
     check_strict_mode_is_literal(create).map_err(|error| error.with_source(sql))
 }
 
-/// Rejects a value that calls a function or reads a parameter, neither of which BigQuery resolves
-/// in the options of a procedure that it checks.
+/// BigQuery resolves neither in the options of a procedure that it checks.
 fn reject_call_or_parameter(value: &ast::Expr) -> Result<()> {
     use ast::Expr as E;
     let mut expressions = ast::visit::Node::Expr(value)

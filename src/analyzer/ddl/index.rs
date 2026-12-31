@@ -288,7 +288,6 @@ fn reject_repeated_option_names(options: &[ast::OptionsEntry]) -> Result<()> {
     Ok(())
 }
 
-/// The columns that a created index names.
 struct IndexColumns<'a> {
     index_name: &'a str,
     seen: ColumnIdSet,

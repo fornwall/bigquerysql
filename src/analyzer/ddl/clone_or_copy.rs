@@ -12,8 +12,7 @@ impl Analyzer<'_> {
             .transpose()
     }
 
-    /// Resolves the scan of `source`, whose [`source_snapshot`](Self::source_snapshot) is
-    /// `snapshot`. BigQuery refuses the filter that is to choose its partitions.
+    /// BigQuery refuses the filter that is to choose the partitions of `source`.
     pub(super) fn resolve_clone_or_copy_source(
         &mut self,
         source: &ast::TableDataSource,

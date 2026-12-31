@@ -174,8 +174,7 @@ impl Analyzer<'_> {
         }
     }
 
-    /// Resolves an integer or float literal, or one after a minus sign; `None` for any other
-    /// expression.
+    /// Resolves an integer or float literal, or one after a minus sign.
     pub(super) fn resolve_number_literal(
         &self,
         literal: &ast::Expr,

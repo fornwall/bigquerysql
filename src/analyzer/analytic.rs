@@ -54,7 +54,6 @@ struct Window<'a> {
 }
 
 impl AnalyticState<'_> {
-    /// Calls `change` with each call and each key of a window.
     pub(super) fn for_each_expr_mut(&mut self, change: &mut dyn FnMut(&mut r::Expr)) {
         let calls = self.groups.iter_mut().flat_map(|group| &mut group.calls);
         calls.for_each(|call| change(&mut call.expr));
@@ -62,7 +61,6 @@ impl AnalyticState<'_> {
         keys.for_each(|key| change(&mut key.expr));
     }
 
-    /// Whether a call or a key of a window reads one of `columns`.
     fn reads_any(&self, columns: &ColumnIdSet) -> bool {
         let calls = self.groups.iter().flat_map(|group| &group.calls);
         let keys = self.clauses.iter().flat_map(|clause| &clause.keys);
@@ -180,8 +178,7 @@ impl<'a> Analyzer<'a> {
         Ok(())
     }
 
-    /// `clause`, borrowed for as long as the parse tree that it is a part of. The windows it defines
-    /// are kept while the calls that name them resolve.
+    /// `clause` with the lifetime of the parse tree, for the windows that are kept.
     fn window_clause_of_root(&self, clause: &ast::WindowClause) -> &'a ast::WindowClause {
         let mut nodes = self.root.descendants();
         while let Some(node) = nodes.next() {
@@ -309,8 +306,7 @@ impl<'a> Analyzer<'a> {
         let window = self.flatten_window(window)?;
         check_window_support(&resolved, support, &window, span, window_span)?;
 
-        // The scan that computes the keys is below the WITH expression. BigQuery fails with an
-        // internal error where a key reads a variable of it.
+        // BigQuery fails with an internal error where a key reads a variable of a WITH expression.
         let keys = &scope.arguments_scope(None);
         let partition_by = window
             .partition_by
@@ -441,9 +437,7 @@ impl<'a> Analyzer<'a> {
         })
     }
 
-    /// Rejects an OVER call to an aggregate that a `SELECT WITH DIFFERENTIAL_PRIVACY` query looks
-    /// up as its differential-privacy form, which has no window support. BigQuery resolves the
-    /// arguments, though not the window, before rejecting a registered form.
+    /// BigQuery resolves the arguments, though not the window, before it rejects such a call.
     fn reject_differential_privacy_window(
         &mut self,
         function: BuiltinFunction,

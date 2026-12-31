@@ -5,9 +5,7 @@ use crate::analyzer::expr::call::UnresolvedCall;
 use crate::function::Function;
 use crate::types::{GraphElementKind, GraphPathType};
 
-/// The result type of a graph function whose signature computes it from its arguments: the
-/// path functions read their path's node and edge types, and `PATH` builds its path type from
-/// the node and edge arguments, which matching has already cast to their common supertypes.
+/// The result type of a graph function whose signature computes it from its arguments.
 pub(crate) fn result_type(function: BuiltinFunction, args: &[r::Expr]) -> Type {
     let element = |arg: &r::Expr| match arg.ty() {
         Type::GraphElement(element) => Arc::clone(element),
@@ -49,9 +47,7 @@ pub(crate) fn result_type(function: BuiltinFunction, args: &[r::Expr]) -> Type {
 }
 
 impl Analyzer<'_> {
-    /// `PROPERTY_EXISTS(element, property)`, whose second argument names a property the graph
-    /// declares rather than an expression: BigQuery resolves the element, then reads the name
-    /// as written, as a STRING literal.
+    /// The second argument is the name of a property as written, which becomes a STRING literal.
     pub(crate) fn resolve_property_exists(
         &mut self,
         call: &UnresolvedCall<'_>,
@@ -98,8 +94,7 @@ impl Analyzer<'_> {
         ))
     }
 
-    /// Finds the errors in `operand IS LABELED label`, before the one that says that BigQuery does
-    /// not support it.
+    /// Finds the errors in the operands, before the one that BigQuery does not support this.
     pub(crate) fn check_is_labeled(
         &mut self,
         operand: &ast::Expr,
@@ -127,8 +122,7 @@ impl Analyzer<'_> {
     }
 }
 
-/// Rejects a PROPERTY_EXISTS call without exactly two arguments, which BigQuery checks
-/// before reading any of them or the call's modifiers.
+/// BigQuery checks the number of arguments before it reads any of them or the modifiers.
 pub(crate) fn property_exists_arity(args: CallArguments<'_>, span: Span) -> Result<()> {
     if args.len() == 2 {
         return Ok(());

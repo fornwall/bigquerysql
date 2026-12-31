@@ -122,8 +122,6 @@ impl Analyzer<'_> {
         Ok(call)
     }
 
-    /// Resolves a multi-level aggregate's GROUP BY modifier into the keys of
-    /// its own aggregation.
     pub(super) fn resolve_aggregate_group_by(&mut self, group_by: &ast::GroupBy) -> Result<()> {
         let ast::GroupByKind::Items(items) = &group_by.kind else {
             unreachable!("validated aggregate GROUP BY");
@@ -180,8 +178,6 @@ impl Analyzer<'_> {
         Ok(())
     }
 
-    /// Resolves the HAVING clause after a multi-level aggregate's GROUP BY
-    /// modifier.
     pub(super) fn resolve_multi_level_having(
         &mut self,
         having: &ast::Having,
@@ -229,7 +225,6 @@ impl Analyzer<'_> {
         self.multi_level_groupings().next()
     }
 
-    /// The multi-level aggregations past their GROUP BY, innermost first.
     fn multi_level_groupings(&self) -> impl Iterator<Item = &Aggregation> {
         let enclosing = self
             .enclosing_queries

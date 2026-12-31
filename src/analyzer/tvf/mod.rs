@@ -46,7 +46,6 @@ pub(crate) struct ResolvedTvfCall {
     result_schema: Vec<Column>,
 }
 
-/// The arguments that a function declares.
 pub(crate) fn declared_arguments(
     function: &r::TableValuedFunctionIdentity,
 ) -> Cow<'_, [TableValuedFunctionArgument]> {

@@ -125,7 +125,6 @@ impl Analyzer<'_> {
         self.negate_if(negated, call, span)
     }
 
-    /// Resolves a chain of `AND`, `OR` or `||`.
     pub(super) fn resolve_variadic_expr(
         &mut self,
         op: BinaryOp,
@@ -181,7 +180,6 @@ pub(crate) fn unary_operator_function(op: UnaryOp) -> Option<BuiltinFunction> {
     }
 }
 
-/// The function `op` calls.
 pub(crate) fn binary_operator_function(op: BinaryOp, right: &ast::Expr) -> BuiltinFunction {
     match op {
         BinaryOp::Is | BinaryOp::IsNot => match right {

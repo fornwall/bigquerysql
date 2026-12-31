@@ -1,7 +1,6 @@
 use super::*;
 use CollationUse::*;
 
-/// What a function does with the collations of its arguments.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum CollationUse {
     /// The result has them.
@@ -84,8 +83,7 @@ pub(crate) fn scalar_collation_name(collation: &Collation) -> &str {
     name.expect("a merge conflict identifies scalar leaves")
 }
 
-/// `collation` as GoogleSQL prints it: `_` for none and `<...>` around a composite type's. An
-/// annotation map labels each name and prints `_` for a composite type without any.
+/// `collation` as GoogleSQL prints it, or as an annotation map does, which labels each name.
 fn collation_text(collation: &Collation, annotation_map: bool) -> String {
     match collation {
         Collation::Named(_) | Collation::UndCi => {

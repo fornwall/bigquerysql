@@ -8,8 +8,7 @@ use crate::{analyze_type, parse_type};
 use ArgumentKind::Computed;
 use std::sync::OnceLock;
 
-/// Declares every argument and result type a builtin signature names, with how the matcher
-/// treats it.
+/// Declares the types that a signature names, with how the matcher treats each.
 macro_rules! builtin_argument_types {
     (
         scalars { $($scalar:ident)* }

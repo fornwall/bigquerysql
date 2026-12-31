@@ -53,7 +53,6 @@ pub(super) fn resolve(
     Ok((Identity::GraphExpand(expansion), columns))
 }
 
-/// The value of an argument, unless the call leaves it out.
 fn literal_argument<'a>(
     argument: &'a r::TvfArgument,
     name: &str,
@@ -324,7 +323,6 @@ impl<'g> Walk<'g> {
     }
 }
 
-/// The columns of the expansion's result.
 struct ResultColumns {
     flatten_results: bool,
     schema: Vec<Column>,
@@ -476,7 +474,6 @@ fn edge_has_result_columns(edge: &GraphEdgeTable) -> bool {
     !(edge.element.property_definitions.iter()).all(is_an_endpoint_column)
 }
 
-/// The equalities of a node and an edge, which `edge` has the row of.
 fn join_keys(
     edge: &GraphElementTable,
     reference: &GraphNodeTableReference,

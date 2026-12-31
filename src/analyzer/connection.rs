@@ -3,8 +3,7 @@ use crate::bigquery::clauses::connection_name;
 use crate::lexer::keyword::to_path_literal;
 
 impl Analyzer<'_> {
-    /// Finds the connection of a `WITH CONNECTION` clause, or takes the default one, which
-    /// BigQuery creates where there is none.
+    /// BigQuery creates a missing default connection.
     pub(super) fn resolve_with_connection_clause(
         &self,
         clause: Option<&ast::WithConnectionClause>,
@@ -25,8 +24,7 @@ impl Analyzer<'_> {
         self.find_connection(connection_name(&clause.connection)?)
     }
 
-    /// Finds the connection of a clause that BigQuery reads before it analyzes the statement,
-    /// where its error has no position. The analysis finds the connection again.
+    /// BigQuery reads the clause before it analyzes the statement: the error has no position.
     pub(super) fn look_up_connection(
         &self,
         clause: Option<&ast::WithConnectionClause>,
@@ -55,8 +53,7 @@ impl Analyzer<'_> {
         self.connection_at(&names, path.span, || to_path_literal(&names))
     }
 
-    /// Looks up what the `CONNECTION` argument of a table-valued function names, in the order it
-    /// names them.
+    /// Looks up what the `CONNECTION` argument of a table function names, in the order written.
     pub(super) fn check_connection_argument(&self, clause: &ast::ConnectionClause) -> Result<()> {
         let properties = match &clause.value {
             ast::ConnectionClauseValue::Name(name) => {
@@ -130,7 +127,6 @@ fn path_in_string(path: &str, span: Span) -> Result<Vec<&str>> {
 
 const DEFAULT_CONNECTION_NAME: &str = "$connection_default";
 
-/// Checks the form of the connection's name in a string argument.
 pub(super) fn check_name(name: &str) -> Result<()> {
     let has_supported_form = if name.contains('/') {
         let parts: Vec<_> = name.split('/').collect();

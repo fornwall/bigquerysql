@@ -9,8 +9,7 @@ use std::ops::Range;
 pub(crate) struct RowRead {
     /// How many queries are around the one whose rows it reads.
     level: usize,
-    /// The column, or that of a GROUPING call, which has to name a key; `None` for a table alias,
-    /// which is no key.
+    /// The column, or that of a GROUPING call; `None` for a table alias, which is no key.
     column: Option<usize>,
     /// The names after that of the column.
     fields: Vec<ast::Identifier>,
@@ -19,8 +18,7 @@ pub(crate) struct RowRead {
 /// The rows of the query that has a column, at the stage at which an expression reads it.
 pub(crate) enum Rows<'a> {
     Ungrouped,
-    /// Read by the select list of the query that has `level` queries around it, before it is known
-    /// whether that groups them.
+    /// Read by a select list before it is known whether its query, inside `level` others, groups.
     Undecided {
         level: usize,
     },
@@ -201,8 +199,7 @@ impl Analyzer<'_> {
             return Ok(r::Expr::local_column_ref(key.clone()));
         };
         if !self.reads_only_keys(trace) {
-            // The column of the GROUP BY expression stands in for an item that does not resolve on
-            // its own.
+            // The column of the GROUP BY expression stands in for an item that does not resolve.
             if let Some(key) = grouping.expression_key(&item.resolved) {
                 return Ok(r::Expr::local_column_ref(key.clone()));
             }
@@ -219,15 +216,13 @@ impl Analyzer<'_> {
         Ok(expr)
     }
 
-    /// Whether each row read of `trace` has a key.
     pub(crate) fn reads_only_keys(&self, trace: &ResolutionTrace) -> bool {
         let (level, grouping) = (self.enclosing_queries.len(), self.aggregation());
         let mut reads = self.row_reads[trace.reads.clone()].iter();
         reads.all(|read| read.level != level || grouping.has_key_for(read))
     }
 
-    /// The error of `expr`, which reads what it may not: resolving it after the select list gives
-    /// it.
+    /// Resolving `expr` after the select list gives its error.
     pub(crate) fn refused_read_error(
         &mut self,
         mut context: ExprContext,
@@ -247,8 +242,7 @@ impl Analyzer<'_> {
         error
     }
 
-    /// `copy` of an expression that made the columns `ids`, with new ones in their place, and new
-    /// names for its WITH entries.
+    /// `copy` with new columns in the place of `ids`, and new names for its WITH entries.
     fn with_columns_of_its_own(&mut self, mut copy: r::Expr, ids: Range<usize>) -> r::Expr {
         if ids.is_empty() {
             return copy;
@@ -274,8 +268,7 @@ impl Analyzer<'_> {
             Ok(resolved) => return Ok(resolved),
             Err(error) => error,
         };
-        // Another try for an expression with a query would double the work at each level of
-        // nesting, and no key equals such an expression.
+        // No key equals an expression with a query, and trying one doubles the work at each level.
         let mut nodes = Node::Expr(expr).descendants();
         if self.expr_context.stage == Stage::AfterDistinct
             || nodes.any(|node| matches!(node, Node::Query(_)))
@@ -341,8 +334,7 @@ impl Analyzer<'_> {
         }
     }
 
-    /// The scope of the aggregate arguments in the clauses after the select list, which may read
-    /// its aliases.
+    /// The scope of aggregate arguments after the select list, which may read its aliases.
     pub(crate) fn aggregate_argument_scope(&self, items: &[SelectItem<'_>]) -> Scope {
         let mut aliases = Vec::with_capacity(items.len());
         let mut name_errors = Vec::new();
@@ -437,7 +429,6 @@ impl Analyzer<'_> {
         });
     }
 
-    /// Whether `range_var` is a table alias whose columns a grouping replaced.
     pub(crate) fn is_grouped_table_alias(&mut self, range_var: &RangeVariable) -> bool {
         let Some(named) = range_var.all_columns().next() else {
             return false;

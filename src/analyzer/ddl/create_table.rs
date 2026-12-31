@@ -172,8 +172,7 @@ impl Analyzer<'_> {
         ))
     }
 
-    /// Resolves the table that a statement creates, up to its columns and its query. The caller
-    /// resolves the clauses after them.
+    /// Resolves a table up to its columns and its query. The caller resolves the later clauses.
     pub(crate) fn resolve_create_table_base(
         &mut self,
         ast: &CreateTableClauses<'_>,
@@ -277,8 +276,7 @@ impl Analyzer<'_> {
         Ok((base, query))
     }
 
-    /// The names that the clauses for the layout of the new `table` see. Unless it stores the
-    /// result of a query, these get its pseudo-columns too.
+    /// The names that the layout clauses see: pseudo-columns too, unless a query fills the table.
     pub(crate) fn layout_scope_of(
         &mut self,
         table: &mut r::CreateTableBase,
@@ -371,8 +369,7 @@ impl Analyzer<'_> {
     }
 }
 
-/// Rejects the name of a created `object`, a table or model, ahead of the rest of its
-/// statement, as BigQuery does.
+/// BigQuery rejects the name of a table or model ahead of the rest of its statement.
 pub(crate) fn reject_malformed_created_name(
     object: &str,
     name: &ast::PathExpression,
@@ -413,8 +410,7 @@ pub(crate) struct CreateTableClauses<'a> {
     pub(crate) like_path: Option<&'a ast::PathExpression>,
 }
 
-/// The kind of key among the constraints of a statement that defines no columns, a primary key
-/// first.
+/// The key among the constraints of a statement without columns, a primary one first.
 fn constraint_without_columns(elements: &[ast::TableElement]) -> Option<&'static str> {
     let has = |is_kind: fn(&ast::TableConstraint) -> bool| table_constraints(elements).any(is_kind);
     if has(|constraint| matches!(constraint, ast::TableConstraint::PrimaryKey(_))) {

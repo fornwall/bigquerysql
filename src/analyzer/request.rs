@@ -20,9 +20,7 @@ use crate::bigquery::tables_before_analysis::{
 };
 use crate::catalog::evaluated_request_option;
 
-/// A statement to analyze for a request.
-///
-/// Each step resolves names with an analyzer of its own, so that none leaves column ids
+/// A statement to analyze. Each step has an analyzer of its own, so that none leaves column ids
 /// or parameter types behind for the analysis itself.
 #[derive(Clone, Copy)]
 pub(crate) struct Request<'a> {
@@ -69,11 +67,10 @@ impl<'a> Request<'a> {
     }
 
     /// The error that BigQuery reports before it analyzes the statement, or else `failure`.
-    ///
+    /// 
     /// BigQuery first extracts the tables that a statement reads, which one that is
     /// [not supported](Node::first_unsupported_table) ends, then evaluates the snapshot times,
-    /// sets some options, and checks the clauses and the names. The analysis rejects each of
-    /// these too, so only a failing statement can have one of these errors.
+    /// sets some options, and checks the clauses and the names. The analysis rejects each too.
     pub(crate) fn error_before_analysis_or(&self, failure: Error) -> Error {
         self.unsupported_table()
             .or_else(|| {
@@ -98,7 +95,6 @@ impl<'a> Request<'a> {
             .with_source(self.sql)
     }
 
-    /// Sets the options that BigQuery sets before it analyzes the statement.
     fn set_options(&self) -> Result<()> {
         let mut analyzer = self.analyzer();
         for (target, entries) in lists_set_before_analysis(self.statement.unhinted()) {
@@ -146,8 +142,7 @@ impl<'a> Request<'a> {
         )
     }
 
-    /// Evaluates the snapshot times of the statement and the options that BigQuery sets before
-    /// analysis, its `kms_key_name` through the catalog's request option hook.
+    /// Evaluates the snapshot times and the options that BigQuery sets before analysis.
     pub(crate) fn evaluate_before_routing(&self) -> Result<Vec<r::Value>> {
         self.evaluate_snapshot_times()
             .and_then(|()| self.set_options())
@@ -168,8 +163,7 @@ impl<'a> Request<'a> {
             .collect()
     }
 
-    /// Evaluates the snapshot times of the statement, once BigQuery has read the clauses that it
-    /// reads first.
+    /// Evaluates the snapshot times, after the clauses that BigQuery reads first.
     fn evaluate_snapshot_times(&self) -> Result<()> {
         match &self.statement.kind {
             S::CreateProcedure(_) => return Ok(()),
@@ -204,8 +198,7 @@ impl<'a> Request<'a> {
             .map_err(|error| error.with_source(self.sql))
     }
 
-    /// BigQuery creates no function that stays after a temporary one, and says so before anything
-    /// else.
+    /// BigQuery creates no permanent function after a temporary one, and says so first.
     fn refuse_to_follow_a_temporary_function(&self) -> Result<()> {
         let created = match &self.statement.unhinted().kind {
             S::CreateFunction(create) if !create.head.is_temporary() => "CREATE FUNCTION",
@@ -241,8 +234,7 @@ impl<'a> Request<'a> {
         Ok(())
     }
 
-    /// Finds a query's tables as they were at their snapshot times, which checks those against the
-    /// tables' time travel windows.
+    /// Checks the snapshot times against the time travel windows of the tables.
     fn check_snapshot_windows(&self, reads: &TableLookup<'_>) -> Result<()> {
         let mut analyzer = self.analyzer();
         let mut tables = reads.reader.catalog_table_paths();
@@ -255,8 +247,7 @@ impl<'a> Request<'a> {
         Ok(())
     }
 
-    /// Reads the bodies of the stored routines that a statement without tables to look up first
-    /// calls, ahead of the statement's own names.
+    /// Reads the bodies of the stored routines that a statement without tables calls.
     fn read_called_routines(&self) -> Result<()> {
         match self.statement.kind {
             S::CreateProcedure(_) | S::Call(_) => Ok(()),
@@ -314,7 +305,6 @@ impl<'a> Request<'a> {
     }
 }
 
-/// The lists of `statement` with options that BigQuery sets before it analyzes the statement.
 fn lists_set_before_analysis(
     statement: &ast::Statement,
 ) -> Vec<(OptionTarget, &[ast::OptionsEntry])> {
@@ -387,8 +377,7 @@ fn evaluate_snapshot_times(
     Ok(())
 }
 
-/// A job writing a permanent table checks the last key after routing and before analysis.
-/// A materialized view checks it after its labels.
+/// A job writing a permanent table checks the last key, a materialized view after its labels.
 fn validate_kms_keys(statement: &ast::Statement, values: &[r::Value]) -> Result<()> {
     let name = match values.last() {
         Some(r::Value::String(name)) if !name.is_empty() => name,

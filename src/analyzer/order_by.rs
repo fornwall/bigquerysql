@@ -86,7 +86,6 @@ pub(super) fn wrap_in_order_by(
 }
 
 impl Analyzer<'_> {
-    /// Resolves ORDER BY in `scope`, with ordinals that count the `select_columns`.
     pub(super) fn resolve_order_by(
         &mut self,
         order_by: &ast::OrderBy,

@@ -143,22 +143,18 @@ impl Param {
     }
 }
 
-/// A required parameter.
 pub(super) const fn req(ty: BuiltinArgumentType) -> Param {
     Param::new(ty, ArgumentCardinality::Required, None)
 }
 
-/// An optional parameter.
 pub(super) const fn opt(ty: BuiltinArgumentType) -> Param {
     Param::new(ty, ArgumentCardinality::Optional, None)
 }
 
-/// A repeated parameter.
 pub(super) const fn rep(ty: BuiltinArgumentType) -> Param {
     Param::new(ty, ArgumentCardinality::Repeated, None)
 }
 
-/// An optional parameter a call gives by name only.
 pub(super) const fn named_opt(ty: BuiltinArgumentType, name: &'static str) -> Param {
     Param {
         named_only: true,
@@ -174,7 +170,6 @@ pub(super) const fn pos_named(ty: BuiltinArgumentType, name: &'static str) -> Pa
     }
 }
 
-/// An optional parameter a call gives by position or by name.
 pub(super) const fn pos_or_named(ty: BuiltinArgumentType, name: &'static str) -> Param {
     Param::new(ty, ArgumentCardinality::Optional, Some(name))
 }
@@ -194,8 +189,7 @@ pub(super) struct Signature {
 }
 
 impl Signature {
-    /// A signature with a `NUMERIC` or `BIGNUMERIC` parameter takes only calls with an argument of
-    /// that type, unless [`constrained`](Self::constrained) says otherwise.
+    /// Only a call with a `NUMERIC` argument matches a `NUMERIC` parameter; so for `BIGNUMERIC`.
     pub(super) const fn new(params: &'static [Param], ret: BuiltinArgumentType) -> Self {
         let mut signature = Signature {
             params,
@@ -266,8 +260,7 @@ impl Signature {
         self.params.len() - self.required() - self.repeated()
     }
 
-    /// The kinds that a parameter or the result names, itself or as an array, range or measure
-    /// of it, each after the element it is built from.
+    /// The kinds of a parameter or the result, each after the element it is built from.
     pub(super) fn templated_kinds(&self) -> impl Iterator<Item = Templated> {
         Templated::of_bits(self.templates)
     }
@@ -291,8 +284,7 @@ impl Signature {
         self.required() + self.repeated() * self.repetitions(arguments)
     }
 
-    /// Whether the number of required, repeated and optional parameters allows for `arguments`
-    /// arguments.
+    /// Whether the numbers of required, repeated and optional parameters allow for `arguments`.
     pub(super) fn takes(&self, arguments: usize) -> bool {
         (self.required()..=self.repeated_end(arguments) + self.optional()).contains(&arguments)
     }
@@ -379,8 +371,7 @@ impl SignatureConstraint {
 /// What each parameter of a call takes.
 pub(super) struct ArgumentLayout {
     pub(super) signature: &'static Signature,
-    /// The parameter in each place, in the order of the parameters, with the position in the SQL
-    /// of the argument it takes; `None` is for its default.
+    /// The parameter in each place and the position in the SQL of its argument, unless defaulted.
     places: Cow<'static, [(usize, Option<usize>)]>,
 }
 
@@ -776,9 +767,9 @@ impl Sql {
     }
 }
 
-/// Signatures, as in `signatures!([String, opt(Int64)] -> String; [Bytes] -> Bytes)`: a type
-/// alone is a required parameter, and any other parameter calls a function that makes a [`Param`].
-/// A [`SignatureConstraint`] may follow the result type. A name stands for a list of signatures.
+/// `signatures!([String, opt(Int64)] -> String; [Bytes] -> Bytes)`: a type is a required parameter,
+/// and a call makes another [`Param`]. A [`SignatureConstraint`] may follow the result type. A name
+/// stands for a list of signatures.
 macro_rules! signatures {
     ($shared:ident) => { $shared };
     ($params:ident -> $ret:ident) => { &[Signature::new($params, BuiltinArgumentType::$ret)] };

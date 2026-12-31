@@ -22,8 +22,7 @@ pub(crate) struct MeasureInput {
     pub(crate) same_name_column: bool,
 }
 
-/// How many measures one measure can read that are written after it, and how long a chain of
-/// them can be.
+/// How many later measures one can read, and how long a chain of them can be.
 const MAX_MEASURE_DEPENDENCIES: usize = 20;
 const MAX_MEASURE_CHAIN: usize = 10;
 
@@ -604,7 +603,6 @@ fn property_name(property: &ast::GraphDerivedProperty) -> Result<String> {
     }
 }
 
-/// Checks what the aggregates of a measure hold, and that they hold every property it reads.
 fn validate_measure(name: &str, expr: &r::Expr, sql: &str, span: Span) -> Result<()> {
     let mut pending = vec![r::visit::Node::Expr(expr)];
     while let Some(node) = pending.pop() {
@@ -670,7 +668,6 @@ fn reject_measure_syntax(property: &ast::GraphDerivedProperty) -> Result<()> {
     Ok(())
 }
 
-/// The argument of `MEASURE(...)`, if that is what a property is.
 fn measured_expr(expr: &ast::Expr) -> Option<&ast::Expr> {
     match expr.unparenthesized() {
         ast::Expr::FunctionCall(call) => match (&call.name.names[..], &call.args[..]) {

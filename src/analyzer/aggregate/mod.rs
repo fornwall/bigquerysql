@@ -77,7 +77,6 @@ pub(super) struct AggregateFunctionBody {
 
 #[derive(Default)]
 pub(super) struct Aggregation {
-    /// The name of the GQL operator that aggregates, if one does.
     graph_operator: Option<&'static str>,
     privacy_mode: Option<PrivacyMode>,
     is_multi_level: bool,
@@ -92,8 +91,7 @@ pub(super) struct Aggregation {
     grouping_set_list: Vec<r::GroupingSet>,
     /// The columns of the three lists, or the partitioning columns of MATCH_RECOGNIZE.
     column_ids: ColumnIdSet,
-    /// The GROUPING calls in `aggregate_list`, by the ids of their columns. A GROUP BY makes one of
-    /// `grouping_call_list` of each that names a key.
+    /// The GROUPING calls in `aggregate_list`, by the ids of their columns, before the GROUP BY.
     provisional_grouping_calls: Vec<(usize, Span)>,
     /// What takes the place of a column after the grouping, by id.
     grouped: HashMap<usize, r::ResolvedColumn>,
@@ -104,8 +102,7 @@ pub(super) struct Aggregation {
     pre_aggregate_list: Vec<r::ComputedColumn>,
     has_group_by: bool,
     has_aggregation: bool,
-    /// The rows that the aggregate being resolved in `MEASURES` ranges over, those of a pattern
-    /// variable or all, once a column settles it.
+    /// The pattern variable, if any, whose rows an aggregate of `MEASURES` ranges over, once known.
     pub(super) row_range: Option<Option<String>>,
     /// The pattern variables that aggregates of `MEASURES` range over, by the id of their column.
     pub(super) pattern_variables: Vec<(usize, String)>,
@@ -207,8 +204,7 @@ impl Aggregation {
             .map(|(_, path, post)| (post, path.len()))
     }
 
-    /// Notes that `column` takes the place of `key`, if that is a column of the rows or a field of
-    /// one.
+    /// Notes that `column` takes the place of `key`, if that is a column or a field of one.
     fn record_grouped_path(&mut self, key: &r::Expr, column: r::ResolvedColumn) {
         let Some((base, names)) = field_path(key).filter(|_| is_local_path(key)) else {
             return;
@@ -290,7 +286,6 @@ impl Analyzer<'_> {
         self.open_aggregation()?.privacy_mode
     }
 
-    /// The name of the GQL operator that aggregates, if one does.
     fn aggregating_graph_operator(&self) -> Option<&'static str> {
         self.open_aggregation()?.graph_operator
     }
@@ -319,7 +314,6 @@ impl Analyzer<'_> {
         }
     }
 
-    /// Groups by `key` under a new column.
     fn add_group_key(
         &mut self,
         producer: &'static str,
@@ -351,7 +345,6 @@ impl Analyzer<'_> {
         self.open_aggregation().is_some_and(Aggregation::aggregates)
     }
 
-    /// The stage of the clauses that are computed after the select list.
     pub(super) fn stage_after_select_list(&self) -> Stage {
         if self.aggregates() {
             Stage::AfterGrouping
@@ -378,8 +371,7 @@ impl Analyzer<'_> {
         }
     }
 
-    /// Calls `resolve` with an aggregation of its own over the rows of `scope`, and returns that
-    /// too.
+    /// Calls `resolve` with an aggregation of its own over `scope`, and returns that too.
     fn in_own_aggregation(
         &mut self,
         context: ExprContext,
@@ -485,8 +477,7 @@ fn is_local_path(expr: &r::Expr) -> bool {
     }
 }
 
-/// Whether an operand of `expr` passes `test`: a direct subexpression, not counting an
-/// aggregate call's modifiers or a subquery's query.
+/// Whether a direct subexpression passes `test`, without modifiers and subqueries.
 fn any_operand(expr: &r::Expr, test: &mut dyn FnMut(&r::Expr) -> bool) -> bool {
     match expr {
         r::Expr::FunctionCall { args, .. } | r::Expr::MakeStruct { fields: args, .. } => {

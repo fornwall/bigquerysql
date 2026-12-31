@@ -463,7 +463,6 @@ impl Analyzer<'_> {
     }
 }
 
-/// The right operand of a join with USING.
 #[derive(Clone, Copy)]
 pub(super) enum UsingRight {
     Scan(r::JoinType),

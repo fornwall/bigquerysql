@@ -34,8 +34,7 @@ pub(super) enum DeclarationKind {
     Procedure,
 }
 
-/// The language a CREATE FUNCTION is written in, rejecting a body and
-/// LANGUAGE clause that do not agree.
+/// The language of a CREATE FUNCTION, whose body and LANGUAGE clause have to agree.
 fn scalar_function_language(
     stmt: &ast::CreateFunctionStatement,
     sql_body: Option<&ast::SqlFunctionBody>,
@@ -79,8 +78,7 @@ fn scalar_function_language(
     Ok(language.name.to_string())
 }
 
-/// The language a CREATE TABLE FUNCTION is written in, rejecting a body and
-/// LANGUAGE clause that do not agree.
+/// The language of a CREATE TABLE FUNCTION, whose body and LANGUAGE clause have to agree.
 fn table_function_language(
     stmt: &ast::CreateTableFunctionStatement,
     has_query_body: bool,
@@ -250,8 +248,7 @@ impl Analyzer<'_> {
         }))
     }
 
-    /// Resolves the body of a function without templated parameters to an expression of the
-    /// `declared` type, if there is one, and to the aggregate calls that it reads.
+    /// Resolves the body of a function without templated parameters, and its aggregate calls.
     fn resolve_function_body(
         &mut self,
         stmt: &ast::CreateFunctionStatement,
@@ -283,8 +280,7 @@ impl Analyzer<'_> {
         Ok((body, aggregates))
     }
 
-    /// Finds the connection of a function in `language`, and refuses the clauses that a remote
-    /// function may not have.
+    /// Finds the connection of a function, and refuses clauses that a remote one may not have.
     fn resolve_function_connection(
         &self,
         stmt: &ast::CreateFunctionStatement,
@@ -427,8 +423,7 @@ impl Analyzer<'_> {
         ))
     }
 
-    /// Defers the error for the temporary objects that the `body` of `object` names, which is
-    /// resolved only where it is called.
+    /// Defers the error for temporary objects in a `body` that resolves only where it is called.
     fn defer_temporary_objects(&mut self, body: Node<'_>, object: &str) {
         let mut named = TemporaryObjects::default();
         for path in body.catalog_paths() {
@@ -451,7 +446,6 @@ impl Analyzer<'_> {
             .defer(Before::Query, named.error(object));
     }
 
-    /// The code of a function in the language it is written in.
     fn function_code(&self, body: Option<&ast::FunctionBody>) -> String {
         let code = match body {
             None => "",
@@ -464,7 +458,6 @@ impl Analyzer<'_> {
         code.to_owned()
     }
 
-    /// Resolves the body of a SQL table function, coerced to the declared schema when there is one.
     pub(crate) fn resolve_table_function_body(
         &mut self,
         at: Span,
@@ -589,7 +582,6 @@ impl Analyzer<'_> {
         })
     }
 
-    /// The types of the parameters that `DROP FUNCTION` lists.
     pub(super) fn resolve_dropped_argument_types(
         &self,
         parameters: &ast::FunctionParameters,
@@ -875,7 +867,6 @@ fn is_templated(arguments: &[FunctionArgument]) -> bool {
     })
 }
 
-/// Rejects a query parameter in the `body` of the SQL function `name`.
 fn reject_query_parameter(body: Node<'_>, name: &ast::PathExpression) -> Result<()> {
     let parameter = body.descendants().find_map(|node| match node.as_expr()? {
         ast::Expr::NamedParameter { name, span } => Some((Some(name.clone()), *span)),

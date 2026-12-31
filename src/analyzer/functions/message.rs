@@ -54,8 +54,7 @@ pub(crate) fn set_member_name(e: &r::Expr) -> String {
     named_or(e, Type::internal_short_type_name)
 }
 
-/// `{INT64, STRING}`: the types of `args`, each once for every kind of source, ordered by type kind
-/// and then with literals last.
+/// The distinct types of `args`, by type kind and then with literals last.
 pub(crate) fn argument_type_set<'a>(args: &mut dyn Iterator<Item = Arg<'a>>) -> String {
     let mut distinct: Vec<Arg<'a>> = Vec::new();
     for arg in args {
@@ -130,8 +129,7 @@ fn append_signatures(
     }
 }
 
-/// Appends one candidate signature to a `No matching signature` message, with the reason the
-/// call did not match it indented below.
+/// Appends a candidate signature and, below it, why the call did not match.
 fn push_signature_listing(message: &mut String, signature: &str, reason: &str) {
     message.push_str("\n  Signature: ");
     message.push_str(signature);
@@ -231,8 +229,7 @@ pub(super) fn no_matching_signature(
     invalid!(span, "{message}")
 }
 
-/// The error for a call of a user-defined function whose arguments do not match its signature,
-/// which `arguments` lists the names and types of.
+/// The error for a call that does not match; `arguments` lists the names and types.
 pub(crate) fn no_matching_user_defined_signature(
     function: &dyn UserDefinedFunction,
     name: &str,
@@ -310,8 +307,7 @@ fn first_against_rest(qualifier: &str, name: &str, args: &[r::Expr]) -> String {
 const STRING_LITERAL_TO_BYTES_HINT: &str = ". STRING and BYTES are different types that are not directly comparable. To write a BYTES \
      literal, use a b-prefixed literal such as b'bytes value'";
 
-/// Whether one of `lhs` and `rhs` is a `STRING` literal and the other of type `BYTES`, where
-/// `lhs` is compared with a value of `rhs_ty`: that of `rhs`, or of its elements.
+/// Whether a `STRING` literal is compared with `BYTES`; `rhs_ty` is that of `rhs` or its elements.
 fn string_literal_vs_bytes(lhs: &r::Expr, rhs: &r::Expr, rhs_ty: &Type) -> bool {
     match (lhs.ty(), rhs_ty) {
         (Type::String, Type::Bytes) => is_literal(lhs),
@@ -320,8 +316,7 @@ fn string_literal_vs_bytes(lhs: &r::Expr, rhs: &r::Expr, rhs_ty: &Type) -> bool 
     }
 }
 
-/// The error text for a `CASE` whose `args`, each `WHEN` and `THEN` in turn and its `ELSE`, have no
-/// common types.
+/// The error for a `CASE` with `args`, each `WHEN` and `THEN` in turn and its `ELSE`.
 fn case_without_operand(args: &[r::Expr]) -> String {
     let (otherwise, arms) = args.split_last().expect("a CASE has an ELSE argument");
     let caseless_set = |args: &mut dyn Iterator<Item = &r::Expr>| {

@@ -163,8 +163,7 @@ enum Moment {
 pub(super) enum CastFailure {
     /// `CAST` fails, and `SAFE_CAST` gives NULL.
     Invalid,
-    /// `CAST` fails, and `SAFE_CAST` gives this `STRUCT`, with NULL for each field that does
-    /// not convert.
+    /// What `SAFE_CAST` gives: NULL for each field that does not convert.
     InvalidFields(r::Value),
     /// The digits of a `FLOAT64` literal are out of range, which analysis leaves to the engine.
     InvalidDigits,
@@ -345,8 +344,7 @@ fn parse_text(text: &str, to: &Type, env: FoldEnv<'_>) -> Result<r::Value, CastF
     value.ok_or(CastFailure::Invalid)
 }
 
-/// The instant of the date and time `civil` microseconds after 1970-01-01 00:00:00 in the
-/// default time zone.
+/// The instant of `civil` microseconds after 1970-01-01 00:00:00 in the default time zone.
 fn civil_to_timestamp(civil: i64, env: FoldEnv<'_>) -> Result<r::Value, CastFailure> {
     let seconds = civil.div_euclid(MICROS_IN_SECOND);
     let offset = env.offset(env.default_time_zone, Moment::Civil(seconds))?;

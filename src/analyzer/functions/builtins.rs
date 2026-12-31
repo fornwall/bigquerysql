@@ -311,7 +311,6 @@ impl BuiltinFunction {
         matches!(self.definition().safe, Allowed)
     }
 
-    /// Whether BigQuery puts the function's SQL in the place of a call.
     pub(crate) const fn is_inlined(self) -> bool {
         matches!(self.definition().safe, SafeErrorMode::RejectedByInliner)
     }

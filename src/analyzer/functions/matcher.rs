@@ -11,7 +11,6 @@ use crate::function::ArgumentCardinality;
 
 const NULL_LITERAL_COERCION_COST: u32 = 1;
 
-/// Why `arg` does not fit `param`.
 fn mismatch(param: &Param, arg: &r::Expr, index: usize, input: &CallInput<'_>) -> String {
     let kind = param.ty.kind();
     let expected = match kind {
@@ -59,9 +58,7 @@ fn holds_misplaced_measure(param: &Param, arg: &r::Expr) -> bool {
         && arg.ty().contains_measure()
 }
 
-/// What a signature's implicit coercions cost: how many there are and how far they go, of the
-/// arguments that are no literals and then of the literals. The matching signature that costs
-/// least is called.
+/// The number of implicit coercions and how far they go, first without those of literals.
 #[derive(PartialEq, Eq, PartialOrd, Ord, Default)]
 struct MatchCost([(u32, u32); 2]);
 
@@ -79,8 +76,7 @@ pub(super) struct Matched {
     cost: MatchCost,
 }
 
-/// The type an argument has where nothing decides it: `INT64` for an untyped `NULL` and
-/// `ARRAY<INT64>` for an untyped `[]`.
+/// The type an argument has where nothing decides it.
 pub(super) fn input_argument_type(arg: &r::Expr) -> &Type {
     if is_untyped_argument(arg) {
         &Type::Int64
@@ -91,8 +87,7 @@ pub(super) fn input_argument_type(arg: &r::Expr) -> &Type {
     }
 }
 
-/// Finds the signature of `b` that takes `args` at the least cost, the first of equals; the
-/// error gives each signature's reason for not matching.
+/// Finds the first signature that takes `args` at the least cost, or why each does not.
 pub(super) fn find_signature(
     b: BuiltinFunction,
     args: &[r::Expr],
@@ -118,8 +113,7 @@ pub(super) fn find_signature(
     Ok(best)
 }
 
-/// Matches `args` against one signature; the error is why it does not match, empty when not
-/// explaining.
+/// The error is why `args` do not match, empty when not explaining.
 fn try_signature(
     signature: &'static Signature,
     args: &[r::Expr],
@@ -161,8 +155,7 @@ fn try_signature(
     })
 }
 
-/// Whether `param` alone takes `arg`, charging the coercion a concrete type takes. How a
-/// templated argument coerces waits for the type the arguments together infer.
+/// How a templated argument coerces waits for the type that the arguments together infer.
 fn fits(param: &Param, arg: &r::Expr, cost: &mut MatchCost) -> bool {
     if holds_misplaced_measure(param, arg) {
         return false;
@@ -217,7 +210,6 @@ fn fits(param: &Param, arg: &r::Expr, cost: &mut MatchCost) -> bool {
     true
 }
 
-/// The arguments given to templated parameters.
 fn templated_arguments<'a>(
     layout: &'a ArgumentLayout,
     args: &'a [r::Expr],
@@ -273,8 +265,8 @@ fn unify<'a>(
     })
 }
 
-/// The types a signature's templated kinds stand for in one call; a kind no argument decides
-/// stands for `INT64`, or for nothing when it is a measure or a graph type.
+/// The types of a call's templated kinds. One that no argument decides stands for `INT64`, or for
+/// nothing when it is a measure or a graph type.
 struct TemplatedTypes(Vec<(Templated, Type)>);
 
 impl TemplatedTypes {

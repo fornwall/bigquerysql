@@ -89,38 +89,32 @@ use select::{
 pub(crate) use statement::analyze;
 use with::WithClauses;
 
-/// The construct the expression or query being resolved sits in, for checks that reach into
-/// its subqueries; [`Analyzer::enclosed`] scopes it.
+/// What the query being resolved sits in, for checks that reach into its subqueries.
 #[derive(Clone, Copy, Default)]
 struct EnclosingConstruct {
     /// A CREATE statement's PARTITION BY or CLUSTER BY, by name, which may not scan a table.
     partitioning: Option<&'static str>,
-    /// The error a subquery gives in a column's default or generated expression, but not the
-    /// one on the right of `IN`.
+    /// The error of a subquery in a column's expression, but not of one on the right of `IN`.
     subquery_error: Option<&'static str>,
     /// The error an analytic call gives in a column's default or generated expression.
     analytic_call_error: Option<&'static str>,
-    /// The error a query parameter gives in a stored body or a column's expression that may not
-    /// read one.
+    /// The error of a query parameter in a stored body or a column's expression.
     query_parameter_error: Option<&'static str>,
     /// The condition of a data policy, which finds functions but no table.
     finds_no_table: bool,
     /// The expression of a `STORED` generated column, which may call no volatile function.
     stored_column: bool,
-    /// An expression that BigQuery evaluates before it analyzes the statement: the time of a
-    /// table, or the value of an option that it sets then. It finds the builtin functions that no
-    /// other service answers, the variables of a script and the declared query parameters, even
-    /// inside a stored body, but no table, no other function and no system variable.
+    /// An expression that BigQuery evaluates before it analyzes the statement: a snapshot time or
+    /// an option. It finds some builtin functions, script variables and declared parameters, in
+    /// a stored body too, but no table, no other function and no system variable.
     evaluated_before_analysis: bool,
     /// An option that an `ALTER` statement sets, where `tags` takes `+=` and `-=`.
     altered_option: bool,
-    /// The innermost query that [ends in a projection](ast::Query::ends_in_projection), where
-    /// BigQuery positions some errors of a differential privacy query.
+    /// The innermost query that [ends in a projection](ast::Query::ends_in_projection).
     projecting_query: Option<Span>,
 }
 
-/// What the select list being resolved, and the clauses after it, have computed so far. Empty
-/// outside of them, so also while FROM and WHERE resolve.
+/// What the select list and the clauses after it have computed; empty while FROM resolves.
 #[derive(Default)]
 struct QueryBlock<'a> {
     aggregation: Option<Box<Aggregation>>,
@@ -140,7 +134,6 @@ struct QueryBlock<'a> {
     earlier_items: Vec<select::EarlierItem>,
 }
 
-/// A query that an expression subquery sits in.
 struct EnclosingQuery<'a> {
     /// What the subquery can read.
     scope: Rc<CorrelationScope>,
@@ -160,7 +153,6 @@ impl EnclosingQuery<'_> {
 struct Analyzer<'a> {
     catalog: &'a dyn Catalog,
     src: &'a str,
-    /// The statement or expression that the analyzer resolves.
     root: ast::visit::Node<'a>,
     analyze_options: &'a AnalyzeOptions,
     /// Whether an alias went out of scope that BigQuery takes to hide the paths that start with it.
@@ -195,7 +187,6 @@ struct Analyzer<'a> {
     privacy_policy: privacy::PrivacyPolicyReads,
     function_arguments: Vec<ddl::function::FunctionArgument>,
     templated_functions: templated_function::TemplatedFunctions<'a>,
-    /// The hints ahead of the statement.
     statement_hints: Vec<r::ResolvedOption>,
     undeclared: undeclared::UndeclaredParameterLog,
     struct_field_spans: HashMap<usize, Vec<Span>>,
@@ -204,8 +195,7 @@ struct Analyzer<'a> {
 }
 
 impl<'a> Analyzer<'a> {
-    /// The function that a call of `path` finds: a temporary one of the script, or one of the
-    /// catalog.
+    /// Finds a temporary function of the script, or one of the catalog.
     fn find_function(&self, path: &[&str]) -> Result<Option<Arc<dyn UserDefinedFunction>>> {
         match *path_segments(path) {
             [name] if let Some(found) = self.analyze_options.temporary_function(name) => {
@@ -215,7 +205,6 @@ impl<'a> Analyzer<'a> {
         }
     }
 
-    /// An analyzer of `root`, the statement or expression written in `src`.
     fn new(
         catalog: &'a dyn Catalog,
         src: &'a str,
@@ -302,13 +291,11 @@ struct ExprContext {
     stage: Stage,
     /// Whether its OVER clauses may not name a window.
     refuses_named_windows: bool,
-    /// The expression of the select item being resolved, and the item's name, which a call that is
-    /// the whole expression gives its column.
+    /// The select item being resolved and its name, which a call that is the whole item takes.
     select_item: Option<(Span, Arc<str>)>,
 }
 
 impl From<&'static str> for ExprContext {
-    /// The plain context of a clause.
     fn from(clause: &'static str) -> Self {
         ExprContext {
             clause,
@@ -374,17 +361,14 @@ impl ExprContext {
     }
 }
 
-/// The most nested operators that a resolved expression may hold on the required stack, which is
-/// about as many as BigQuery resolves in `1 + 1 + ...`.
+/// How deep operators nest on the required stack: about as deep as BigQuery resolves `1 + 1 + ...`.
 const MAX_EXPR_DEPTH: usize = 950;
 
-/// The operators that a level of recursion counts for. The left operands of a chain of operators
-/// are resolved in a loop, and count for one each.
+/// How many operators, whose left operands resolve in a loop, a level of recursion counts for.
 const DEPTH_OF_A_LEVEL: usize = 6;
 
 #[derive(Clone)]
 struct Recursion {
-    /// How deep in the resolved expression the resolver is.
     expr_depth: usize,
     max_expr_depth: usize,
     stack: crate::stack::StackRoom,
@@ -453,7 +437,6 @@ impl Analyzer<'_> {
         r::ResolvedColumn::new_with_collation(self.new_column_id(), producer, name, ty, collation)
     }
 
-    /// `expr` as a new column.
     fn compute_column(
         &mut self,
         producer: &str,
@@ -504,8 +487,7 @@ impl Analyzer<'_> {
         out
     }
 
-    /// Resolves `expr` in `context`, or in the plain context of the clause it names. Unlike
-    /// [`Self::in_context`], it adds no closure frame to the recursion.
+    /// Unlike [`Self::in_context`], this adds no closure frame to the recursion.
     fn resolve_expr_in(
         &mut self,
         context: impl Into<ExprContext>,
@@ -518,8 +500,7 @@ impl Analyzer<'_> {
         resolved
     }
 
-    // Out of line, as is leave_context: in_context is compiled at each of its callers, and
-    // inlined there, moving the contexts and dropping the replaced one took about 140 bytes.
+    // Out of line, as is leave_context: inlined at each caller they took about 140 bytes.
     #[inline(never)]
     fn enter_context(&mut self, context: ExprContext) -> ExprContext {
         std::mem::replace(&mut self.expr_context, context)
@@ -543,8 +524,7 @@ impl Analyzer<'_> {
         out
     }
 
-    /// Runs `f`, which resolves an expression that BigQuery evaluates ahead of the statement, in
-    /// the default time zone that [`Catalog::request_option_time_zone`] gives for it.
+    /// Runs `f` in the time zone that BigQuery evaluates expressions in ahead of the statement.
     fn in_request_time_zone<T>(&mut self, f: impl FnOnce(&mut Self) -> T) -> T {
         let zone = self.catalog.request_option_time_zone();
         let saved = std::mem::replace(&mut self.request_time_zone, zone);
@@ -590,7 +570,6 @@ impl FunctionNameErrors {
     }
 }
 
-/// The query that returns `columns` of the scan `query`.
 fn query_stmt(query: r::Scan, columns: &NameList) -> r::QueryStmt {
     let is_value_table = columns.is_value_table();
     let output = |named: &NamedColumn| r::OutputColumn {

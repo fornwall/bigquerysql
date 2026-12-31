@@ -20,9 +20,8 @@ impl WorkingTable {
     }
 }
 
-/// Checks the order of a linear query's operators, which BigQuery does before resolving any of
-/// them. One call keeps the recursive operator-list frame to a single error temporary at
-/// opt-level 0.
+/// BigQuery checks the order of the operators before it resolves any. One call keeps the recursive
+/// frame to a single error at opt-level 0.
 fn check_operator_order(ops: &[ast::GqlOperator]) -> Result<()> {
     reject_operator_after_update(ops)?;
     reject_order_by_limit_offset(ops)
@@ -48,10 +47,8 @@ fn reject_operator_after_update(ops: &[ast::GqlOperator]) -> Result<()> {
     Ok(())
 }
 
-/// Rejects an `ORDER BY`, a `LIMIT` and an `OFFSET` written as three consecutive operators
-/// with another after them. The queries ahead of this one resolve first:
-/// `MATCH (a:Nope) ORDER BY a.id LIMIT 1 OFFSET 1 RETURN ...` gives this error, the same after
-/// `RETURN ... NEXT` the label's (bigquerytest-503519, dry runs, 2026-12-08).
+/// BigQuery refuses these three in this order if another operator follows, after the errors of the
+/// queries before this one (measured 2026-12-08).
 fn reject_order_by_limit_offset(ops: &[ast::GqlOperator]) -> Result<()> {
     let clauses = |op: &ast::GqlOperator| {
         let ast::GqlOperator::OrderByAndPage(op) = op else {
@@ -154,7 +151,6 @@ impl Analyzer<'_> {
         }
     }
 
-    /// Resolves the select list of a RETURN or WITH operator and what follows it.
     fn resolve_graph_select(
         &mut self,
         kind: SelectKind,
@@ -272,8 +268,7 @@ impl Analyzer<'_> {
         })
     }
 
-    /// The scope of an operator over `names`, in which the weight of a sample is a range
-    /// variable too.
+    /// The scope over `names`, in which the weight of a sample is a range variable too.
     pub(super) fn graph_scope(&self, names: &SharedNames) -> Scope {
         let mut scope = self.scope_of(Rc::clone(names));
         let weights = names.value_tables();
@@ -286,8 +281,7 @@ impl Analyzer<'_> {
         scope
     }
 
-    /// Resolves the expressions of an operator over the rows of `input`, with which it also
-    /// computes the analytic functions in them.
+    /// Resolves expressions over the rows of `input`, with the analytic functions in them.
     pub(super) fn resolve_over_graph_rows<T>(
         &mut self,
         input: r::Scan,

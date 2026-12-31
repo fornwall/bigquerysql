@@ -128,7 +128,6 @@ impl Analyzer<'_> {
     }
 }
 
-/// The argument in each slot of the signature.
 fn match_signature(call: &Call<'_>, arguments: Vec<PassedArgument>) -> Result<Vec<PassedArgument>> {
     if let Some(reason) = arity_mismatch(call.declared, arguments.len(), call.input_slot) {
         return Err(tvf_signature_error(call, &reason, &arguments));

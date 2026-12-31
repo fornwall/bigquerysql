@@ -9,9 +9,7 @@ pub(crate) struct ArgumentName<'a> {
     pub(crate) span: Span,
 }
 
-/// Rejects a repeated name, an argument by position after a named one and a named argument in a
-/// run of repeated ones, where a signature of `builtin` declares the names and takes as many
-/// arguments.
+/// Rejects misplaced and repeated names where a signature declares names and takes `args`.
 pub(super) fn check_named_arguments(
     builtin: BuiltinFunction,
     names: &[Option<ArgumentName<'_>>],
@@ -84,7 +82,6 @@ pub(crate) fn argument_value(arg: &ast::Expr) -> &ast::Expr {
     }
 }
 
-/// The position of `name` among the names a signature declares.
 pub(crate) fn position_of_name<'n>(
     declared: impl IntoIterator<Item = Option<&'n str>>,
     name: &str,
@@ -94,7 +91,6 @@ pub(crate) fn position_of_name<'n>(
         .position(|declared| declared.is_some_and(|declared| declared.eq_ignore_case(name)))
 }
 
-/// The first of `names` that `params` does not declare.
 pub(super) fn undeclared_name<'a>(
     params: &[Param],
     names: &[Option<ArgumentName<'a>>],

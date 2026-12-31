@@ -112,8 +112,7 @@ pub(super) struct NamedColumn {
     pub(super) column: r::ResolvedColumn,
     pub(super) is_explicit: bool,
     pub(super) is_value_table_column: bool,
-    /// Whether an alias hides what a name would find here: the fields of a value table, or another
-    /// column itself.
+    /// Whether an alias hides the fields of a value table, or another column itself.
     pub(super) hidden: bool,
     /// Whether this value table is a column of the rows also where no other column is left.
     pub(super) stays_column: bool,
@@ -166,8 +165,7 @@ impl NamedColumn {
         }
     }
 
-    /// This column in a list that an operator writes anew, where the fields of a value table are
-    /// found again.
+    /// This column in a new list, where the fields of a value table are found again.
     pub(super) fn listed_anew(&self) -> Self {
         NamedColumn {
             hidden: self.hidden && !self.is_value_table_column,
@@ -213,7 +211,6 @@ impl Named for NamedColumn {
 #[derive(Clone, Default)]
 pub(super) struct NameList {
     names: Names<Vec<NamedColumn>>,
-    /// The positions of the value table columns.
     value_tables: Vec<usize>,
 }
 
@@ -254,7 +251,6 @@ impl NameList {
         self.names.push(column);
     }
 
-    /// Whether the columns are one value table.
     pub(super) fn is_value_table(&self) -> bool {
         self.len() == 1 && self.value_tables.len() == 1 && !self.names[0].stays_column
     }
@@ -298,7 +294,6 @@ pub(super) enum Lookup<'a> {
 }
 
 impl<'a> Lookup<'a> {
-    /// The column that is all the name stands for.
     pub(super) fn column(self) -> Option<&'a NamedColumn> {
         match self {
             Lookup::Variable(named) | Lookup::Alias(named) | Lookup::Column(named) => Some(named),
@@ -452,8 +447,7 @@ impl Scope {
             .collect()
     }
 
-    /// This scope with `columns` as its columns, without the range variables and
-    /// pseudo-columns that one of `names` shadows.
+    /// This scope with `columns`, without the range variables and pseudo-columns in `names`.
     pub(super) fn with_columns_shadowing(
         self,
         names: &Names<Vec<&str>>,
@@ -480,8 +474,7 @@ impl Scope {
         }
     }
 
-    /// The names of this scope followed by those of `other`. `duplicate` gives the error for a
-    /// range variable of a name that both have.
+    /// The names of both scopes; `duplicate` gives the error for a range variable that both have.
     pub(super) fn append(
         mut self,
         other: &Scope,
@@ -553,7 +546,6 @@ impl Scope {
         }
     }
 
-    /// What `name` stands for among the columns of the FROM clause.
     pub(super) fn lookup_column(&self, name: &str) -> Lookup<'_> {
         let found = (self.columns.lookup(name)).or(self.pseudo_columns.lookup(name));
         if self.columns.value_tables.is_empty() || self.range_vars.first(name).is_some() {
@@ -563,8 +555,7 @@ impl Scope {
             .fold(found, |found, column| found.or(column.lookup_field(name)))
     }
 
-    /// The scope for the arguments of an aggregate or analytic call in this scope: that of the
-    /// `ungrouped` rows, if the call aggregates them, without the variables of this one.
+    /// The scope for the arguments of an aggregate, over `ungrouped` rows, or analytic call.
     pub(super) fn arguments_scope(&self, ungrouped: Option<&Scope>) -> Scope {
         let mut arguments = ungrouped.unwrap_or(self).clone();
         let errors = match ungrouped {

@@ -59,8 +59,7 @@ fn field_path_step(expr: &r::Expr) -> FieldPathStep<'_> {
     }
 }
 
-/// A hash that expressions equal by [`same_field_path`] or [`compare_for_group_by`] share;
-/// `None` for an expression equal to no other.
+/// A hash that expressions equal by [`same_field_path`] or [`compare_for_group_by`] share.
 pub(crate) fn group_key_hash(expr: &r::Expr) -> Option<u64> {
     let mut hasher = FastHasher::default();
     hash_group_key(expr, &mut hasher).then(|| hasher.finish())

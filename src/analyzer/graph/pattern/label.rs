@@ -1,7 +1,6 @@
 use super::*;
 
-/// The label expression of each named element: all of those that the elements of its name have,
-/// joined path by path.
+/// The label expression of each named element: all of those written for its name.
 pub(super) struct NamedLabels<'a>(Vec<(&'a str, r::GraphLabelExpr)>);
 
 impl<'a> NamedLabels<'a> {

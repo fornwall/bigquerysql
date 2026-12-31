@@ -135,9 +135,8 @@ struct Conversion<'a> {
     rest: &'a str,
 }
 
-/// The conversion that starts `text`, which follows a percent sign, and the `rest` after it.
-/// Where no character follows the modifiers, the last of them is the specifier, as in the
-/// regular expression BigQuery uses.
+/// The conversion that starts `text`, after a percent sign, and the `rest` after it. Without a
+/// character after the modifiers, the last of them is the specifier, as for BigQuery.
 fn conversion(text: &str) -> Option<Conversion<'_>> {
     let (width, precision, after) = modifiers(text);
     let mut rest = after.chars();
@@ -160,8 +159,7 @@ fn conversion(text: &str) -> Option<Conversion<'_>> {
     })
 }
 
-/// Skips the flags that start `text`, and returns the width, the precision with its period, and
-/// the text after them.
+/// Skips the flags; returns the width, the precision with its period, and the text after them.
 fn modifiers(text: &str) -> (&str, &str, &str) {
     let number = |text: &str| match text.as_bytes() {
         [b'*', ..] => 1,
@@ -177,8 +175,7 @@ fn modifiers(text: &str) -> (&str, &str, &str) {
     (width, precision, rest)
 }
 
-/// The type BigQuery names when `ty` is none of `types`: a composite names its first rejected
-/// element, field or endpoint type, depth first, and itself when every one of those is accepted.
+/// The type BigQuery names when `ty` is none of `types`: the first one inside, depth first.
 fn rejected_type<'a>(ty: &'a Type, types: &[Type]) -> Option<&'a Type> {
     match ty {
         Type::Array(inner) | Type::Range(inner) => Some(rejected_type(inner, types).unwrap_or(ty)),

@@ -89,7 +89,6 @@ impl Analyzer<'_> {
         }
     }
 
-    /// Resolves `(a, b)`, whose fields have no names, or `STRUCT(a, b AS c)`.
     pub(super) fn resolve_struct_constructor(
         &mut self,
         constructor: &ast::Expr,
@@ -359,8 +358,7 @@ fn struct_literal_values(
     Some((values, all_explicit))
 }
 
-/// The function that reads the element a subscript names as `name(position)`, as in
-/// `a[OFFSET(0)]`.
+/// The function that `name` in a subscript such as `a[OFFSET(0)]` stands for.
 pub(super) fn element_function(name: &str) -> Option<BuiltinFunction> {
     let functions = [
         ("offset", BuiltinFunction::InternalArrayAtOffset),

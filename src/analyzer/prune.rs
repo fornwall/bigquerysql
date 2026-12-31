@@ -57,8 +57,7 @@ where
     }
 }
 
-/// Drops the columns of the scans in `statement` that neither it nor `referenced` reads, and
-/// returns what the statement holds.
+/// Drops the columns that nothing in `statement` or `referenced` reads.
 pub(super) fn prune(statement: &mut r::Statement, mut referenced: ColumnIdSet) -> Contents {
     let mut contents = Contents::default();
     let read = (statement.as_node()).columns_read(|node| contents.observe(node));

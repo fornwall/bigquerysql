@@ -34,8 +34,7 @@ fn verify_update_target_is_writable(target: &r::Expr, at: Span) -> Result<()> {
             "Constant {} cannot be used as a column to update",
             constant.name
         )),
-        // GoogleSQL fails an internal check on any other target; no target path is known to
-        // resolve to one.
+        // GoogleSQL fails an internal check here; no target path is known to do that.
         _ => Err(Error::unsupported(
             "`UPDATE ... SET` on a target that is not a column or a field of one",
         )),
@@ -179,8 +178,7 @@ impl Analyzer<'_> {
         Err(self.missing_table_error().unwrap_or(error))
     }
 
-    /// The error for a table that is missing, which BigQuery reports before it refuses a clause
-    /// of the statement that it only parses.
+    /// BigQuery reports a missing table before it refuses a clause that it only parses.
     fn missing_table_error(&self) -> Option<Error> {
         self.root
             .catalog_table_paths()
@@ -550,7 +548,7 @@ impl Analyzer<'_> {
             .map(r::DmlValue::Value)
     }
 
-    /// Resolves the `ASSERT_ROWS_MODIFIED` clause, which BigQuery rejects after resolution.
+    /// BigQuery rejects the clause after resolution.
     fn check_assert_rows_modified(
         &mut self,
         statement: &str,
@@ -593,8 +591,7 @@ fn columns_named<'a>(scope: &'a Scope, name: &'a str) -> impl Iterator<Item = &'
     columns.filter(move |column| column.name.eq_ignore_case(name))
 }
 
-/// The columns an INSERT lists: those of an INSERT statement into `path`, or of an INSERT action
-/// of MERGE without one.
+/// The columns an INSERT statement into `path`, or an INSERT action of MERGE, lists.
 fn listed_columns<'a>(
     names: impl Iterator<Item = &'a ast::Identifier>,
     path: Option<&ast::PathExpression>,

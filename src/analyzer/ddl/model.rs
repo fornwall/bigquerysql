@@ -95,8 +95,7 @@ impl Analyzer<'_> {
         }))
     }
 
-    /// Resolves what hyperparameter tuning is to try for an option, if its value calls for that, to
-    /// the bounds of the range, as a STRUCT, or to the ARRAY of candidates.
+    /// What hyperparameter tuning tries for an option: a STRUCT of bounds or an ARRAY of values.
     pub(crate) fn resolve_search_space(
         &mut self,
         entry: &ast::OptionsEntry,
@@ -191,7 +190,6 @@ impl Analyzer<'_> {
         self.resolve_stored_query(query, "MODEL", QueryProducer::Named(producer), true)
     }
 
-    /// Computes the columns of a TRANSFORM clause from the output of the training query.
     fn resolve_transform(
         &mut self,
         transform: &ast::TransformClause,

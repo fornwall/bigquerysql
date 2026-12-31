@@ -39,7 +39,6 @@ impl Analyzer<'_> {
         )
     }
 
-    /// Resolves a call of `function` that the SQL writes as an operator at `span`.
     pub(super) fn resolve_operator(
         &self,
         function: BuiltinFunction,
@@ -113,8 +112,7 @@ impl Analyzer<'_> {
         invalid!(span, "Syntax error: Unexpected braced constructor")
     }
 
-    // Out of line: inlined, the depth check and its error path took about 140 bytes at each of
-    // the more than a hundred places that resolve a subexpression.
+    // Out of line: inlined, this took about 140 bytes at each of more than a hundred places.
     #[inline(never)]
     pub(super) fn resolve_expr(&mut self, expr: &ast::Expr, scope: &Scope) -> Result<r::Expr> {
         self.one_level_deeper(|analyzer| analyzer.resolve_expr_at(expr, scope))

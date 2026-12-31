@@ -13,7 +13,6 @@ impl<'a> Call<'a> {
         })
     }
 
-    /// The value of a field of the settings.
     pub(super) fn setting(self, name: &str) -> Option<&'a r::Value> {
         let (settings, fields) = self.settings()?;
         let index = setting_named(fields, name)?;

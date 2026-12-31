@@ -375,13 +375,11 @@ struct Alter<'a> {
     renamed_columns: NameSet<'a>,
     /// The present names of the columns that earlier actions renamed.
     new_column_names: Vec<&'a str>,
-    /// The columns that earlier actions add.
     added_columns: Vec<NamedColumn>,
     table_scan: Option<Box<r::TableScan>>,
 }
 
 impl Alter<'_> {
-    /// The altered table, or `None` where `IF EXISTS` allows it to be missing.
     fn table_or_none(&self) -> Result<Option<&CatalogTable>> {
         match &self.table {
             Ok(table) => Ok(Some(table)),
@@ -395,8 +393,7 @@ impl Alter<'_> {
         actions.any(|action| matches!(action, ast::AlterAction::AlterColumn(_)))
     }
 
-    /// Whether BigQuery finds no table for the statement's constraint actions, as it does for
-    /// a view unless the statement also alters a column.
+    /// BigQuery finds no view for constraint actions, unless the statement alters a column too.
     fn hides_table_from_constraints(&self) -> bool {
         self.stmt.object == ast::AlterObject::MaterializedView
             || self.stmt.object == ast::AlterObject::View && !self.alters_a_column()
@@ -471,7 +468,6 @@ fn column_action_name(kind: &ast::AlterColumnKind) -> &'static str {
     }
 }
 
-/// The action's keywords, as error messages name it.
 pub(super) fn action_name(action: &ast::AlterAction) -> Cow<'static, str> {
     let name = match action {
         ast::AlterAction::SetOptions { .. } => "SET OPTIONS",

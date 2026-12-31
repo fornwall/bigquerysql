@@ -102,7 +102,6 @@ impl Analyzer<'_> {
         Ok((recursive, namelist))
     }
 
-    /// The UNION of a recursive query's non-recursive terms.
     fn union_of_seeds(
         &mut self,
         syntax: &SetOperationSyntax<'_>,
@@ -151,8 +150,7 @@ fn recursive_union(query: &ast::Query) -> Result<SetOperationSyntax<'_>> {
         })
 }
 
-/// Rejects a column of the recursive term that does not coerce to its column in the
-/// non-recursive term.
+/// Each column has to coerce to that of the non-recursive term.
 fn reject_uncoercible_recursive_columns(
     branch: &Branch,
     non_recursive: &NameList,
@@ -222,8 +220,7 @@ fn check_recursive_scan_collations(
     Ok(())
 }
 
-/// A construct a recursive reference may not appear inside. When a reference sits inside
-/// several, the error names the one declared first.
+/// What a recursive reference may not appear inside; the first declared names the error.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum RecursionBarrier {
     NestedWithEntry,
@@ -279,8 +276,7 @@ impl RecursionBarrier {
     }
 }
 
-/// Checks the references to recursive queries in the recursive term `scan` of the innermost
-/// one, which `with` records from `first_reference` on.
+/// Checks the references that `with` records from `first_reference` on in the recursive term.
 fn validate_recursive_term(
     scan: &r::Scan,
     with: &WithClauses,

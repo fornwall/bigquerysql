@@ -9,8 +9,7 @@ impl Analyzer<'_> {
         self.resolve_query_with_operators(query, alias, &query.pipe_operators)
     }
 
-    /// Resolves `query` followed by `operators`, the query's own pipe operators or a leading
-    /// part of them.
+    /// Resolves `query` followed by `operators`, which are the first of its own or all of them.
     pub(super) fn resolve_query_with_operators(
         &mut self,
         query: &ast::Query,

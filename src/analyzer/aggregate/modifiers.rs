@@ -224,8 +224,7 @@ impl ModifiedAggregate<'_> {
 
     pub(super) fn modifier_in_arguments(&self, modifier: &str, at: Span) -> Error {
         let name = match self.function {
-            // FIRST and LAST order by match row number, and reject an ORDER BY under their
-            // bare name.
+            // FIRST and LAST order by match row number, and reject an ORDER BY by their bare name.
             Function::Builtin(function)
                 if modifier == "ORDER BY" && function.orders_by_match_row_number() =>
             {

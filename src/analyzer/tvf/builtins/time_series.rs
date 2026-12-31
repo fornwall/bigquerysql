@@ -207,7 +207,6 @@ fn check_arguments(call: Call<'_>) -> Result<()> {
     Ok(())
 }
 
-/// The model that answers the call.
 fn model(call: Call<'_>) -> &str {
     call.string("model").unwrap_or("TimesFM 2.5")
 }
@@ -278,7 +277,6 @@ fn check_context_window(call: Call<'_>) -> Result<()> {
     Ok(())
 }
 
-/// The names in each of the arguments of [`SERIES`].
 fn series_names(call: Call<'_>) -> Result<[Vec<&str>; 3]> {
     let mut series = [const { Vec::new() }; 3];
     for (names, argument) in series.iter_mut().zip(SERIES) {
@@ -287,7 +285,6 @@ fn series_names(call: Call<'_>) -> Result<[Vec<&str>; 3]> {
     Ok(series)
 }
 
-/// The names of columns that `argument` lists, or none if the call leaves it out.
 fn column_names<'a>(call: Call<'a>, argument: &str) -> Result<Vec<&'a str>> {
     let function = call.name;
     let Some(value) = call.argument(argument) else {
@@ -320,7 +317,6 @@ fn column_names<'a>(call: Call<'a>, argument: &str) -> Result<Vec<&'a str>> {
     Ok(columns)
 }
 
-/// The columns called `names`, which each table of the call has.
 fn id_columns(call: Call<'_>, names: &[&str]) -> Result<Vec<Column>> {
     let function = call.name;
     let mut ids = Vec::with_capacity(names.len());

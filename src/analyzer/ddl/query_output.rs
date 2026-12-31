@@ -14,8 +14,7 @@ impl Analyzer<'_> {
         }
     }
 
-    /// Resolves the query that a created `object_type` stores. It has to name its columns if it
-    /// `names_columns` of the object.
+    /// Resolves the query that an object stores, which may have to name its columns.
     pub(crate) fn resolve_stored_query(
         &mut self,
         query: &ast::Query,
@@ -219,7 +218,6 @@ pub(super) fn duplicate_column(object_type: &str, name: &str, span: Span) -> Err
 #[derive(Clone)]
 pub(crate) struct AssignedColumn<'a> {
     pub(crate) source: &'a r::ResolvedColumn,
-    /// The name that the query gives it.
     pub(crate) name: &'a Arc<str>,
     pub(crate) ty: &'a Type,
     pub(crate) collation: Collation,

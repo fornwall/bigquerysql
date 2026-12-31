@@ -13,7 +13,6 @@ impl<'a> BranchNames<'a> {
         BranchNames { branch, columns }
     }
 
-    /// The position of the first column named `name`.
     pub(super) fn position(&self, name: &str) -> Option<usize> {
         self.columns.position(name)
     }
@@ -191,7 +190,6 @@ pub(super) fn names_from_branches(
     }
 }
 
-/// The names in the BY NAME ON or CORRESPONDING BY list.
 fn names_from_list(
     syntax: &SetOperationSyntax<'_>,
     list: &ast::IdentifierOrUnpackList,

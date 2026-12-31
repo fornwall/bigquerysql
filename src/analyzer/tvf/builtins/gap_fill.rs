@@ -179,7 +179,6 @@ pub(super) fn interval_literal(expr: &r::Expr) -> Option<interval::Interval> {
     }
 }
 
-/// The interval of a literal count and date part.
 pub(super) fn interval_of_parts(args: &[r::Expr]) -> Option<interval::Interval> {
     let [count, part] = args else { return None };
     match (count.as_literal()?, part.as_literal()?) {

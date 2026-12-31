@@ -8,7 +8,6 @@ const HINT_CLAUSE: &str = "hint";
 const NUM_SHARDS: &str = "num_shards";
 pub(super) const OPTION_CLAUSE: &str = "option";
 
-/// The entries of an `OPTIONS` clause, none if the statement has no such clause.
 pub(super) fn option_entries(list: Option<&ast::OptionsList>) -> &[ast::OptionsEntry] {
     list.map_or(&[], |list| list)
 }
@@ -36,8 +35,7 @@ impl Analyzer<'_> {
         )
     }
 
-    /// Resolves an option that BigQuery [sets before analysis](DdlOption::is_set_before_analysis),
-    /// where no name is in scope, and evaluates its value: `None` if the catalog does not.
+    /// Evaluates an option that BigQuery [sets before analysis](DdlOption::is_set_before_analysis).
     pub(super) fn set_option(
         &mut self,
         entry: &ast::OptionsEntry,
@@ -76,7 +74,6 @@ impl Analyzer<'_> {
         Ok((resolved, value))
     }
 
-    /// The value of the option `name`, or `None` if the catalog does not evaluate it.
     pub(super) fn evaluated_option(&self, name: &str, value: &r::Expr) -> Result<Option<r::Value>> {
         if let r::Expr::Literal { value, .. } = value {
             return Ok(Some(value.clone()));
@@ -90,8 +87,7 @@ impl Analyzer<'_> {
         }
     }
 
-    /// Resolves an option and coerces it to its declared type. For functions and table
-    /// functions BigQuery reports unknown names only after resolving the values.
+    /// For functions BigQuery reports unknown names only after resolving the values.
     pub(super) fn resolve_option(
         &mut self,
         entry: &ast::OptionsEntry,
@@ -165,8 +161,7 @@ impl Analyzer<'_> {
         Ok(options)
     }
 
-    /// Resolves an option or hint value in `clause`. A bare identifier is the string it spells,
-    /// and is rejected as ambiguous if a variable shares its name.
+    /// A bare identifier is the string it spells, and ambiguous if a variable shares its name.
     pub(super) fn resolve_option_value(
         &mut self,
         value: &ast::Expr,
@@ -219,7 +214,6 @@ impl Analyzer<'_> {
     }
 }
 
-/// Rejects the `+=` or `-=` of an option that only `=` sets.
 pub(super) fn reject_change_of_option(entry: &ast::OptionsEntry) -> Result<()> {
     if entry.op != ast::AssignmentOp::Assign {
         reject!(

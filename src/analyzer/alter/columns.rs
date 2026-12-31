@@ -275,8 +275,7 @@ fn column_names(table: Option<&CatalogTable>) -> Vec<&str> {
     table.map_or_default(|table| table.columns.iter().map(|column| &*column.name).collect())
 }
 
-/// Gives the fields of `updated` the names of the same fields of `existing`, which may differ
-/// in case.
+/// Gives the fields of `updated` the case that their names have in `existing`.
 fn keep_struct_field_case(existing: &Type, updated: &mut Type) {
     match (existing, updated) {
         (Type::Struct(existing), Type::Struct(updated)) if existing.len() == updated.len() => {
@@ -296,13 +295,11 @@ fn keep_struct_field_case(existing: &Type, updated: &mut Type) {
 }
 
 impl<'a> Alter<'a> {
-    /// Whether an earlier action adds the column.
     fn adds(&self, name: &str) -> bool {
         let mut added = self.added_columns.iter();
         added.any(|added| added.name.eq_ignore_case(name))
     }
 
-    /// Whether an earlier action drops the column.
     fn drops(&self, column: &str) -> bool {
         self.earlier_actions.iter().any(|action| {
             matches!(action, ast::AlterAction::DropColumn { name, .. }
@@ -394,8 +391,7 @@ impl<'a> Alter<'a> {
         })
     }
 
-    /// Rejects a column the table lacks, as `missing` at `missing_span`, and a pseudo-column,
-    /// which `restriction` says the action may not name.
+    /// Rejects a missing column as `missing`, and a pseudo-column as `restriction` says.
     fn check_column(
         &self,
         name: &ast::Identifier,

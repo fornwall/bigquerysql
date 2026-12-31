@@ -20,7 +20,6 @@ pub(super) enum MatchList {
     MeasuresAggregate,
 }
 
-/// Whether PREV and NEXT can be called.
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 pub(super) enum Navigation {
     #[default]
@@ -29,7 +28,6 @@ pub(super) enum Navigation {
     InCall,
 }
 
-/// A `MEASURES` list being resolved.
 pub(super) struct Measures {
     match_number: r::ResolvedColumn,
     match_row_number: r::ResolvedColumn,
@@ -39,8 +37,7 @@ pub(super) struct Measures {
 }
 
 impl Analyzer<'_> {
-    /// Rejects a call, before its arguments resolve, of a function that only a MATCH_RECOGNIZE
-    /// clause has.
+    /// Rejects a call of a function that only MATCH_RECOGNIZE has, before its arguments resolve.
     pub(super) fn reject_misplaced_match_function(
         &self,
         function: BuiltinFunction,
@@ -72,7 +69,6 @@ impl Analyzer<'_> {
         measures.is_some_and(|measures| measures.depth == self.enclosing_queries.len())
     }
 
-    /// Resolves a matched call of MATCH_NUMBER, MATCH_ROW_NUMBER or CLASSIFIER.
     pub(super) fn match_column_call(
         &self,
         function: BuiltinFunction,
@@ -100,8 +96,7 @@ impl Analyzer<'_> {
         Ok(r::Expr::local_column_ref(column.clone()))
     }
 
-    /// Turns a matched call of PREV or NEXT into one of `analytic`, LAG or LEAD, that the window of
-    /// the clause computes.
+    /// Turns a call of PREV or NEXT into one of `analytic`, LAG or LEAD, over the clause's window.
     pub(super) fn navigation_call(
         &mut self,
         analytic: BuiltinFunction,
@@ -119,8 +114,7 @@ impl Analyzer<'_> {
         r::Expr::local_column_ref(column)
     }
 
-    /// The match row number as the order of the rows of an aggregate of MEASURES that has no
-    /// ORDER BY and whose result depends on it.
+    /// The order of the rows of an aggregate of MEASURES that has no ORDER BY but depends on it.
     pub(super) fn match_row_order(
         &self,
         aggregate: &ModifiedAggregate<'_>,
@@ -515,8 +509,7 @@ impl Analyzer<'_> {
         })
     }
 
-    /// The least and the greatest number of repetitions that `quantifier` allows; `described`
-    /// names its bounds in an error.
+    /// The least and the greatest number of repetitions; `described` names the bounds in an error.
     pub(super) fn resolve_quantifier(
         &mut self,
         quantifier: &ast::Quantifier,
@@ -555,7 +548,6 @@ impl Analyzer<'_> {
     }
 }
 
-/// The variables that the DEFINE list defines.
 fn pattern_variables(clause: &ast::MatchRecognizeClause) -> Result<Vec<&ast::Identifier>> {
     let mut variables = Vec::with_capacity(clause.definitions.len());
     for ast::NamedExpr { alias, .. } in &clause.definitions {
@@ -576,8 +568,7 @@ fn find_variable<'d>(variables: &[&'d ast::Identifier], name: &str) -> Option<&'
     variables.find(|variable| variable.name.eq_ignore_case(name))
 }
 
-/// Groups the MEASURES aggregates by the pattern variable that each ranges over, the group of all
-/// rows first and the others by name.
+/// Groups the aggregates by pattern variable, those over all rows first and the others by name.
 fn measure_groups(
     aggregate_list: Vec<r::ComputedColumn>,
     ranged_over: &[(usize, String)],

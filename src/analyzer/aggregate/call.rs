@@ -120,8 +120,7 @@ impl Analyzer<'_> {
         Ok(r::Expr::AggregateFunctionCall(resolved))
     }
 
-    /// Matches an aggregate's resolved arguments against its signatures, then rejects what the
-    /// matched call decides before any modifier resolves.
+    /// Rejects what the matched call decides, too, before any modifier resolves.
     fn match_aggregate(
         &mut self,
         aggregate: &ModifiedAggregate<'_>,
@@ -176,9 +175,7 @@ impl Analyzer<'_> {
         Ok(resolved.into_aggregate(call.distinct, call.error_mode))
     }
 
-    /// Resolves the modifiers written inside an aggregate call's parentheses
-    /// in the order their errors take precedence, then rejects aggregate and
-    /// analytic calls nested in the call unless it is multi-level.
+    /// Resolves the modifiers in the order their errors take precedence.
     fn resolve_aggregate_modifiers(
         &mut self,
         aggregate: &ModifiedAggregate<'_>,
@@ -256,8 +253,7 @@ impl Analyzer<'_> {
         .map(Some)
     }
 
-    /// Resolves the WHERE modifier of a SQL aggregate, whose calls BigQuery inlines with no other
-    /// modifier but DISTINCT, and that only alongside a WHERE.
+    /// BigQuery inlines a SQL aggregate with no modifier but WHERE, and DISTINCT alongside that.
     fn resolve_inlined_aggregate_modifiers(
         &mut self,
         aggregate: &ModifiedAggregate<'_>,
@@ -363,8 +359,7 @@ impl Analyzer<'_> {
         self.aggregation_mut().column_ids.insert(column.id);
     }
 
-    /// Makes the GROUPING calls that resolved before the GROUP BY did name its keys. One that names
-    /// none stays as it is.
+    /// Makes the GROUPING calls that resolved before the GROUP BY name its keys.
     pub(crate) fn finish_provisional_grouping_calls(&mut self) {
         let calls = std::mem::take(&mut self.aggregation_mut().provisional_grouping_calls);
         for (id, span) in calls {
@@ -408,7 +403,6 @@ impl Analyzer<'_> {
         output_column
     }
 
-    /// The scope for the arguments of an aggregate call in `scope`.
     pub(super) fn aggregate_arguments_scope(&self, scope: &Scope) -> Scope {
         let ungrouped = self.open_aggregation().map(|agg| &agg.pre_scope);
         scope.arguments_scope(ungrouped)
@@ -429,7 +423,6 @@ impl Analyzer<'_> {
         self.in_context(context, f)
     }
 
-    /// Rejects the aggregate and analytic calls among an aggregate's arguments and modifiers.
     fn reject_calls_nested_in_aggregate(&self, aggregate: &ModifiedAggregate<'_>) -> Result<()> {
         let (before, span) = (aggregate.before, aggregate.call.span);
         if self.resolved_call_counts().aggregates > before.aggregates {
@@ -455,7 +448,6 @@ impl Aggregation {
     }
 }
 
-/// The modifiers of a call that has none.
 static NO_MODIFIERS: ast::CallModifiers = ast::CallModifiers {
     null_handling: None,
     where_clause: None,
@@ -476,24 +468,21 @@ pub(crate) struct ModifiedAggregate<'a> {
     is_differential_privacy_form: bool,
     pub(crate) modifiers: &'a ast::CallModifiers,
     pub(crate) call: &'a UnresolvedCall<'a>,
-    /// The scope the arguments and modifiers resolve in.
     pub(crate) scope: &'a Scope,
     pub(crate) multi_level: bool,
-    /// The calls resolved before the arguments, to reject calls nested in the
-    /// arguments and modifiers.
+    /// The calls resolved before the arguments, to reject those nested in them.
     before: ResolvedCallCounts,
 }
 
-/// How many aggregate calls the enclosing aggregation holds and how many
-/// analytic calls have resolved.
+/// The aggregate calls of the enclosing aggregation and the analytic calls resolved.
 #[derive(Clone, Copy)]
 struct ResolvedCallCounts {
     aggregates: usize,
     analytic: usize,
 }
 
-/// The function that `SELECT WITH DIFFERENTIAL_PRIVACY` queries look `function` up as, or its
-/// name when BigQuery has no such function; `None` when they look up `function` itself.
+/// What a differential privacy query looks `function` up as, or its name if BigQuery has none;
+/// `None` for `function` itself.
 pub(crate) fn differential_privacy_form(
     function: BuiltinFunction,
 ) -> Option<std::result::Result<BuiltinFunction, String>> {
@@ -519,8 +508,7 @@ pub(crate) fn differential_privacy_function(
     form.map_err(|name| not_found!(at, "Function not found: `{name}`"))
 }
 
-/// The aggregate a call to `function` counts by: COUNT whose first argument is `*` is COUNT(*),
-/// even with the named arguments a differential-privacy COUNT(*) takes after it.
+/// COUNT whose first argument is `*` is COUNT(*), even with named arguments after it.
 pub(crate) fn counted_aggregate(
     function: BuiltinFunction,
     args: CallArguments<'_>,
@@ -532,8 +520,7 @@ pub(crate) fn counted_aggregate(
     }
 }
 
-/// Makes `call`, of `function`, the one that resolves under the statement's privacy mode; returns
-/// its function and whether that is the differential-privacy form of `function`.
+/// Returns the function of `call` under the privacy mode, and whether that is another one.
 fn under_privacy_mode(
     function: BuiltinFunction,
     call: &mut UnresolvedCall<'_>,

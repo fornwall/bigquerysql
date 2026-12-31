@@ -24,7 +24,6 @@ pub(super) use query_output::{AssignedColumn, CREATE_AS_PRODUCER, QueryProducer}
 
 use super::*;
 
-/// The create mode of `statement`, such as `CREATE TABLE`.
 fn create_mode(span: Span, head: ast::CreateHead, statement: &str) -> Result<r::CreateMode> {
     match (head.is_or_replace, head.is_if_not_exists) {
         (true, true) => Err(invalid!(
@@ -37,7 +36,6 @@ fn create_mode(span: Span, head: ast::CreateHead, statement: &str) -> Result<r::
     }
 }
 
-/// Whether `statement`, such as `CREATE TABLE`, has the `TEMP` modifier.
 pub(super) fn is_temp(span: Span, head: ast::CreateHead, statement: &str) -> Result<bool> {
     match head.scope {
         ast::CreateScope::Default => Ok(false),

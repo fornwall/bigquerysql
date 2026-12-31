@@ -19,7 +19,6 @@ impl Analyzer<'_> {
         Ok(limit_offset_scan(input, limit, offset))
     }
 
-    /// Resolves the operand of a clause that takes an integer literal or parameter.
     pub(super) fn resolve_limit_operand(
         &mut self,
         expr: &ast::Expr,

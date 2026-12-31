@@ -2,7 +2,6 @@ use super::*;
 use crate::resolved::ParameterBinding;
 
 impl Analyzer<'_> {
-    /// Resolves a parameter, whose name `written` holds as the query writes it.
     pub(super) fn resolve_parameter(
         &self,
         written: ParameterBinding,

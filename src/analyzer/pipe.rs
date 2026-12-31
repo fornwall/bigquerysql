@@ -218,7 +218,6 @@ impl Analyzer<'_> {
         ))
     }
 
-    /// Resolves the select list of a SELECT, EXTEND, WINDOW or AGGREGATE operator.
     fn resolve_pipe_select_list(
         &mut self,
         scan: r::Scan,

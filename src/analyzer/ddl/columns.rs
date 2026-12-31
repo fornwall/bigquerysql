@@ -68,7 +68,6 @@ impl Analyzer<'_> {
         Ok(resolved.into_iter().flatten().collect())
     }
 
-    /// Resolves a column whose default or generated expression reads `scope`.
     pub(crate) fn resolve_column_definition(
         &mut self,
         column: &ast::ColumnDefinition,
@@ -126,8 +125,7 @@ impl Analyzer<'_> {
         })
     }
 
-    /// The type and annotations of a column or, in recursion, of one of its elements or fields,
-    /// which take attributes and options unless `annotations_allowed` is false.
+    /// The type and annotations of a column, or of one of its elements or fields.
     pub(crate) fn resolve_column_schema(
         &mut self,
         schema: &ast::ColumnSchema,
@@ -139,8 +137,7 @@ impl Analyzer<'_> {
         })
     }
 
-    /// Like [`Self::resolve_column_schema`], with the type `infer_type` returns for a column
-    /// written without one.
+    /// A column written without a type has the one that `infer_type` returns.
     fn resolve_inferable_schema(
         &mut self,
         schema: &ast::ColumnSchema,
@@ -206,8 +203,7 @@ impl Analyzer<'_> {
                 }
                 types::range_of(element_ty, schema.span)?
             }
-            // Ahead of the key and value types: a column typed `MAP<STRING, MissingType>`
-            // answers this, not that the type is missing.
+            // `MAP<STRING, MissingType>` answers this, not that the type is missing.
             ast::ColumnSchemaKind::Map { .. } => {
                 reject!(schema.span, "MAP type is not supported");
             }

@@ -43,8 +43,7 @@ impl WithClauses {
         candidate
     }
 
-    /// Gives the entries in `copy`, which is that of an expression in the statement, names that the
-    /// statement does not have.
+    /// Gives the entries in `copy`, of an expression of the statement, new names.
     pub(super) fn rename_entries(&mut self, copy: &mut r::Expr) {
         if self.unique_aliases.len() == 0 {
             return;
@@ -328,7 +327,6 @@ fn sort_recursive_entries<'a>(
     Ok(sorted)
 }
 
-/// The positions of the `entries` that `query` reads.
 fn entry_references(query: &ast::Query, entries: &[&ast::AliasedQuery]) -> Vec<usize> {
     let tables = tables_read(query);
     let is_read = |index: &usize| {
@@ -338,13 +336,11 @@ fn entry_references(query: &ast::Query, entries: &[&ast::AliasedQuery]) -> Vec<u
     (0..entries.len()).filter(is_read).collect()
 }
 
-/// Whether `query` reads the table `name`.
 pub(super) fn reads_table(query: &ast::Query, name: &ast::PathExpression) -> bool {
     (tables_read(query).iter()).any(|table| ascii::same_names(&name.names, &table.names))
 }
 
-/// The tables that `query` names, but for its own `WITH` entries and the arguments of table
-/// functions.
+/// The tables that `query` names, without WITH entries and arguments of table functions.
 fn tables_read(query: &ast::Query) -> Vec<&ast::PathExpression> {
     let mut tables = Node::Query(query).catalog_table_paths();
     tables.retain(|table| !table.is_argument);

@@ -1,4 +1,3 @@
-//! The checks and result types of the `ML.` functions.
 
 use super::argument_check::string;
 use super::argument_type::BuiltinArgumentType as A;
@@ -168,7 +167,6 @@ pub(super) fn normalized(call: &Arguments<'_>) -> Result<Type> {
     Ok(ty.concrete().clone())
 }
 
-/// The `STRUCT` with a field for each combination of the argument's fields.
 pub(super) fn expansion(call: &Arguments<'_>) -> Result<Type> {
     let (args, span) = (call.args, call.span);
     let name = name(call);

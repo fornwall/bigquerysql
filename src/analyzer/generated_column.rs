@@ -1,5 +1,4 @@
-//! Generated columns: identity columns, and those with an expression. BigQuery resolves the
-//! expression, and then supports only a call of `AI.EMBED`.
+//! Generated columns. BigQuery resolves their expression, but supports only a call of `AI.EMBED`.
 
 use super::*;
 use crate::ast::visit::Visitable as _;
@@ -7,8 +6,7 @@ use crate::ast::visit::Visitable as _;
 const CLAUSE: &str = "computed column expression";
 
 impl Analyzer<'_> {
-    /// Resolves the columns of `columns` that `resolved` has no definition of yet, which are
-    /// generated ones. A generated column may read one that is declared after it.
+    /// Resolves the columns without a definition in `resolved`, which may read later ones.
     pub(super) fn resolve_generated_columns(
         &mut self,
         columns: &[&ast::ColumnDefinition],
@@ -171,9 +169,7 @@ impl Analyzer<'_> {
         Ok((identity, unsupported))
     }
 
-    /// Resolves the clause of a generated column, and returns the error for a type that BigQuery does
-    /// not support. `declared` is the column's type, unless it is that of the expression, with its
-    /// annotations.
+    /// Returns the error for a type that BigQuery does not support, too.
     pub(super) fn resolve_generated_column(
         &mut self,
         generated: &ast::GeneratedColumnInfo,

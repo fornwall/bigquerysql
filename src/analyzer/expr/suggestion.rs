@@ -23,8 +23,7 @@ pub(crate) fn closest_function_name<'a>(
     closest(mistyped_name, possible_names, maximum_distance)
 }
 
-/// The name at the smallest edit distance, at most `maximum_distance`; of several, the first in
-/// alphabetical order.
+/// The closest name, at most `maximum_distance` away; of several, the first by alphabet.
 fn closest<'a>(
     mistyped_name: &str,
     possible_names: impl Iterator<Item = &'a str>,

@@ -189,7 +189,6 @@ impl Analyzer<'_> {
         let computed = self.block.before_aggregation.iter();
         rows.extend(computed.map(|computed| &computed.column));
         let mut paths_of = Vec::with_capacity(select_columns.len());
-        // The items that are themselves a path.
         let mut path_items = Vec::new();
         for (index, item) in select_columns.iter().enumerate() {
             let mut paths = Vec::new();
@@ -208,8 +207,7 @@ impl Analyzer<'_> {
         }
 
         for (index, item) in select_columns.iter().enumerate() {
-            // An item adds a key unless the paths among the other items hold all that it reads.
-            // Of two equal paths, the first adds the key.
+            // An item adds a key unless the others, or an equal path before it, hold all it reads.
             let is_path = path_items.contains(&index);
             let is_held = |(column, names): &(usize, Vec<String>)| {
                 path_items.iter().any(|&other| {
@@ -263,8 +261,7 @@ impl Analyzer<'_> {
         self.add_group_key(producer, name, key)
     }
 
-    /// Groups by `expr`, returning the column of its key. Without a select list, `expr` names an
-    /// input column of a pipe AGGREGATE.
+    /// Without a select list, `expr` names an input column of a pipe AGGREGATE.
     fn resolve_grouping_item(
         &mut self,
         expr: &ast::Expr,
@@ -350,7 +347,6 @@ impl Analyzer<'_> {
         Ok(column)
     }
 
-    /// The select list item whose alias `path` starts with.
     fn select_item_of_alias<'s>(
         &self,
         select_list: &'s SelectList<'s>,
@@ -412,8 +408,7 @@ impl Analyzer<'_> {
 }
 
 impl Aggregation {
-    /// The key a pipe AGGREGATE's grouping set shares with `key`, which needs every key to be
-    /// comparable, since each distinct one is an output column.
+    /// The key that a grouping set of a pipe AGGREGATE shares with `key`.
     fn pipe_grouping_set_key(&self, key: &r::Expr, at: Span) -> Result<Option<&r::ResolvedColumn>> {
         let existing = self.expression_key(key);
         let mut keys = self.group_by_list.iter();
@@ -447,7 +442,6 @@ fn reject_null_order_without_direction(order: Option<&ast::GroupingItemOrder>) -
     Ok(())
 }
 
-/// The position of the only item named `alias`.
 fn aliased_item(select_list: &SelectList<'_>, alias: &str, at: Span) -> Result<Option<usize>> {
     let mut positions = select_list.positions(alias);
     let found = positions.next().filter(|_| !is_internal_alias(alias));
@@ -461,8 +455,7 @@ fn aliased_item(select_list: &SelectList<'_>, alias: &str, at: Span) -> Result<O
     Ok(found)
 }
 
-/// The paths that `expr` reads: the ID of the column that each starts from, and the names of its
-/// fields.
+/// The paths that `expr` reads: the ID of the column and the names of the fields.
 fn field_paths(expr: &r::Expr) -> Vec<(usize, Vec<String>)> {
     let mut paths = Vec::new();
     let mut nodes = r::visit::Node::Expr(expr).descendants();

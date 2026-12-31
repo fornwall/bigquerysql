@@ -11,7 +11,6 @@ use crate::catalog::{
 };
 use crate::function::{ResolvedFunctionBody, SimpleFunction};
 
-/// The SQL function templates an analyzer resolves through.
 #[derive(Default)]
 pub(super) struct TemplatedFunctions<'a> {
     /// Name paths of the templates whose bodies are being resolved, outermost first.
@@ -49,8 +48,7 @@ impl Named<'_> {
         format!("Analysis of {} {} failed", self.noun, self.described)
     }
 
-    /// The error of a call at `span` whose body fails with `error`. An object that the body does
-    /// not find is reported as if the statement named it.
+    /// An object that the body does not find is reported as if the statement named it.
     fn body_error(&self, span: Span, error: Error) -> Error {
         let is_missing_object = matches!(
             error.analysis_kind(),
@@ -150,8 +148,7 @@ impl<'a> Analyzer<'a> {
         }
         let root = Node::Expr(template.body);
         let mut analyzer = self.analyzer_of_template(&function.name_path, &template, root);
-        // Without what is known already, a chain of templates that each call the two before it would
-        // resolve the first of them as often as there are ways to reach it.
+        // Else a chain of templates that each call the two before it takes exponential time.
         let known = &mut self.templated_functions.specializations;
         analyzer.templated_functions.specializations = std::mem::take(known);
         let body_arguments: Vec<_> = (arguments.iter().zip(args))
@@ -283,8 +280,7 @@ impl<'a> Analyzer<'a> {
         function.specialize_sql_body(definition)
     }
 
-    /// The first rule that a stored body, which this analyzer resolved, breaks where a statement
-    /// reads it.
+    /// The first rule that a stored body breaks where a statement reads it.
     fn stored_body_error(self, stored: &r::Statement) -> Option<Error> {
         let options = AnalyzeOptions {
             is_stored_definition: true,

@@ -9,8 +9,7 @@ use crate::bigquery::table_function;
 use crate::function::{Function, FunctionKind};
 use crate::lexer::keyword::to_path_literal;
 
-/// The arguments of a call, or the operands of an operator, as the SQL gives them: the input of a
-/// chained call, or the operand before a list, comes first.
+/// The arguments of a call, or the operands of an operator; the input of a chained call is first.
 #[derive(Clone, Copy, Default)]
 pub(crate) struct CallArguments<'a> {
     chained_base: Option<&'a ast::Expr>,
@@ -28,7 +27,6 @@ impl<'a> CallArguments<'a> {
         }
     }
 
-    /// The operands of a binary operator.
     pub(crate) fn pair(left: &'a ast::Expr, right: &'a ast::Expr) -> Self {
         CallArguments::new(Some(left), std::slice::from_ref(right))
     }
@@ -53,7 +51,6 @@ impl<'a> CallArguments<'a> {
         self.chained_base.into_iter().chain(self.in_parentheses)
     }
 
-    /// How the SQL gives the arguments.
     pub(crate) fn input(self) -> CallInput<'a> {
         CallInput {
             chained: self.chained_base.is_some(),
@@ -65,8 +62,7 @@ impl<'a> CallArguments<'a> {
         }
     }
 
-    /// Rejects an argument's alias, which no function takes, in a call to `name`. BigQuery reports
-    /// it once the arguments match a signature.
+    /// No function takes an alias; BigQuery reports one once the arguments match a signature.
     pub(crate) fn reject_alias(self, name: &ast::PathExpression) -> Result<()> {
         let alias = self.iter().find_map(|arg| match arg {
             ast::Expr::ExpressionWithAlias { alias, .. } => Some(alias),
@@ -116,8 +112,7 @@ fn reject_unchainable_modifiers(modifiers: Option<&ast::CallModifiers>, span: Sp
     reject!(span, "Chained function call cannot use {rejected}")
 }
 
-/// The error for a repeated name, or an argument by position after a named one, in a call of a
-/// user-defined function as `name`.
+/// The error for a repeated name, or for an argument by position after a named one.
 fn misplaced_user_defined_argument(
     function: &dyn UserDefinedFunction,
     name: &str,
@@ -226,8 +221,7 @@ impl Analyzer<'_> {
         .map_err(|error| self.suggest_parentheses_on_safe(call, error))
     }
 
-    /// Whether `expr` calls an aggregate over the rows of its query, itself or in the keys of a
-    /// window that it names, read from its syntax.
+    /// Whether `expr`, or the window that it names, calls an aggregate, read from its syntax.
     pub(crate) fn calls_an_aggregate(&mut self, expr: &ast::Expr) -> bool {
         self.finds_aggregate_call(Node::Expr(expr), true)
     }
@@ -263,8 +257,7 @@ impl Analyzer<'_> {
         false
     }
 
-    /// Whether a call of `function` without OVER aggregates, as one of an analytic function can
-    /// in a differential privacy query.
+    /// An analytic function without OVER can aggregate in a differential privacy query.
     fn calls_as_aggregate(&self, function: &Function) -> bool {
         function.kind() == FunctionKind::Aggregate
             || self.privacy_mode() == Some(PrivacyMode::DifferentialPrivacy)
@@ -310,7 +303,6 @@ impl Analyzer<'_> {
         Ok((function, call))
     }
 
-    /// Looks up the function that `call` names.
     pub(crate) fn look_up_call<'a>(
         &mut self,
         call: &'a ast::FunctionCall,
@@ -375,8 +367,7 @@ impl Analyzer<'_> {
         Ok((function, call))
     }
 
-    /// Looks up a call's name, stripped of `SAFE.`, among the builtins and the
-    /// catalog's functions.
+    /// Looks up a name without its `SAFE.` among the builtins and the catalog's functions.
     fn look_up_function(&mut self, names: &[&str], is_safe: bool) -> Result<Option<Function>> {
         let before_analysis = self.enclosing.evaluated_before_analysis;
         if let Some(function) = BuiltinFunction::lookup(names) {
@@ -448,7 +439,6 @@ impl Analyzer<'_> {
         self.chained_name_error(call.args.chained_base(), last, scope, not_found)
     }
 
-    /// The error for a call to a name that no function an expression can call has.
     pub(crate) fn function_not_found(
         &mut self,
         name: &ast::PathExpression,
@@ -483,8 +473,7 @@ impl Analyzer<'_> {
         }
     }
 
-    /// Resolves a call without OVER of a function that is no aggregate. A call of an analytic one
-    /// is an error for its missing OVER clause once its arguments match.
+    /// An analytic function gets the error for its missing OVER once its arguments match.
     fn resolve_scalar_call(
         &mut self,
         function: &Function,
@@ -557,8 +546,7 @@ impl Analyzer<'_> {
         user_defined_call(Arc::clone(function), args)
     }
 
-    /// Coerces the arguments of a call to the parameters of a user-defined function, in whose
-    /// order it returns them.
+    /// Coerces the arguments to the parameters of a user-defined function, in their order.
     pub(crate) fn bind_user_defined_arguments(
         &self,
         function: &dyn UserDefinedFunction,
@@ -690,8 +678,7 @@ impl Analyzer<'_> {
         }
     }
 
-    /// Adds the parentheses of `.(SAFE.function)(...)` to the error for a base without a field
-    /// named `SAFE`.
+    /// Adds the parentheses of `.(SAFE.function)(...)` to the error for a base without that field.
     fn suggest_parentheses_on_safe(&self, call: &ast::FunctionCall, error: Error) -> Error {
         if let Some(ast::Expr::DotIdentifier { name: field, .. }) = call.chained_base.as_deref()
             && field.name.eq_ignore_case(functions::SAFE_PREFIX)
@@ -705,8 +692,7 @@ impl Analyzer<'_> {
         error
     }
 
-    /// Suggests the parentheses that make `input.function(...)` a chained call, when `function`
-    /// names a function.
+    /// Suggests the parentheses that make `input.function(...)` a chained call.
     fn parenthesized_function_suggestion(
         &self,
         input: &[&str],
@@ -812,8 +798,7 @@ fn with_suggestion(mut error: Error, suggestion: &str) -> Error {
     error
 }
 
-/// The call of a user-defined function without `ANY TYPE` in its signature, with an argument for
-/// each parameter.
+/// The call of a function without `ANY TYPE`, with an argument for each parameter.
 pub(crate) fn user_defined_call(
     function: Arc<dyn UserDefinedFunction>,
     args: Vec<r::Expr>,

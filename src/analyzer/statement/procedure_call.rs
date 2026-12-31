@@ -148,15 +148,13 @@ fn variable_name(argument: &ast::Expr) -> Option<&str> {
 /// An argument of a call with the parameter that takes it.
 struct BoundArgument<'a> {
     parameter: &'a r::ProcedureSignatureArgument,
-    /// The position of the parameter.
     position: usize,
     /// The argument as written, with its name.
     written: &'a ast::Expr,
     span: Span,
 }
 
-/// Finds the parameter of each argument: the one in its place, or the one that it names. There
-/// are as many arguments as parameters.
+/// Finds the parameter of each argument, by place or name.
 fn bind_arguments<'a>(
     arguments: &'a [ast::TvfArgument],
     parameters: &'a [r::ProcedureSignatureArgument],
@@ -196,8 +194,7 @@ fn bind_arguments<'a>(
     Ok(bound)
 }
 
-/// Each argument for an `OUT` or `INOUT` parameter is the bare name of a variable, and no two the
-/// same one.
+/// The argument for an `OUT` or `INOUT` parameter is a variable, no two the same one.
 fn check_output_arguments(arguments: &[BoundArgument<'_>]) -> Result<()> {
     let mut variables = NameSet::default();
     for argument in arguments {

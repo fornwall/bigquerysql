@@ -22,7 +22,6 @@ impl Analyzer<'_> {
         Ok(Some(resolved))
     }
 
-    /// Brings the costs of a path's edges and subpaths to one type.
     pub(super) fn normalize_graph_path_costs(&self, scans: &mut [r::Scan]) -> Result<Option<Type>> {
         let costs = scans.iter().filter_map(|scan| match scan {
             r::Scan::GraphEdge(edge) => edge.cost_expr.as_ref().map(r::Expr::ty),

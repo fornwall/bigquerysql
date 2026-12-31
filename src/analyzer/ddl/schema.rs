@@ -84,8 +84,7 @@ impl Analyzer<'_> {
         }))
     }
 
-    /// Resolves the time of a dataset. Unlike that of a table, it is an ordinary expression of the
-    /// statement.
+    /// The time of a dataset is an ordinary expression, unlike that of a table.
     fn resolve_undrop_for_system_time(
         &mut self,
         clause: &ast::ForVersionClause,

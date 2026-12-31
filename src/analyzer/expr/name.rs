@@ -156,8 +156,7 @@ impl Analyzer<'_> {
         Ok(expr)
     }
 
-    /// The property that the first name of a path in a measure is. The columns of the table are
-    /// not in reach, except as properties of their own name.
+    /// The columns of the table are not in reach, except as properties of their own name.
     fn resolve_name_in_graph_measure(
         &mut self,
         path: &ast::PathExpression,
@@ -218,7 +217,6 @@ impl Analyzer<'_> {
         })
     }
 
-    /// The variable that the first name of `path` finds.
     fn resolve_variable(&self, path: &ast::PathExpression) -> Option<r::Expr> {
         let variable = self.analyze_options.variables.find(&path.names[0].name)?;
         let constant = Arc::clone(variable);

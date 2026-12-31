@@ -86,8 +86,7 @@ impl<'a> SetOperationSyntax<'a> {
 pub(super) struct Branch {
     pub(super) scan: r::Scan,
     pub(super) namelist: SharedNames,
-    /// The position in `namelist` of each column of the set operation, or `None` where this
-    /// branch pads it with NULL. Unset, the columns match by position.
+    /// The position of each output column in this branch, or `None` for NULL; unset, by position.
     pub(super) positions: Option<Vec<Option<usize>>>,
 }
 
@@ -174,8 +173,7 @@ impl Analyzer<'_> {
         Ok(Branch::new((scan, scope.columns)))
     }
 
-    /// Matches the branches' columns and casts each branch to the types they share. Returns the
-    /// branches, and the set operation's columns without and with their names.
+    /// Matches the columns of the branches and casts them to the types they share.
     fn combine_branches(
         &mut self,
         syntax: &SetOperationSyntax<'_>,
@@ -239,8 +237,7 @@ impl Analyzer<'_> {
         Ok((items, column_list, namelist))
     }
 
-    /// Casts the columns `branch` gives the set operation to the types of `column_list` and, if it
-    /// matches by name, pads and reorders them.
+    /// Casts, pads and reorders the columns `branch` gives the set operation.
     fn item_of_branch(
         &mut self,
         branch: Branch,
@@ -297,9 +294,7 @@ impl Analyzer<'_> {
         })
     }
 
-    /// Computes a cast for each of a branch's columns that is not of its target type, returning
-    /// the casts and the columns that then hold the branch's values. The operation's producer and
-    /// the branch's place in it name the producer of the casts.
+    /// Computes the casts of a branch's columns, and the columns that then hold its values.
     pub(super) fn cast_columns(
         &mut self,
         scan: &r::Scan,
@@ -344,8 +339,7 @@ impl Analyzer<'_> {
     }
 }
 
-/// Refuses a set operation with a column of measures. The ones that compare their rows have
-/// refused the type already.
+/// The set operations that compare their rows have refused the type already.
 fn reject_measures(columns: &NameList, syntax: &SetOperationSyntax<'_>) -> Result<()> {
     let mut columns = columns.iter().zip(1..);
     let Some((named, position)) = columns.find(|(named, _)| named.column.ty.contains_measure())
@@ -393,8 +387,7 @@ fn set_operation_scan(
     })
 }
 
-/// The type each column of a set operation has: the supertype of what the branches compute for
-/// it, so that a literal coerces as one. `label` names a column in errors.
+/// The supertype of what the branches compute, so that a literal coerces as one.
 pub(super) fn column_supertypes(
     branches: &[Branch],
     column_count: usize,
@@ -503,8 +496,7 @@ fn propagation_mode(metadata: &ast::SetOperationMetadata) -> ast::ColumnPropagat
     }
 }
 
-/// Validates the operators; `recursive` is set for the UNION of a recursive query, which matches
-/// columns by name only under the strict modes.
+/// A recursive UNION matches columns by name only under the strict modes.
 fn validate_operators(syntax: &SetOperationSyntax<'_>, recursive: bool) -> Result<()> {
     if let Some(hint) = syntax.metadata[1..].iter().find_map(|m| m.hint.as_ref()) {
         reject!(

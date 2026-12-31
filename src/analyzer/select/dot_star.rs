@@ -1,12 +1,10 @@
 use super::*;
 use std::cell::Cell;
 
-/// A struct whose fields a dot-star selects.
 pub(crate) struct DotStarSource<'a> {
     pub(crate) ast: &'a ast::Expr,
     pub(crate) trace: ResolutionTrace,
     pub(crate) calls: CallKinds,
-    /// Where the fields are in the select list.
     pub(crate) items: Range<usize>,
     /// What computes it after the calls in it, until the first item that reads it takes this.
     computed: Cell<Option<r::ComputedColumn>>,

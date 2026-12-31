@@ -85,7 +85,6 @@ impl Analyzer<'_> {
         Ok((scan, scope))
     }
 
-    /// Finds the present definition of the table at `path`.
     pub(super) fn find_table(&self, path: &ast::PathExpression) -> Result<Arc<dyn Table>> {
         self.find_table_at(path, None)
     }
@@ -114,8 +113,7 @@ impl Analyzer<'_> {
             })
     }
 
-    /// The items before the one that `self` resolves a subquery of whose name is the first of
-    /// `path`, in the innermost query that has any.
+    /// The earlier items named by the first of `path`, in the innermost query that has any.
     pub(super) fn earlier_select_items<'p>(
         &'p self,
         path: &'p ast::PathExpression,
@@ -161,8 +159,7 @@ impl Analyzer<'_> {
         Err(not_found!(path.span, "{message}"))
     }
 
-    /// The path by which the catalog knows the table at `path`, which a templated function body
-    /// may write without the project of the function.
+    /// A templated function body may write `path` without the project of the function.
     pub(super) fn table_lookup_path<'p>(
         &'p self,
         path: &'p ast::PathExpression,
@@ -247,8 +244,7 @@ impl Analyzer<'_> {
         Ok((scan, self.operand_scope(Some(range_var), names)))
     }
 
-    /// Scans the table at `path` for a query that reads it, at the time of `snapshot` if the
-    /// query gives one.
+    /// Scans the table at `path` for a query, at the time of `snapshot` if there is one.
     pub(super) fn scan_queried_table(
         &mut self,
         path: &ast::PathExpression,
@@ -262,7 +258,6 @@ impl Analyzer<'_> {
         Ok((r::Scan::Table(Box::new(scan)), names))
     }
 
-    /// Scans the table at `path` as it is now.
     pub(super) fn scan_table(
         &mut self,
         path: &ast::PathExpression,
@@ -271,8 +266,7 @@ impl Analyzer<'_> {
         self.scan_table_at(path, alias, None)
     }
 
-    /// Scans the table at `path` with the columns that it had at the time of `snapshot`, or has
-    /// now. The caller sets the time of the scan.
+    /// Scans the table with its columns at `snapshot`. The caller sets the time of the scan.
     pub(super) fn scan_table_at(
         &mut self,
         path: &ast::PathExpression,

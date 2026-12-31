@@ -1,4 +1,3 @@
-//! The checks and result types of the `AI.` functions.
 
 use super::argument_type::BuiltinArgumentType as A;
 use super::named::argument_name;
@@ -7,7 +6,6 @@ use crate::analyzer::types::literal_value;
 use crate::hash::HashSet;
 use crate::stable_sort;
 
-/// Whether `ty` is an `ObjectRef`, by the names and types of its fields.
 pub(crate) fn is_object_ref(ty: &Type) -> bool {
     ty.equals(A::ObjectRef.concrete())
 }
@@ -65,7 +63,6 @@ pub(super) fn score(call: &Arguments<'_>) -> Result<()> {
     )
 }
 
-/// `AI.IF`.
 pub(super) fn condition(call: &Arguments<'_>) -> Result<()> {
     examples_and_embeddings(call, &Type::Bool)?;
     score(call)
@@ -167,8 +164,7 @@ fn struct_is_object_ref(call: &Arguments<'_>, ty: &Type, name: &str) -> Result<(
     Ok(())
 }
 
-/// Checks that a call of `function`, written as `path`, names its connection, and the endpoint of
-/// `AI.AGG`, in a literal. BigQuery reads them before it resolves the arguments.
+/// BigQuery reads the connection, and the endpoint of `AI.AGG`, before it resolves the arguments.
 pub(crate) fn service_literals(
     function: BuiltinFunction,
     path: &ast::PathExpression,
@@ -354,8 +350,7 @@ fn output_schema(schema: &str, span: Span) -> Result<Vec<StructField>> {
     )
 }
 
-/// The type called `name`, or how the refusal of a type calls it that no field can have. The
-/// names are not those of SQL.
+/// The type called `name`, which is not that of SQL, or how the refusal of one calls it.
 fn named_type(name: &ast::PathExpression) -> Option<std::result::Result<Type, &'static str>> {
     let [name] = &name.names[..] else {
         return None;

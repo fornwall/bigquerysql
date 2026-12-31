@@ -2,7 +2,6 @@ use super::*;
 
 const CLUSTER_BY: &str = "CLUSTER BY";
 
-/// The names that the clauses for the layout of a table see.
 pub(super) fn layout_scope<'d>(
     columns: impl IntoIterator<Item = &'d r::ColumnDefinition>,
     pseudo_columns: &[r::ResolvedColumn],

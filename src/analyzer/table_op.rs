@@ -432,7 +432,6 @@ fn append_value_name(value: &r::Value, ty: &Type, at: Span, out: &mut String) ->
     Ok(())
 }
 
-/// Appends what stands before the value of a struct's field at `index`.
 fn append_field_prefix(index: usize, name: Option<&str>, out: &mut String) {
     if index != 0 {
         out.push('_');

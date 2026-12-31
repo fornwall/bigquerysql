@@ -209,8 +209,7 @@ impl Analyzer<'_> {
         self.recorded_column_access.extend(scan.column_list());
     }
 
-    /// Converts `lhs` or the one column of `subquery` where their types differ. A literal on the
-    /// left takes the type of the column if it can.
+    /// A literal on the left takes the type of the column if it can.
     fn unify_in_operands(
         &mut self,
         lhs: r::Expr,
@@ -297,8 +296,8 @@ pub(crate) fn mark_parameter_references_correlated(
     });
 }
 
-/// Calls `change` with the column of each key of `node`, or of the column expression that it is,
-/// and whether that is correlated. No other field holds a column from outside a subquery.
+/// Calls `change` with the columns of `node` that may be from outside a subquery, and whether
+/// they are.
 pub(crate) fn for_each_column_reference(
     node: &mut NodeMut<'_>,
     change: &mut dyn FnMut(&mut r::ResolvedColumn, &mut bool),

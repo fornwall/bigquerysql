@@ -2,8 +2,7 @@ use super::*;
 use crate::analysis::ExpressionAnalysis;
 use crate::bigquery::post_resolver::AnalysisRoot;
 
-/// Analyzes an expression on its own, or one of a script if there is a `fold`, which returns whether
-/// it has evaluated the resolved expression.
+/// `fold`, for a script, returns whether it has evaluated the resolved expression.
 pub(crate) fn analyze_expression(
     expr: &ast::Expr,
     src: &str,

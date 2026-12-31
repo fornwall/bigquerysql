@@ -12,7 +12,6 @@ use crate::ast::visit::{Node, Visitable};
 use crate::stable_sort;
 use std::ops::Range;
 
-/// What a select list and the clauses after it resolve over.
 pub(super) struct SelectInput<'a> {
     pub(super) kind: SelectKind,
     pub(super) scan: r::Scan,
@@ -24,8 +23,8 @@ pub(super) struct SelectInput<'a> {
     pub(super) privacy: Option<(PrivacyMode, Vec<r::ResolvedOption>)>,
 }
 
-/// A SELECT item as the subqueries of later items see it. BigQuery takes a path in a FROM clause
-/// that starts with the name of such an item for an array, though the item itself is out of reach.
+/// A SELECT item as the subqueries of later items see it: BigQuery takes a path in FROM that
+/// starts with its name for an array, though the item itself is out of reach.
 pub(super) struct EarlierItem {
     pub(super) name: Arc<str>,
     pub(super) has_alias: bool,
@@ -44,7 +43,6 @@ impl CallKinds {
     }
 }
 
-/// A resolved select list.
 struct SelectOutput<'a> {
     items: Vec<SelectItem<'a>>,
     /// The column of each item, after the columns that stay ahead of the list's own.
@@ -52,8 +50,7 @@ struct SelectOutput<'a> {
     computed: Vec<r::ComputedColumn>,
     /// The expressions over the rows, if an ORDER BY after DISTINCT may repeat them.
     distinct_sources: Vec<r::Expr>,
-    /// If QUALIFY resolves over the rows, as it does without GROUP BY and without an aggregate in
-    /// the list, the list's error over the groups, which comes after QUALIFY's own.
+    /// Where QUALIFY resolves over the rows, the later error of the list over the groups.
     before_qualify: Option<Result<()>>,
 }
 
@@ -197,8 +194,7 @@ pub(super) enum SelectItemKind<'a> {
         ast: &'a ast::Expr,
         /// The order that a pipe AGGREGATE gives the item.
         order: Option<&'a ast::GroupingItemOrder>,
-        /// For an expression that calls an aggregate with GROUP BY modifiers, which resolves
-        /// only after the query's GROUP BY: what it calls, read from its syntax.
+        /// What an item calls that has an aggregate with GROUP BY modifiers, which resolves later.
         group_by_modifier_calls: Option<CallKinds>,
         trace: ResolutionTrace,
     },
@@ -226,7 +222,6 @@ impl Named for SelectItem<'_> {
 }
 
 impl<'a> SelectItem<'a> {
-    /// The expression the item was written as; `None` for a star's expansion.
     pub(super) fn ast(&self) -> Option<&'a ast::Expr> {
         match self.kind {
             SelectItemKind::Expr { ast, .. } => Some(ast),
@@ -243,8 +238,7 @@ impl<'a> SelectItem<'a> {
         }
     }
 
-    /// The expression that decides whether the item can follow a grouping; `None` for one that a
-    /// star expands to, but for the fields of a struct that the groups compute.
+    /// What decides whether the item can follow a grouping; `None` for one of most stars.
     pub(super) fn written(&self) -> Option<(&'a ast::Expr, &ResolutionTrace)> {
         if let SelectItemKind::Expr { ast, trace, .. } = &self.kind {
             return Some((ast, trace));
@@ -283,8 +277,7 @@ impl<'a> SelectItem<'a> {
     }
 }
 
-/// What an expression that calls an aggregate with GROUP BY modifiers calls, read from its
-/// syntax; `None` when it calls no such aggregate.
+/// What an expression with an aggregate with GROUP BY modifiers calls, read from its syntax.
 pub(super) fn group_by_modifier_calls(expr: &ast::Expr, src: &str) -> Option<CallKinds> {
     if !expr
         .span()
@@ -360,8 +353,7 @@ pub(super) fn output_name(
     )
 }
 
-/// Whether a GQL output column without an alias takes its name from its expression: only a
-/// path does, unlike in SQL, where a field access names its column too.
+/// Whether a GQL output column needs no alias: only a path does, unlike in SQL.
 pub(super) fn names_itself(expr: &ast::Expr) -> bool {
     matches!(expr.unparenthesized(), ast::Expr::Path(_))
 }
@@ -564,7 +556,6 @@ impl Analyzer<'_> {
         project_scan(scan, below, column_list)
     }
 
-    /// Resolves the select list over the rows of the input.
     fn resolve_select_items<'s>(
         &mut self,
         select: &'s ast::Select,
@@ -699,7 +690,6 @@ impl Analyzer<'_> {
             self.precompute_before_aggregation(&mut items);
         }
 
-        // The columns ahead of the list's own.
         let mut columns = Vec::new();
         if let Some(group_by) = &select.group_by {
             let pipe_aggregate = kind == SelectKind::PipeAggregate;
@@ -772,7 +762,6 @@ impl Analyzer<'_> {
         Ok(())
     }
 
-    /// Rejects an item that lacks the call its operator exists for.
     fn reject_missing_call(&self, kind: SelectKind, item: &SelectItem<'_>) -> Result<()> {
         if item.calls_group_by_modifiers() {
             return Ok(());
@@ -928,8 +917,7 @@ impl Analyzer<'_> {
         Ok((having, qualify, Some(plan)))
     }
 
-    /// Groups `input` by every column of `names`; `problem` ends the error for a type that cannot
-    /// be grouped, at the position `at` gives for the column.
+    /// Groups `input` by `names`; `problem` ends the error for a type that cannot be grouped.
     pub(super) fn distinct_aggregate(
         &mut self,
         input: r::Scan,

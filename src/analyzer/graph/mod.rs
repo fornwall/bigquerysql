@@ -5,7 +5,6 @@ use operator::{WorkingTable, check_unambiguous};
 
 pub(super) const GRAPH_TABLE_PRODUCER: &str = "$graph_table";
 
-/// The graph query being resolved.
 #[derive(Default)]
 pub(super) struct GraphQuery {
     property_graph: Option<Arc<PropertyGraph>>,
@@ -83,7 +82,6 @@ impl Analyzer<'_> {
         result
     }
 
-    /// The graph whose query is being resolved.
     fn property_graph(&self) -> Arc<PropertyGraph> {
         let graph = self.graph.property_graph.as_ref();
         Arc::clone(graph.expect("a graph query is being resolved"))
@@ -122,7 +120,6 @@ impl Analyzer<'_> {
         })
     }
 
-    /// The graph that `element` belongs to.
     fn property_graph_of(
         &self,
         element: &GraphElementType,

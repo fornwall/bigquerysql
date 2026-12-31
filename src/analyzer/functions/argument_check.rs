@@ -16,7 +16,6 @@ pub(super) struct Arguments<'a> {
 pub(super) type ArgumentCheck = fn(&Arguments<'_>) -> Result<()>;
 
 impl Arguments<'_> {
-    /// The argument of the parameter called `name`.
     pub(super) fn named(&self, name: &str) -> Option<&r::Expr> {
         self.matched?.named(self.args, name)
     }
@@ -25,7 +24,6 @@ impl Arguments<'_> {
         Err(mismatch!(self.span, "{message}"))
     }
 
-    /// Rejects the call with `message` unless `holds`.
     pub(super) fn require(&self, holds: bool, message: impl std::fmt::Display) -> Result<()> {
         if holds {
             Ok(())
@@ -140,7 +138,6 @@ pub(super) fn collate(call: &Arguments<'_>) -> Result<()> {
     )
 }
 
-/// Counts the arguments before any signature is matched.
 pub(super) fn minimum_arguments(call: &Arguments<'_>, minimum: usize) -> Result<()> {
     let name = call.function.sql_name();
     call.require(
@@ -161,7 +158,6 @@ pub(super) fn ordering(call: &Arguments<'_>) -> Result<()> {
     comparable(call, types::supports_ordering)
 }
 
-/// The operands of `&`, `|` and `^`.
 pub(super) fn bitwise(call: &Arguments<'_>) -> Result<()> {
     match (call.args[0].ty(), call.args[1].ty()) {
         (Type::Int64, Type::Int64) | (Type::Bytes, Type::Bytes) => Ok(()),
@@ -175,7 +171,6 @@ pub(super) fn bitwise(call: &Arguments<'_>) -> Result<()> {
     }
 }
 
-/// The first operand of `<<` and `>>`.
 pub(super) fn shift(call: &Arguments<'_>) -> Result<()> {
     match call.args[0].ty() {
         Type::Int64 | Type::Bytes => Ok(()),
@@ -321,8 +316,7 @@ pub(super) fn array_concat(call: &Arguments<'_>) -> Result<()> {
     }
 }
 
-/// BigQuery rejects, before matching a signature, concatenating paths of two graphs or paths
-/// whose adjacent node types share no property.
+/// BigQuery rejects unrelated paths before matching a signature.
 pub(super) fn path_concatenation(call: &Arguments<'_>) -> Result<()> {
     let mut nodes = Vec::with_capacity(call.args.len());
     for arg in call.args {

@@ -54,9 +54,8 @@ fn names_of_builtins(
         })
 }
 
-/// What an expression that is evaluated before the analysis suggests for `path`. It looks only
-/// among the names with the same qualifier, but in all of these, and allows other distances than
-/// a query does.
+/// BigQuery suggests another name before the analysis than in a query: only one with the same
+/// qualifier, and at other distances.
 fn closest_name_before_analysis(names: &[&str]) -> Option<&'static str> {
     let (last, qualifier) = names.split_last()?;
     let last = last.to_ascii_lowercase();
@@ -105,7 +104,6 @@ pub(super) struct Call<'a> {
 }
 
 impl<'a> Call<'a> {
-    /// A call the SQL does not write as one, such as an operator.
     pub(super) fn new(
         function: BuiltinFunction,
         args: Vec<r::Expr>,
@@ -143,7 +141,6 @@ impl<'a> Call<'a> {
     }
 }
 
-/// The error for `DISTINCT` in a call of `function` as `name`.
 pub(super) fn distinct_on_non_aggregate(function: &Function, name: &str, span: Span) -> Error {
     invalid!(
         span,
@@ -152,7 +149,6 @@ pub(super) fn distinct_on_non_aggregate(function: &Function, name: &str, span: S
     )
 }
 
-/// The error for `OVER` on a call of `function` as `name`.
 pub(super) fn over_clause_not_supported(function: &Function, name: &str, span: Span) -> Error {
     invalid!(
         span,
@@ -358,8 +354,7 @@ fn check_matched_argument_constraints(
     Ok(())
 }
 
-/// Whether a call of `function` with `args` returning `result` matches one of
-/// its signatures, or `None` when a signature is not fixed enough to tell.
+/// Whether a call matches one of its signatures; `None` when one is not fixed enough to tell.
 pub(crate) fn matches_fixed_signature(
     function: BuiltinFunction,
     args: &[r::Expr],

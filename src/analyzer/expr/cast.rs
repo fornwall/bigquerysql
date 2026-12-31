@@ -13,8 +13,7 @@ enum Cast {
     Converted(r::Expr),
     /// The operand had no type of its own, so the target's type parameters do not restrict it.
     ConvertedUntyped(r::Expr),
-    /// A literal has no value of the target type: the operand, with the fields before the
-    /// literal converted.
+    /// A literal has no value of the target type: the operand, with earlier fields converted.
     Failed(r::Expr),
 }
 

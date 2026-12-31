@@ -61,8 +61,7 @@ impl Analyzer<'_> {
         Ok(Box::new(snapshot))
     }
 
-    /// Finds the table at `source` as it was at the time of `clause`, whose type the caller checks
-    /// next.
+    /// Finds the table at `source` as of `clause`, whose type the caller checks next.
     pub(super) fn find_snapshot_before_type(
         &mut self,
         source: &ast::PathExpression,
@@ -80,8 +79,7 @@ impl Analyzer<'_> {
         Ok(AcceptedSnapshot { expression, table })
     }
 
-    /// Has the catalog evaluate the time of `clause`, and returns its expression and that as a
-    /// TIMESTAMP.
+    /// The expression of the time of `clause`, and its value as a TIMESTAMP.
     pub(super) fn read_snapshot_time(
         &mut self,
         source: &ast::PathExpression,

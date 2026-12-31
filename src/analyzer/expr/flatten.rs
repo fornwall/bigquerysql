@@ -1,5 +1,4 @@
-//! The array an operator reads, `x IN UNNEST(arr.f)`: there, and in a call of FLATTEN, a field access
-//! reaches through an array, and `arr.f` holds the `f` of every element of `arr`.
+//! In `x IN UNNEST(arr.f)` and in FLATTEN, `arr.f` holds the `f` of every element of `arr`.
 
 use super::*;
 use crate::analyzer::expr::call::UnresolvedCall;
@@ -8,8 +7,7 @@ use crate::analyzer::functions::misplaced_argument;
 
 const PRODUCER: &str = "$flatten";
 
-/// The arrays that a path reaches through and the column for the elements of each. An array may
-/// be read from an element of the one before it.
+/// The arrays that a path reaches through, each read from an element of those before it.
 pub(crate) type FlattenedArrays = Vec<(r::Expr, r::ResolvedColumn)>;
 
 impl Analyzer<'_> {
@@ -28,8 +26,7 @@ impl Analyzer<'_> {
         Ok(vec![operand, array])
     }
 
-    /// Finds the errors in the arguments of a call of FLATTEN, which BigQuery reads before it says
-    /// that it does not have the function.
+    /// BigQuery reads the arguments of FLATTEN before it says that it does not have the function.
     pub(super) fn check_flatten_arguments(
         &mut self,
         call: &UnresolvedCall<'_>,

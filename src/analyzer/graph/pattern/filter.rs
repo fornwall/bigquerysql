@@ -153,8 +153,7 @@ impl Analyzer<'_> {
     }
 }
 
-/// Whether `column` holds the elements that a variable of a quantified pattern stands for. The column
-/// that a RETURN, WITH or LET makes of it is an array like any other.
+/// A RETURN, WITH or LET makes an array like any other of the column of a quantified variable.
 pub(super) fn is_graph_group_variable(column: &r::ResolvedColumn) -> bool {
     *column.table_name == *ELEMENT_PRODUCER
         && matches!(column.ty.array_element(), Some(Type::GraphElement(_)))

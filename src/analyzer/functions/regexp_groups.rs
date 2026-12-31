@@ -5,8 +5,7 @@ use crate::analyzer::types::explicit_cast_allowed;
 use crate::bigquery::type_name::{self, TypeNames};
 use crate::encoding::literal::c_escaped;
 
-/// The STRUCT with a field for each group of the pattern. The type of a field is that of the text,
-/// or the one that the name of its group ends in, as in `n__INT64`.
+/// The type of a field is that of the text, or the one its group's name ends in: `n__INT64`.
 pub(super) fn result(call: &Arguments<'_>) -> Result<Type> {
     let (args, span) = (call.args, call.span);
     let pattern = pattern(&args[1]);
@@ -73,8 +72,7 @@ pub(super) fn result(call: &Arguments<'_>) -> Result<Type> {
     Ok(Type::Struct(fields.into()))
 }
 
-/// `call`, which has the type [`result`], as the call that gives texts, cast to that type if it
-/// has other fields too.
+/// `call` as the call that gives texts, cast to its type if that has other fields too.
 pub(crate) fn of_texts(mut call: r::Expr) -> r::Expr {
     let r::Expr::FunctionCall { args, ty, .. } = &mut call else {
         unreachable!("the call that `result` was asked for");
@@ -104,8 +102,8 @@ fn field_and_type_name(group: &str) -> (&str, &str) {
     group.rsplit_once("__").unwrap_or((group, ""))
 }
 
-/// The names of the capturing groups of a pattern in RE2's syntax, empty for a group without
-/// one, or what is wrong with its brackets. Whoever evaluates the call finds other mistakes.
+/// The names of the capturing groups in RE2's syntax, empty without one, or what is wrong with the
+/// brackets. Whoever evaluates the call finds other mistakes.
 fn capturing_groups(pattern: &str) -> std::result::Result<Vec<&str>, String> {
     let mut names = Vec::new();
     let mut open = 0_usize;
