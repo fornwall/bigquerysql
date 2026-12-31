@@ -1,8 +1,6 @@
 use super::*;
 use crate::ascii::AsciiCase as _;
 
-type CallArgs = (bool, Vec<Expr>, Option<Box<CallModifiers>>);
-
 pub(super) const FUNCTION_NAME_KEYWORDS: &[Keyword] = &[
     kw::IF,
     kw::GROUPING,
@@ -49,17 +47,12 @@ impl Parser<'_> {
 
     pub(super) fn finish_call(&mut self, path: PathExpression, base: Option<Expr>) -> Expr {
         let start = base.as_ref().map_or(path.span, Expr::span_with_parentheses);
-        let call_args = self.parse_call_args();
-        self.finish_whole_call(start, path, base, call_args)
-    }
-
-    fn finish_whole_call(
-        &mut self,
-        start: Span,
-        path: PathExpression,
-        base: Option<Expr>,
-        (distinct, args, modifiers): CallArgs,
-    ) -> Expr {
+        self.expect(TokenKind::LParen);
+        let distinct = self.eat(kw::DISTINCT);
+        let args = self.parse_call_args();
+        let modifiers = (!self.at(TokenKind::RParen))
+            .then(|| Box::new(self.parse_call_modifiers(!args.is_empty())));
+        self.expect(TokenKind::RParen);
         let hint = self.parse_optional_hint().map(Box::new);
         let is_estimator = hint.is_none() && self.at(kw::WITHIN);
         let call = FunctionCall {
@@ -126,26 +119,17 @@ impl Parser<'_> {
         }
     }
 
-    fn parse_call_args(&mut self) -> CallArgs {
-        self.expect(TokenKind::LParen);
-
-        let distinct = self.eat(kw::DISTINCT);
-
-        let args = if self.at_call_modifier() {
-            Vec::new()
-        } else {
-            let mut first = true;
-            self.comma_separated_until_naming_closer(TokenKind::RParen, |p| {
-                if std::mem::take(&mut first) && p.at(TokenKind::Star) {
-                    return Expr::Star { span: p.bump() };
-                }
-                p.parse_call_argument()
-            })
-        };
-        let modifiers = (!self.at(TokenKind::RParen))
-            .then(|| Box::new(self.parse_call_modifiers(!args.is_empty())));
-        self.expect(TokenKind::RParen);
-        (distinct, args, modifiers)
+    fn parse_call_args(&mut self) -> Vec<Expr> {
+        if self.at_call_modifier() {
+            return Vec::new();
+        }
+        let mut first = true;
+        self.comma_separated_until_naming_closer(TokenKind::RParen, |p| {
+            if std::mem::take(&mut first) && p.at(TokenKind::Star) {
+                return Expr::Star { span: p.bump() };
+            }
+            p.parse_call_argument()
+        })
     }
 
     fn at_call_modifier(&self) -> bool {

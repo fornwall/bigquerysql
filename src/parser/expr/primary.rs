@@ -338,9 +338,11 @@ impl Parser<'_> {
                 self.bump();
                 self.parse_array_constructor(start, None)
             }
-            TokenKind::Lt => self.parse_typed_array_constructor(start),
-            TokenKind::LBrace => self.parse_array_graph_subquery(start),
-            TokenKind::LParen => {
+            TokenKind::Lt => {
+                let ty = Box::new(self.parse_type_without_suffixes());
+                self.parse_array_constructor(start, Some(ty))
+            }
+            TokenKind::LBrace | TokenKind::LParen => {
                 self.bump();
                 self.parse_subquery_after_keyword(SubqueryModifier::Array, start, None)
             }
@@ -349,23 +351,6 @@ impl Parser<'_> {
                 self.fail_expected(&["(", "<", "[", "{"]);
                 self.no_expr()
             }
-        }
-    }
-
-    fn parse_typed_array_constructor(&mut self, start: Span) -> Expr {
-        let ty = Box::new(self.parse_type_without_suffixes());
-        self.parse_array_constructor(start, Some(ty))
-    }
-
-    fn parse_array_graph_subquery(&mut self, start: Span) -> Expr {
-        self.bump();
-        let query = Box::new(self.parse_braced_graph_subquery());
-        let span = start.to(query.span);
-        Expr::ExpressionSubquery {
-            modifier: SubqueryModifier::Array,
-            hint: None,
-            query,
-            span,
         }
     }
 

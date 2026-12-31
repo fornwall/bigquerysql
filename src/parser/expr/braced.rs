@@ -148,13 +148,7 @@ impl Parser<'_> {
     pub(super) fn parse_value_graph_subquery(&mut self) -> Expr {
         let start = self.bump();
         let hint = self.parse_optional_hint().map(Box::new);
-        let query = Box::new(self.parse_braced_graph_subquery());
-        let span = start.to(query.span);
-        Expr::ExpressionSubquery {
-            modifier: SubqueryModifier::Value,
-            hint,
-            query,
-            span,
-        }
+        self.require(TokenKind::LBrace);
+        self.parse_subquery_after_keyword(SubqueryModifier::Value, start, hint)
     }
 }

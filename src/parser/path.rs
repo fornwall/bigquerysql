@@ -42,11 +42,10 @@ impl Parser<'_> {
         self.extend_path_expression(self.path_starting_with(first))
     }
 
-    pub(super) fn extend_path_expression(&mut self, mut path: PathExpression) -> PathExpression {
-        while self.eat(TokenKind::Dot) {
-            let id = self.parse_identifier();
-            path.span = path.span.to(id.span);
-            path.names.push(id);
+    pub(super) fn extend_path_expression(&mut self, path: PathExpression) -> PathExpression {
+        let path = self.extend_path_expression_deferring_dot(path);
+        if self.eat(TokenKind::Dot) {
+            self.fail_unexpected();
         }
         path
     }

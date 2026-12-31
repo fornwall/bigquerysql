@@ -67,20 +67,24 @@ impl Parser<'_> {
         self.parse_subquery_after_keyword(SubqueryModifier::Exists, start, hint)
     }
 
-    /// Parses the parenthesized query of an `ARRAY` or `EXISTS` at `start`.
+    /// Parses the query of a keyword at `start`, in parentheses or, if of a graph, in braces.
     pub(super) fn parse_subquery_after_keyword(
         &mut self,
         modifier: SubqueryModifier,
         start: Span,
         hint: Option<Box<Hint>>,
     ) -> Expr {
-        self.reject_plain_table_behind_parens(ParenLookback::Lookahead);
-        let (query, close) = self.parse_parenthesized_query();
+        let query = if self.at(TokenKind::LBrace) {
+            Box::new(self.parse_braced_graph_subquery())
+        } else {
+            self.reject_plain_table_behind_parens(ParenLookback::Lookahead);
+            self.parse_parenthesized_query().0
+        };
         Expr::ExpressionSubquery {
             modifier,
             hint,
             query,
-            span: start.to(close),
+            span: start.to(self.prev_span()),
         }
     }
 
