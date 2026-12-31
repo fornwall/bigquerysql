@@ -12,10 +12,11 @@ pub(super) fn check(call: &Arguments<'_>) -> Result<()> {
     let Some(r::Value::String(pattern)) = first.as_literal() else {
         return Ok(());
     };
-    if pattern.len() as u64 > MAX_OUTPUT_WIDTH {
+    let limit = MAX_OUTPUT_WIDTH;
+    if pattern.len() as u64 > limit {
         reject!(
             span,
-            "Output string too long while evaluating FORMAT; limit {MAX_OUTPUT_WIDTH}"
+            "Output string too long while evaluating FORMAT; limit {limit}"
         );
     }
 
@@ -24,11 +25,8 @@ pub(super) fn check(call: &Arguments<'_>) -> Result<()> {
     let mut text = pattern.as_str();
     while let Some((_, after_percent)) = text.split_once('%') {
         let Some(conversion) = conversion(after_percent) else {
-            reject!(
-                span,
-                "Invalid FORMAT string: {}",
-                to_string_literal(pattern)
-            );
+            let pattern = to_string_literal(pattern);
+            reject!(span, "Invalid FORMAT string: {pattern}");
         };
         let Conversion {
             width,
@@ -41,13 +39,10 @@ pub(super) fn check(call: &Arguments<'_>) -> Result<()> {
         if specifier == '%' {
             continue;
         }
-        if !matches!(width, "" | "*")
-            && !(width.parse::<u64>()).is_ok_and(|width| width <= MAX_OUTPUT_WIDTH)
-        {
+        if !matches!(width, "" | "*") && !width.parse::<u64>().is_ok_and(|width| width <= limit) {
             reject!(
                 span,
-                "Width {width} exceeds the maximum supported output width of FORMAT. Limit: \
-                 {MAX_OUTPUT_WIDTH}"
+                "Width {width} exceeds the maximum supported output width of FORMAT. Limit: {limit}"
             );
         }
         let types: &[Type] = match specifier {
@@ -56,37 +51,32 @@ pub(super) fn check(call: &Arguments<'_>) -> Result<()> {
             's' => &[Type::String],
             'p' | 'P' => &[Type::Json],
             't' | 'T' => &[],
-            _ => reject!(
-                span,
-                "Invalid format specifier character {} in FORMAT string: {}",
-                to_string_literal(specifier.encode_utf8(&mut [0; 4])),
-                to_string_literal(pattern)
-            ),
+            _ => {
+                let found = to_string_literal(specifier.encode_utf8(&mut [0; 4]));
+                let pattern = to_string_literal(pattern);
+                reject!(
+                    span,
+                    "Invalid format specifier character {found} in FORMAT string: {pattern}"
+                );
+            }
         };
-        if width == "*" {
-            expected.push(&[Type::Int64]);
-        }
-        if precision == ".*" {
-            expected.push(&[Type::Int64]);
-        }
+        let stars = usize::from(width == "*") + usize::from(precision == ".*");
+        expected.extend(std::iter::repeat_n(&[Type::Int64][..], stars));
         expected.push(types);
     }
 
-    if expected.len() != values.len() {
+    let (wanted, got) = (expected.len() + 1, values.len() + 1);
+    if wanted != got {
+        let (few, pattern) = (
+            if wanted > got { "few" } else { "many" },
+            to_string_literal(pattern),
+        );
         reject!(
             span,
-            "Too {} arguments to FORMAT for pattern {}; Expected {}; Got {}",
-            if expected.len() > values.len() {
-                "few"
-            } else {
-                "many"
-            },
-            to_string_literal(pattern),
-            expected.len() + 1,
-            values.len() + 1
+            "Too {few} arguments to FORMAT for pattern {pattern}; Expected {wanted}; Got {got}"
         );
     }
-    for (index, (value, types)) in values.iter().zip(expected).enumerate() {
+    for (number, (value, types)) in (2..).zip(values.iter().zip(expected)) {
         if types.is_empty()
             && let Some(graph_value) = value.ty().find_graph_value()
         {
@@ -96,8 +86,7 @@ pub(super) fn check(call: &Arguments<'_>) -> Result<()> {
             };
             reject!(
                 span,
-                "Unsupported type for argument {} to FORMAT: {element:#}",
-                index + 2
+                "Unsupported type for argument {number} to FORMAT: {element:#}"
             );
         }
         if let [named, ..] = types
@@ -105,8 +94,7 @@ pub(super) fn check(call: &Arguments<'_>) -> Result<()> {
         {
             return Err(mismatch!(
                 span,
-                "Invalid type for argument {} to FORMAT; Expected {named:#}; Got {got:#}",
-                index + 2
+                "Invalid type for argument {number} to FORMAT; Expected {named:#}; Got {got:#}"
             ));
         }
     }
@@ -138,21 +126,23 @@ fn conversion(text: &str) -> Option<Conversion<'_>> {
     let (width, precision, after) = modifiers(text);
     let mut rest = after.chars();
     if let Some(specifier) = rest.next().filter(|specifier| *specifier != '\n') {
+        let rest = rest.as_str();
         return Some(Conversion {
             width,
             precision,
             specifier,
-            rest: rest.as_str(),
+            rest,
         });
     }
     let mut given_back = text[..text.len() - after.len()].chars();
     let specifier = given_back.next_back()?;
     let (width, precision, _) = modifiers(given_back.as_str());
+    let rest = after;
     Some(Conversion {
         width,
         precision,
         specifier,
-        rest: after,
+        rest,
     })
 }
 

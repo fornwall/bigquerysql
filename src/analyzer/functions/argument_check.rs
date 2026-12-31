@@ -120,9 +120,8 @@ pub(super) fn date_part(call: &Arguments<'_>, part_use: DatePartUse) -> Result<(
     }
     let mut message = format!("{name} does not support the {} date part", part.to_sql());
     if matches!(part_use, Use::Difference | Use::Shift) {
-        message.push_str(" when the argument is ");
-        message.push_str(&argument_user_facing_name(&args[0]));
-        message.push_str(" type");
+        let ty = argument_user_facing_name(&args[0]);
+        message += &format!(" when the argument is {ty} type");
     }
     call.type_mismatch(message)
 }
@@ -156,67 +155,62 @@ pub(super) fn ordering(call: &Arguments<'_>) -> Result<()> {
 }
 
 pub(super) fn bitwise(call: &Arguments<'_>) -> Result<()> {
-    match (call.args[0].ty(), call.args[1].ty()) {
-        (Type::Int64, Type::Int64) | (Type::Bytes, Type::Bytes) => Ok(()),
-        (left, right) => call.type_mismatch(format!(
-            "Bitwise operator {} requires two integer/BYTES arguments of the same type, but saw \
-             {} and {}",
-            call.function.sql_name(),
-            left.debug_string(),
-            right.debug_string()
-        )),
+    let types = [call.args[0].ty(), call.args[1].ty()];
+    if matches!(
+        types,
+        [Type::Int64, Type::Int64] | [Type::Bytes, Type::Bytes]
+    ) {
+        return Ok(());
     }
+    let (operator, [left, right]) = (call.function.sql_name(), types.map(Type::debug_string));
+    call.type_mismatch(format_args!(
+        "Bitwise operator {operator} requires two integer/BYTES arguments of the same type, but \
+         saw {left} and {right}"
+    ))
 }
 
 pub(super) fn shift(call: &Arguments<'_>) -> Result<()> {
-    match call.args[0].ty() {
-        Type::Int64 | Type::Bytes => Ok(()),
-        other => call.type_mismatch(format!(
-            "The first argument to bitwise operator {} must be an integer or BYTES but saw {}",
-            call.function.sql_name(),
-            other.debug_string()
-        )),
+    let ty = call.args[0].ty();
+    if matches!(ty, Type::Int64 | Type::Bytes) {
+        return Ok(());
     }
+    let (operator, ty) = (call.function.sql_name(), ty.debug_string());
+    call.type_mismatch(format_args!(
+        "The first argument to bitwise operator {operator} must be an integer or BYTES but saw {ty}"
+    ))
 }
 
 fn comparable(call: &Arguments<'_>, is_supported: fn(&Type) -> bool) -> Result<()> {
-    let mut args = call.args.iter();
-    match args.find(|arg| !is_supported(input_argument_type(arg))) {
-        Some(bad) => Err(invalid!(
-            call.span,
-            "{} is not defined for arguments of type {}",
-            comparison_name(call.function),
-            argument_debug_string(bad)
-        )),
-        None => Ok(()),
-    }
-}
-
-/// What the message for operands that cannot be compared calls the function.
-fn comparison_name(b: BuiltinFunction) -> String {
     use BuiltinFunction as F;
-    match b {
-        F::InternalEqual => "Equality".to_owned(),
-        F::InternalNotEqual => "Inequality".to_owned(),
-        F::InternalLess | F::InternalLessOrEqual => "Less than".to_owned(),
-        F::InternalGreater | F::InternalGreaterOrEqual => "Greater than".to_owned(),
-        F::Grouping | F::InternalIsDistinctFrom | F::InternalIsNotDistinctFrom => {
-            "Grouping".to_owned()
-        }
-        _ => b.sql().signature_sql_name(b.name()),
-    }
+    let mut args = call.args.iter();
+    let Some(bad) = args.find(|arg| !is_supported(input_argument_type(arg))) else {
+        return Ok(());
+    };
+    let comparison = match call.function {
+        F::InternalEqual => "Equality",
+        F::InternalNotEqual => "Inequality",
+        F::InternalLess | F::InternalLessOrEqual => "Less than",
+        F::InternalGreater | F::InternalGreaterOrEqual => "Greater than",
+        F::Grouping | F::InternalIsDistinctFrom | F::InternalIsNotDistinctFrom => "Grouping",
+        other => &other.sql().signature_sql_name(other.name()),
+    };
+    let ty = argument_debug_string(bad);
+    reject!(
+        call.span,
+        "{comparison} is not defined for arguments of type {ty}"
+    )
 }
 
 pub(super) fn array_element_equality(call: &Arguments<'_>) -> Result<()> {
     for arg in call.args {
-        if let Type::Array(element) = arg.ty()
+        let ty = arg.ty();
+        if let Type::Array(element) = ty
             && !types::supports_equality(element)
         {
-            return call.type_mismatch(format!(
-                "{} cannot be used on argument of type {} because the array's element type does \
-                 not support equality",
-                call.function.sql_name(),
-                arg.ty().short_type_name()
+            let name = call.function.sql_name();
+            return call.type_mismatch(format_args!(
+                "{name} cannot be used on argument of type {ty:#} because the array's element \
+                 type does not support equality"
             ));
         }
     }
@@ -259,10 +253,8 @@ pub(super) fn range_constructor(call: &Arguments<'_>) -> Result<()> {
         return call.type_mismatch("RANGE() arguments must be of the same type");
     }
     if !matches!(first.ty(), Type::Date | Type::Datetime | Type::Timestamp) {
-        return call.type_mismatch(format!(
-            "{} is not supported by RANGE()",
-            argument_user_facing_name(first)
-        ));
+        let ty = argument_user_facing_name(first);
+        return call.type_mismatch(format_args!("{ty} is not supported by RANGE()"));
     }
     Ok(())
 }
@@ -284,32 +276,32 @@ pub(super) fn range_bucket(call: &Arguments<'_>) -> Result<()> {
         return Ok(());
     };
     if !types::supports_ordering(input_argument_type(point)) {
-        return call.type_mismatch(format!(
-            "First argument to RANGE_BUCKET of type {} does not support ordering",
-            point.ty().short_type_name()
+        let ty = point.ty();
+        return call.type_mismatch(format_args!(
+            "First argument to RANGE_BUCKET of type {ty:#} does not support ordering"
         ));
     }
     match buckets.ty() {
-        Type::Array(element) if !types::supports_ordering(element) => call.type_mismatch(format!(
-            "Second argument to RANGE_BUCKET of type {} is not supported because array element \
-             type does not support ordering",
-            buckets.ty().short_type_name()
+        Type::Array(element) if types::supports_ordering(element) => Ok(()),
+        ty @ Type::Array(_) => call.type_mismatch(format_args!(
+            "Second argument to RANGE_BUCKET of type {ty:#} is not supported because array element \
+             type does not support ordering"
         )),
-        Type::Array(_) => Ok(()),
-        other => call.type_mismatch(format!(
+        other => call.type_mismatch(format_args!(
             "Second argument of RANGE_BUCKET must be an array but was {other:#}"
         )),
     }
 }
 
 pub(super) fn array_concat(call: &Arguments<'_>) -> Result<()> {
-    match (call.args.iter()).find(|arg| !matches!(arg.ty(), Type::Array(_))) {
-        None => Ok(()),
-        Some(bad) => call.type_mismatch(format!(
-            "The argument to ARRAY_CONCAT (or ARRAY_CONCAT_AGG) must be an array type but was {}",
-            argument_debug_string(bad)
-        )),
-    }
+    let mut args = call.args.iter();
+    let Some(bad) = args.find(|arg| !matches!(arg.ty(), Type::Array(_))) else {
+        return Ok(());
+    };
+    let ty = argument_debug_string(bad);
+    call.type_mismatch(format_args!(
+        "The argument to ARRAY_CONCAT (or ARRAY_CONCAT_AGG) must be an array type but was {ty}"
+    ))
 }
 
 /// BigQuery rejects unrelated paths before matching a signature.
@@ -337,13 +329,17 @@ pub(super) fn path_concatenation(call: &Arguments<'_>) -> Result<()> {
 }
 
 pub(super) fn array_agg(call: &Arguments<'_>) -> Result<()> {
-    match call.args.first() {
-        Some(arg) if matches!(arg.ty(), Type::Array(_)) => call.type_mismatch(format!(
-            "The argument to ARRAY_AGG must not be an array type but was {}",
-            argument_debug_string(arg)
-        )),
-        _ => Ok(()),
-    }
+    let Some(array) = call
+        .args
+        .first()
+        .filter(|arg| matches!(arg.ty(), Type::Array(_)))
+    else {
+        return Ok(());
+    };
+    let ty = argument_debug_string(array);
+    call.type_mismatch(format_args!(
+        "The argument to ARRAY_AGG must not be an array type but was {ty}"
+    ))
 }
 
 pub(super) fn array_is_distinct(call: &Arguments<'_>) -> Result<()> {
@@ -353,15 +349,16 @@ pub(super) fn array_is_distinct(call: &Arguments<'_>) -> Result<()> {
     };
     match arg.ty() {
         Type::Array(element) if types::supports_grouping(element) => Ok(()),
-        Type::Array(_) => call.type_mismatch(format!(
-            "ARRAY_IS_DISTINCT cannot be used on argument of type {} because the array's element \
-             type does not support grouping",
-            arg.ty().short_type_name()
+        ty @ Type::Array(_) => call.type_mismatch(format_args!(
+            "ARRAY_IS_DISTINCT cannot be used on argument of type {ty:#} because the array's \
+             element type does not support grouping"
         )),
-        _ => call.type_mismatch(format!(
-            "ARRAY_IS_DISTINCT cannot be used on non-array type {}",
-            argument_user_facing_name(arg)
-        )),
+        _ => {
+            let ty = argument_user_facing_name(arg);
+            call.type_mismatch(format_args!(
+                "ARRAY_IS_DISTINCT cannot be used on non-array type {ty}"
+            ))
+        }
     }
 }
 
@@ -392,10 +389,10 @@ pub(super) fn key_type(call: &Arguments<'_>, position: usize, supported: &[&str]
         },
         Some(_) => "must be a string literal or query parameter".to_owned(),
     };
-    Err(invalid!(
+    let place = if position == 0 { "First" } else { "Second" };
+    let name = call.function.sql_name();
+    reject!(
         call.span,
-        "{} argument (key type) in function {} {requirement}",
-        if position == 0 { "First" } else { "Second" },
-        call.function.sql_name()
-    ))
+        "{place} argument (key type) in function {name} {requirement}"
+    )
 }

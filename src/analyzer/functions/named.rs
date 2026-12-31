@@ -86,9 +86,8 @@ pub(crate) fn position_of_name<'n>(
     declared: impl IntoIterator<Item = Option<&'n str>>,
     name: &str,
 ) -> Option<usize> {
-    declared
-        .into_iter()
-        .position(|declared| declared.is_some_and(|declared| declared.eq_ignore_case(name)))
+    let mut declared = declared.into_iter();
+    declared.position(|declared| declared.is_some_and(|declared| declared.eq_ignore_case(name)))
 }
 
 pub(super) fn undeclared_name<'a>(
@@ -164,10 +163,10 @@ pub(crate) fn requires_argument_name(name: &str, slot: usize) -> String {
 pub(crate) fn required_argument_is_not_provided(declared: Option<&str>, slot: usize) -> String {
     match declared {
         Some(name) => format!("Required named argument `{name}` is not provided"),
-        None => format!(
-            "Required positional argument number {} is not provided",
-            slot + 1
-        ),
+        None => {
+            let number = slot + 1;
+            format!("Required positional argument number {number} is not provided")
+        }
     }
 }
 
