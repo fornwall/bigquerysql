@@ -36,13 +36,14 @@ fn reject_operator_after_update(ops: &[ast::GqlOperator]) -> Result<()> {
             }
             _ => continue,
         };
-        let message = match next {
-            ast::GqlOperator::Return(_) => {
-                format!("RETURN after {verb} is not supported in a linear query")
-            }
-            _ => format!("{verb} cannot be followed by other operators in a linear query"),
-        };
-        reject!(next.span(), "{message}");
+        let at = next.span();
+        if matches!(next, ast::GqlOperator::Return(_)) {
+            reject!(at, "RETURN after {verb} is not supported in a linear query");
+        }
+        reject!(
+            at,
+            "{verb} cannot be followed by other operators in a linear query"
+        );
     }
     Ok(())
 }
@@ -200,7 +201,11 @@ impl Analyzer<'_> {
         let (mut pattern, names) = self.resolve_graph_pattern(&match_op.pattern, &input.names)?;
         pattern.hint_list = hint_list;
         let names = if match_op.optional {
-            restore_multiply_declared_names(input.names, &names)
+            let is_new = |named: &&NamedColumn| input.names.first(&named.name).is_none();
+            let added = Vec::from_iter(names.iter().filter(is_new).cloned());
+            let mut names = input.names;
+            Rc::make_mut(&mut names).extend(added);
+            names
         } else {
             names
         };
@@ -288,9 +293,8 @@ impl Analyzer<'_> {
         resolve: impl FnOnce(&mut Self) -> Result<T>,
     ) -> Result<(r::Scan, T)> {
         let outer = std::mem::take(&mut self.block.analytic);
-        let resolved = self
-            .in_context(context, resolve)
-            .map(|resolved| (self.finish_analytic(input), resolved));
+        let resolved = self.in_context(context, resolve);
+        let resolved = resolved.map(|resolved| (self.finish_analytic(input), resolved));
         self.block.analytic = outer;
         resolved
     }
@@ -326,14 +330,4 @@ fn advanced_grouping_span(select: &ast::Select) -> Option<Span> {
     let is_advanced =
         |item: &ast::GroupingItem| matches!(item.kind, RollupOrCube(_) | GroupingSets(_));
     items.iter().any(is_advanced).then_some(group_by.span)
-}
-
-fn restore_multiply_declared_names(
-    mut working_names: SharedNames,
-    merged_names: &SharedNames,
-) -> SharedNames {
-    let is_new = |named: &&NamedColumn| working_names.first(&named.name).is_none();
-    let added: Vec<_> = merged_names.iter().filter(is_new).cloned().collect();
-    Rc::make_mut(&mut working_names).extend(added);
-    working_names
 }

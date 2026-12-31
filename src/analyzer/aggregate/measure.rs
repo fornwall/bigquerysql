@@ -84,11 +84,8 @@ impl NewColumns {
             |column: &ResolvedColumn| above.iter().any(|expr| expr.column.id == column.id);
         base.column_list.retain(|column| !is_above(column));
         for call in &base.aggregate_list {
-            if !base
-                .column_list
-                .iter()
-                .any(|column| column.id == call.column.id)
-            {
+            let mut columns = base.column_list.iter();
+            if !columns.any(|column| column.id == call.column.id) {
                 base.column_list.push(call.column.clone());
             }
         }

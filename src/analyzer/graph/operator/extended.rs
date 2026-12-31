@@ -76,14 +76,16 @@ impl Analyzer<'_> {
         let first = &set_op.metadata[0];
         for metadata in &set_op.metadata {
             if let Some(propagation) = &metadata.column_propagation {
+                let at = propagation.span;
                 reject!(
-                    propagation.span,
+                    at,
                     "Gql set operation does not support column propagation mode"
                 );
             }
             if metadata.operator() != first.operator() {
+                let at = metadata.op.span;
                 reject!(
-                    metadata.op.span,
+                    at,
                     "Gql set operation must have the same set operation type"
                 );
             }
@@ -99,26 +101,19 @@ impl Analyzer<'_> {
 
         align_graph_set_branches(&mut branches, first.op.span)?;
         let names = Rc::clone(&branches[0].namelist);
-        let supertypes = column_supertypes(
-            &branches,
-            names.len(),
-            &|index| names[index].name.to_string(),
-            op_type,
-            first.op.span,
-        )?;
-        let column_list = Vec::from_iter(names.iter().zip(&supertypes).map(|(named, ty)| {
-            self.new_column("$graph_set_op", Arc::clone(&named.name), ty.clone())
-        }));
+        let name = |index: usize| names[index].name.to_string();
+        let supertypes = column_supertypes(&branches, names.len(), &name, op_type, first.op.span)?;
+        let producer = "$graph_set_op";
+        let column_list = Vec::from_iter(
+            (names.iter().zip(&supertypes))
+                .map(|(named, ty)| self.new_column(producer, Arc::clone(&named.name), ty.clone())),
+        );
         self.recorded_column_access.extend(&column_list);
         let targets: Vec<&Type> = supertypes.iter().collect();
         let mut input_item_list = Vec::with_capacity(branches.len());
         for (index, mut branch) in branches.into_iter().enumerate() {
-            let (casts, columns) = self.cast_columns(
-                &branch.scan,
-                &branch.namelist,
-                &targets,
-                ("$graph_set_op", index),
-            )?;
+            let (scan, names) = (&branch.scan, &branch.namelist);
+            let (casts, columns) = self.cast_columns(scan, names, &targets, (producer, index))?;
             attach_graph_projection(&mut branch.scan, casts, columns.clone());
             input_item_list.push(r::SetOperationItem {
                 scan: r::Spine::new(branch.scan),
@@ -146,19 +141,16 @@ fn align_graph_set_branches(branches: &mut [Branch], error_location: Span) -> Re
     for (index, branch) in branches.iter_mut().enumerate().skip(1) {
         let find = |named: &NamedColumn| branch.namelist.first(&named.name).cloned();
         let aligned: Option<Vec<NamedColumn>> = first.iter().map(find).collect();
-        match aligned.filter(|_| branch.namelist.len() == first.len()) {
-            Some(aligned) => branch.namelist = shared_names(aligned),
-            None => {
-                reject!(
-                    error_location,
-                    "GQL set operation requires all input queries to have identical column names, \
-                     but the first query has {} and query {} has {}",
-                    column_names_to_string(&first),
-                    index + 1,
-                    column_names_to_string(&branch.namelist)
-                );
-            }
-        }
+        let Some(aligned) = aligned.filter(|_| branch.namelist.len() == first.len()) else {
+            let [first, other] = [&first, &branch.namelist].map(|it| column_names_to_string(it));
+            let number = index + 1;
+            reject!(
+                error_location,
+                "GQL set operation requires all input queries to have identical column names, but \
+                 the first query has {first} and query {number} has {other}"
+            );
+        };
+        branch.namelist = shared_names(aligned);
     }
     Ok(())
 }
@@ -175,9 +167,7 @@ fn attach_graph_projection(
     if !exprs.is_empty() {
         let last = linear.scan_list.pop();
         let last = last.expect("the grammar has no empty operator list");
-        linear
-            .scan_list
-            .push(project_scan(last, exprs, column_list.clone()));
+        (linear.scan_list).push(project_scan(last, exprs, column_list.clone()));
     }
     linear.column_list = column_list;
 }

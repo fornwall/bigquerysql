@@ -36,11 +36,11 @@ impl Analyzer<'_> {
                 let args = self.resolve_operand_and_array(left, array, scope)?;
                 if !matches!(args[1].ty(), Type::Array(_)) && !types::is_untyped_parameter(&args[1])
                 {
+                    let found = functions::argument_debug_string(&args[1]);
                     return Err(mismatch!(
                         op_loc,
                         "Second argument of LIKE ANY|SOME|ALL UNNEST must be an array but was \
-                             {}",
-                        functions::argument_debug_string(&args[1])
+                         {found}"
                     ));
                 }
                 let function = quantified_like_function(quantifier, negated, true);

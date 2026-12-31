@@ -47,10 +47,11 @@ impl Analyzer<'_> {
                 self.resolve_expr(value, scope)?;
             }
         }
-        match misplaced_argument(&call.args.input().names) {
-            Some(misplaced) => Err(misplaced.error("GoogleSQL:flatten")),
-            None => Ok(()),
-        }
+        let misplaced = misplaced_argument(&call.args.input().names);
+        misplaced.map_or(
+            Ok(()),
+            |misplaced| Err(misplaced.error("GoogleSQL:flatten")),
+        )
     }
 
     fn resolve_through_arrays(
@@ -97,24 +98,22 @@ impl Analyzer<'_> {
     fn flattened_array(&mut self, expr: r::Expr, mut arrays: FlattenedArrays) -> r::Expr {
         let expr = self.element_of(expr, &mut arrays);
         let ty = Type::Array(Arc::new(expr.ty().clone()));
-        let input = arrays
-            .into_iter()
-            .fold(None, |input: Option<r::Scan>, (array, element)| {
-                let mut column_list = input
-                    .as_ref()
-                    .map_or(Vec::new(), |scan| scan.column_list().to_vec());
-                column_list.push(element.clone());
-                Some(r::Scan::Array(Box::new(r::ArrayScan {
-                    hint_list: Vec::new(),
-                    input: input.map(r::Spine::new),
-                    array_expr: array,
-                    element_column: element,
-                    array_offset_column: None,
-                    join_expr: None,
-                    is_outer: false,
-                    column_list,
-                })))
-            });
+        let mut input: Option<r::Scan> = None;
+        for (array_expr, element) in arrays {
+            let mut column_list = Vec::new();
+            column_list.extend(input.iter().flat_map(r::Scan::column_list).cloned());
+            column_list.push(element.clone());
+            input = Some(r::Scan::Array(Box::new(r::ArrayScan {
+                hint_list: Vec::new(),
+                input: input.map(r::Spine::new),
+                array_expr,
+                element_column: element,
+                array_offset_column: None,
+                join_expr: None,
+                is_outer: false,
+                column_list,
+            })));
+        }
         let (column, computed) = self.passthrough_or_compute(expr, PRODUCER, "field".into());
         self.recorded_column_access.insert(column.id);
         let input = input.expect("a path that flattens reaches through an array");

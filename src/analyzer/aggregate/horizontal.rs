@@ -13,17 +13,18 @@ impl Analyzer<'_> {
         scope: &Scope,
     ) -> Result<r::Expr> {
         let span = call.span;
-        if let Some(group_by) = call.modifiers.and_then(|it| it.group_by.as_ref()) {
-            reject!(
-                group_by.span,
-                "Horizontal aggregates do not support multi-level aggregation"
-            );
-        }
-        if let Some(filter) = call.modifiers.and_then(|it| it.where_clause.as_ref()) {
-            reject!(
-                filter.span,
-                "Horizontal aggregates do not support WHERE clause aggregate filtering"
-            );
+        if let Some(modifiers) = call.modifiers {
+            let group_by = modifiers.group_by.as_ref().map(|it| it.span);
+            let filter = modifiers.where_clause.as_ref().map(|it| it.span);
+            let clauses = [
+                (group_by, "multi-level aggregation"),
+                (filter, "WHERE clause aggregate filtering"),
+            ];
+            for (at, what) in clauses {
+                if at.is_some() {
+                    reject!(at, "Horizontal aggregates do not support {what}");
+                }
+            }
         }
         if self.expr_context.horizontal_aggregation == HorizontalAggregationContext::InAggregate {
             reject!(

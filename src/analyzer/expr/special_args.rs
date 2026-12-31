@@ -102,20 +102,20 @@ impl Analyzer<'_> {
 }
 
 fn normalize_mode_argument(arg: &ast::Expr) -> Result<r::Expr> {
+    let at = arg.span();
     let ast::Expr::Path(path) = arg.unparenthesized() else {
-        reject!(arg.span(), "Argument is not a valid NORMALIZE mode");
+        reject!(at, "Argument is not a valid NORMALIZE mode");
     };
-    if path.names.len() != 1 {
+    let [name] = &path.names[..] else {
         reject!(
-            arg.span(),
+            at,
             "Argument is not a valid NORMALIZE mode: {}",
             path.to_sql()
         );
-    }
-    let name = &path.names[0].name;
+    };
     let mut modes = NORMALIZE_MODE.values.iter();
-    let Some((_, mode)) = modes.find(|(mode, _)| mode.eq_ignore_case(name)) else {
-        reject!(arg.span(), "Argument is not a valid NORMALIZE mode: {name}");
+    let Some((_, mode)) = modes.find(|(mode, _)| mode.eq_ignore_case(&name.name)) else {
+        reject!(at, "Argument is not a valid NORMALIZE mode: {name}");
     };
     Ok(r::Expr::literal(
         r::Value::Enum(*mode),

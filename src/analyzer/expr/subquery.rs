@@ -43,22 +43,21 @@ impl Analyzer<'_> {
         let ty = if subquery_type == r::SubqueryType::Exists {
             Type::Bool
         } else {
+            let is_array = subquery_type == r::SubqueryType::Array;
             let [only] = &namelist[..] else {
+                let kind = if is_array { "ARRAY" } else { "Scalar" };
                 reject!(
                     span,
-                    "{} subquery cannot have more than one column unless using SELECT AS STRUCT \
-                     to build STRUCT values",
-                    match subquery_type {
-                        r::SubqueryType::Array => "ARRAY",
-                        _ => "Scalar",
-                    }
+                    "{kind} subquery cannot have more than one column unless using SELECT AS \
+                     STRUCT to build STRUCT values"
                 );
             };
             self.prune_subquery_to_namelist(&mut subquery, &namelist);
             let ty = only.column.ty.clone();
-            match subquery_type {
-                r::SubqueryType::Array => Type::Array(Arc::new(array_element_type(ty, span)?)),
-                _ => ty,
+            if is_array {
+                Type::Array(Arc::new(array_element_type(ty, span)?))
+            } else {
+                ty
             }
         };
 
@@ -85,10 +84,10 @@ impl Analyzer<'_> {
         let (mut subquery, namelist) = self.resolve_subquery(query, scope)?;
 
         let [only] = &namelist[..] else {
+            let kind = r::SubqueryType::In.label();
             reject!(
                 query.span,
-                "Subquery of type {} must have only one output column",
-                r::SubqueryType::In.label()
+                "Subquery of type {kind} must have only one output column"
             );
         };
         let lhs_collation = resolved_lhs.value_collation();
@@ -147,10 +146,10 @@ impl Analyzer<'_> {
                 {
                     continue;
                 }
+                let name = to_identifier_literal(&alias.name);
                 let message = format!(
-                    "Column {} contains an analytic function, which is computed after this \
-                     subquery",
-                    to_identifier_literal(&alias.name)
+                    "Column {name} contains an analytic function, which is computed after this \
+                     subquery"
                 );
                 let error = (alias.name.to_string(), message.into());
                 Rc::make_mut(&mut scope.name_errors).push(error);
@@ -172,13 +171,12 @@ impl Analyzer<'_> {
     }
 
     pub(crate) fn correlation_parameters(&self, subquery: &r::Scan) -> Vec<r::KeyColumnRef> {
-        free_columns(subquery.as_node())
-            .into_iter()
-            .map(|column| r::KeyColumnRef {
-                is_correlated: self.is_correlated_column(column),
-                column: column.clone(),
-            })
-            .collect()
+        let columns = free_columns(subquery.as_node()).into_iter();
+        let parameters = columns.map(|column| r::KeyColumnRef {
+            is_correlated: self.is_correlated_column(column),
+            column: column.clone(),
+        });
+        parameters.collect()
     }
 
     pub(crate) fn is_correlated_column(&self, column: &r::ResolvedColumn) -> bool {
@@ -189,19 +187,16 @@ impl Analyzer<'_> {
             }
             scope = outer.correlated.as_deref();
         }
-        self.enclosing_queries
+        let mut groupings = self
+            .enclosing_queries
             .iter()
-            .filter_map(EnclosingQuery::grouping)
-            .any(|aggregation| aggregation.produces(column.id))
+            .filter_map(EnclosingQuery::grouping);
+        groupings.any(|aggregation| aggregation.produces(column.id))
     }
 
     fn prune_subquery_to_namelist(&mut self, scan: &mut r::Scan, namelist: &[NamedColumn]) {
-        let keep: Vec<r::ResolvedColumn> = scan
-            .column_list()
-            .iter()
-            .filter(|c| namelist.iter().any(|nc| nc.column.id == c.id))
-            .cloned()
-            .collect();
+        let is_named = |c: &&r::ResolvedColumn| namelist.iter().any(|nc| nc.column.id == c.id);
+        let keep = Vec::from_iter(scan.column_list().iter().filter(is_named).cloned());
         if keep.len() != scan.column_list().len() {
             let input = std::mem::replace(scan, r::Scan::SingleRow);
             *scan = project_scan(input, Vec::new(), keep);
@@ -283,10 +278,7 @@ pub(crate) fn mark_parameter_references_correlated(
     subquery: &mut r::Scan,
     parameters: &[r::KeyColumnRef],
 ) {
-    let ids: ColumnIdSet = parameters
-        .iter()
-        .map(|parameter| &parameter.column)
-        .collect();
+    let ids: ColumnIdSet = parameters.iter().map(|it| &it.column).collect();
     subquery.for_each_node_mut(|node| {
         for_each_column_reference(node, &mut |column, is_correlated| {
             *is_correlated |= ids.contains(column.id);

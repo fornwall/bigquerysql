@@ -24,29 +24,24 @@ impl Analyzer<'_> {
             has_explicit_type |= literal_is_explicit(&e);
             resolved.push(e);
         }
-        let is_array = |element: &r::Expr| matches!(element.ty(), Type::Array(_));
-        if let Some(at) = resolved.iter().position(is_array) {
+        let mut types = resolved.iter().map(r::Expr::ty);
+        if let Some(at) = types.position(|ty| matches!(ty, Type::Array(_))) {
+            let ty = resolved[at].ty();
             return Err(mismatch!(
                 elements[at].span(),
-                "Cannot construct array with element type {} because nested arrays are not \
-                     supported",
-                resolved[at].ty().short_type_name()
+                "Cannot construct array with element type {ty:#} because nested arrays are not \
+                 supported"
             ));
         }
 
-        let element_ty = match declared_element {
-            Some(ty) => ty,
-            None => {
-                let Some(ty) = unify_args(resolved.iter().map(Arg::of).collect()) else {
-                    let explanation = no_supertype_of_measures(resolved.iter().map(r::Expr::ty));
-                    reject!(
-                        span,
-                        "Array elements of types {} do not have a common supertype{explanation}",
-                        functions::argument_type_set(&mut resolved.iter().map(Arg::of))
-                    );
-                };
-                ty
-            }
+        let common_type = || unify_args(resolved.iter().map(Arg::of).collect());
+        let Some(element_ty) = declared_element.or_else(common_type) else {
+            let explanation = no_supertype_of_measures(resolved.iter().map(r::Expr::ty));
+            let types = functions::argument_type_set(&mut resolved.iter().map(Arg::of));
+            reject!(
+                span,
+                "Array elements of types {types} do not have a common supertype{explanation}"
+            );
         };
 
         let coerce = |(e, element): (r::Expr, &ast::Expr)| {
@@ -63,14 +58,12 @@ impl Analyzer<'_> {
 
         if let Some(at) = args.iter().position(|arg| arg.ty().contains_measure()) {
             let types: Vec<_> = args.iter().map(|arg| arg.ty().short_type_name()).collect();
+            let (types, number, found) = (types.join(", "), at + 1, &types[at]);
             return Err(mismatch!(
                 span,
-                "No matching signature for operator ARRAY[...]\n  Argument types: {}\n  \
-                 Signature: [T1, ...][]\n    Argument {}: expected T1, found {}: which is not \
-                 allowed for ANY arguments",
-                types.join(", "),
-                at + 1,
-                types[at]
+                "No matching signature for operator ARRAY[...]\n  Argument types: {types}\n  \
+                 Signature: [T1, ...][]\n    Argument {number}: expected T1, found {found}: which \
+                 is not allowed for ANY arguments"
             ));
         }
 
@@ -89,11 +82,10 @@ impl Analyzer<'_> {
         scope: &Scope,
     ) -> Result<r::Expr> {
         let (declared_type, named, args): (_, _, Vec<_>) = match constructor {
-            ast::Expr::StructConstructorWithParens { fields, .. } => (
-                None,
-                false,
-                fields.iter().map(|field| (field, None)).collect(),
-            ),
+            ast::Expr::StructConstructorWithParens { fields, .. } => {
+                let args = fields.iter().map(|field| (field, None));
+                (None, false, args.collect())
+            }
             ast::Expr::StructConstructorWithKeyword { ty, args, .. } => {
                 let args = args.iter().map(|arg| (&arg.expr, arg.alias.as_ref()));
                 (ty.as_deref(), true, args.collect())
@@ -106,11 +98,10 @@ impl Analyzer<'_> {
         if let (Some(fields), Some(t)) = (&declared_fields, declared_type)
             && fields.len() != args.len()
         {
+            let (declared, given) = (fields.len(), args.len());
             return Err(mismatch!(
                 t.span,
-                "STRUCT type has {} fields but constructor call has {} fields",
-                fields.len(),
-                args.len()
+                "STRUCT type has {declared} fields but constructor call has {given} fields"
             ));
         }
 
@@ -120,15 +111,18 @@ impl Analyzer<'_> {
             let mut e = self.resolve_expr(arg, scope)?;
             match declared_fields.as_ref().map(|fields| &fields[i].ty) {
                 Some(target) => {
-                    e = self.coerce_expr_to_type(e, target, Some(arg.span()), &|target, found| {
-                        format!(
-                            "Struct field {} has type {found} which does not coerce to {target}",
-                            i + 1
-                        )
-                    })?;
+                    let number = i + 1;
+                    e =
+                        self.coerce_expr_to_type(e, target, Some(arg.span()), &|target, found| {
+                            format!(
+                                "Struct field {number} has type {found} which does not coerce to \
+                             {target}"
+                            )
+                        })?;
+                    let literal = &mut e;
                     if let r::Expr::Literal {
                         has_explicit_type, ..
-                    } = &mut e
+                    } = literal
                     {
                         *has_explicit_type = true;
                     }
@@ -197,11 +191,11 @@ impl Analyzer<'_> {
             && is_map_accessor(name)
         {
             self.resolve_expr(key, scope)?;
+            let ty = base.ty();
             return Err(mismatch!(
                 position.span(),
-                "Only proto maps can be accessed using KEY or SAFE_KEY; tried to use map \
-                     accessor on {}",
-                base.ty().short_type_name()
+                "Only proto maps can be accessed using KEY or SAFE_KEY; tried to use map accessor \
+                 on {ty:#}"
             ));
         }
         let named_position = subscript_call(position).and_then(|(name, args)| match args {
@@ -215,13 +209,12 @@ impl Analyzer<'_> {
             format!("Array position in [] must be coercible to INT64 type, but has type {found}")
         })?;
         if !matches!(base.ty(), Type::Array(_)) {
-            let name = name.to_upper();
-            let found = base.ty().short_type_name();
+            let (name, found) = (name.to_upper(), base.ty());
             return Err(mismatch!(
                 span,
-                "No matching signature for operator ARRAY[{name}()]\n  Argument types: {found}, \
+                "No matching signature for operator ARRAY[{name}()]\n  Argument types: {found:#}, \
                  INT64\n  Signature: ARRAY<T1>[{name}(INT64)]\n    Argument 1: expected array \
-                 type but found {found}"
+                 type but found {found:#}"
             ));
         }
         let args = vec![base, pos];
@@ -235,21 +228,20 @@ impl Analyzer<'_> {
         position: &ast::Expr,
         scope: &Scope,
     ) -> Result<r::Expr> {
+        let at = position.span();
         let must_be_wrapped = || {
-            invalid!(
-                position.span(),
-                "Field access must be OFFSET, SAFE_OFFSET, ORDINAL or SAFE_ORDINAL."
-            )
+            let message = "Field access must be OFFSET, SAFE_OFFSET, ORDINAL or SAFE_ORDINAL.";
+            Err(invalid!(at, "{message}"))
         };
         let (name, arg) = match subscript_call(position) {
             Some((name, [arg])) => (Some(name), arg),
-            Some((name, _)) => reject!(
-                position.span(),
-                "Subscript access using [{name}()] on structs only supports one argument"
-            ),
-            None if matches!(position, ast::Expr::FunctionCall(_)) => {
-                return Err(must_be_wrapped());
+            Some((name, _)) => {
+                reject!(
+                    at,
+                    "Subscript access using [{name}()] on structs only supports one argument"
+                )
             }
+            None if matches!(position, ast::Expr::FunctionCall(_)) => return must_be_wrapped(),
             None => (None, position),
         };
         let resolved = self.resolve_expr(arg, scope)?;
@@ -262,22 +254,21 @@ impl Analyzer<'_> {
                 BuiltinFunction::InternalArrayAtOrdinal
                 | BuiltinFunction::InternalSafeArrayAtOrdinal,
             )) => (1, "ordinal"),
-            Some(_) => return Err(must_be_wrapped()),
+            Some(_) => return must_be_wrapped(),
         };
         let Some(r::Value::Int64(position_value)) = resolved.as_literal() else {
             reject!(
-                position.span(),
+                at,
                 "Field element access is only supported for literal integer positions"
             );
         };
-        let field = usize::try_from(position_value.wrapping_sub(starting_position))
-            .ok()
-            .and_then(|index| Some((index, fields.get(index)?)));
+        let field = usize::try_from(position_value.wrapping_sub(starting_position)).ok();
+        let field = field.and_then(|index| Some((index, fields.get(index)?)));
         let Some((field_idx, field)) = field else {
+            let ty = base.ty().debug_string();
             reject!(
-                position.span(),
-                "Field {position_name} {position_value} is out of bounds in {}",
-                base.ty().debug_string()
+                at,
+                "Field {position_name} {position_value} is out of bounds in {ty}"
             );
         };
         Ok(r::Expr::GetStructField {
@@ -296,12 +287,12 @@ impl Analyzer<'_> {
         scope: &Scope,
     ) -> Result<r::Expr> {
         let call = subscript_call(position).filter(|(name, _)| is_accessor(name));
+        let ty = base.ty();
         let arg = match call {
             Some((_, [arg])) => arg,
             Some((name, _)) => reject!(
                 position.span(),
-                "Subscript access using [{name}()] on value of type {} only support one argument",
-                base.ty().short_type_name()
+                "Subscript access using [{name}()] on value of type {ty:#} only support one argument"
             ),
             None => position,
         };
@@ -309,17 +300,12 @@ impl Analyzer<'_> {
         if let Some((name, _)) = call {
             reject!(
                 bracket_loc,
-                "Subscript access using [{name}()] is not supported on values of type {}",
-                base.ty().short_type_name()
+                "Subscript access using [{name}()] is not supported on values of type {ty:#}"
             );
         }
         let spans = ArgumentSpans::Each(vec![None, Some(arg.span())]);
-        self.resolve_operator(
-            BuiltinFunction::InternalSubscript,
-            vec![base, pos],
-            spans,
-            span,
-        )
+        let function = BuiltinFunction::InternalSubscript;
+        self.resolve_operator(function, vec![base, pos], spans, span)
     }
 }
 
@@ -336,17 +322,9 @@ fn struct_literal_values(
     has_declared_type: bool,
 ) -> Option<(Vec<r::Value>, bool)> {
     let values = literal_values(exprs)?;
-    if has_declared_type {
-        return Some((values, true));
-    }
-    if exprs.iter().any(is_untyped_null) {
-        return None;
-    }
-    let all_explicit = exprs.first().is_some_and(literal_is_explicit);
-    if exprs.iter().any(|e| literal_is_explicit(e) != all_explicit) {
-        return None;
-    }
-    Some((values, all_explicit))
+    let is_explicit = has_declared_type || exprs.first().is_some_and(literal_is_explicit);
+    let is_like_first = |e| !is_untyped_null(e) && literal_is_explicit(e) == is_explicit;
+    (has_declared_type || exprs.iter().all(is_like_first)).then_some((values, is_explicit))
 }
 
 /// The function that `name` in a subscript such as `a[OFFSET(0)]` stands for.

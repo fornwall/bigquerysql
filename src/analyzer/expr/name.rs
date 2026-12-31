@@ -27,47 +27,38 @@ impl Analyzer<'_> {
             let property = self.resolve_name_in_graph_measure(path, scope)?;
             return self.resolve_fields(property, &path.names[1..], arrays);
         }
-        let first = &first.name;
+        let (first, at) = (&first.name, first.span);
         let (mut expr, consumed) = match scope.lookup(first) {
             Lookup::Range(range_var) if let Some(value_table) = range_var.value_table() => {
                 if let Some(field) = path.names.get(1)
                     && !matches!(self.rows_of(&value_table.column), Rows::Grouped(_))
                     && matches!(value_table.lookup_field(&field.name), Lookup::Ambiguous)
                 {
-                    reject!(
-                        field.span,
-                        "Name {} is ambiguous inside {first}",
-                        field.name
-                    );
+                    reject!(field.span, "Name {field} is ambiguous inside {first}");
                 }
                 let column = &value_table.column;
                 self.column_or_group_key(column, path, 1, "table alias ", path.span)?
             }
             Lookup::Range(range_var) => {
                 if range_var.pattern_variable && range_var.columns.is_empty() {
-                    reject!(
-                        path.names[0].span,
-                        "Cannot access columns through pattern variables."
-                    );
+                    reject!(at, "Cannot access columns through pattern variables.");
                 }
                 let Some(field) = path.names.get(1) else {
                     if range_var.pattern_variable {
+                        let name = to_identifier_literal(first);
                         reject!(
-                            path.names[0].span,
-                            "Pattern variable {} cannot be used as a value table",
-                            to_identifier_literal(first)
+                            at,
+                            "Pattern variable {name} cannot be used as a value table"
                         );
                     }
                     if self.is_grouped_table_alias(range_var) {
-                        return Err(self
-                            .expr_context
-                            .ungrouped_table_alias(first, path.names[0].span));
+                        return Err(self.expr_context.ungrouped_table_alias(first, at));
                     }
                     return Ok(self.make_struct_from_namelist(&range_var.columns).expr);
                 };
                 match range_var.lookup(&field.name) {
                     Lookup::Column(NamedColumn { column, .. }) => {
-                        self.column_or_group_key(column, path, 2, "", path.names[0].span)?
+                        self.column_or_group_key(column, path, 2, "", at)?
                     }
                     Lookup::Variable(_)
                     | Lookup::Alias(_)
@@ -77,27 +68,18 @@ impl Analyzer<'_> {
                         unreachable!("a range variable holds columns only")
                     }
                     Lookup::Ambiguous => {
-                        reject!(
-                            field.span,
-                            "Name {} is ambiguous inside {first}",
-                            field.name
-                        );
+                        reject!(field.span, "Name {field} is ambiguous inside {first}")
                     }
                     Lookup::NotFound => {
                         return Err(not_found!(
                             field.span,
-                            "Name {} not found inside {first}",
-                            field.name
+                            "Name {field} not found inside {first}"
                         ));
                     }
                 }
             }
             Lookup::Alias(NamedColumn { column: col, .. }) if !self.is_correlated_column(col) => {
-                self.validate_column_for_aggregate_or_analytic_support(
-                    col,
-                    first,
-                    path.names[0].span,
-                )?;
+                self.validate_column_for_aggregate_or_analytic_support(col, first, at)?;
                 if self.multi_level_argument_grouping().is_some() {
                     self.column_or_group_key(col, path, 1, "", path.span)?
                 } else {
@@ -111,18 +93,13 @@ impl Analyzer<'_> {
             Lookup::FieldOf(column) => {
                 self.column_or_group_key(column, path, 0, "column ", path.span)?
             }
-            Lookup::AccessError(message) => {
-                reject!(path.names[0].span, "{message}");
-            }
+            Lookup::AccessError(message) => reject!(at, "{message}"),
             Lookup::Ambiguous => {
-                reject!(
-                    path.span,
-                    "Column name {} is ambiguous",
-                    to_identifier_literal(first)
-                );
+                let name = to_identifier_literal(first);
+                reject!(path.span, "Column name {name} is ambiguous");
             }
             Lookup::NotFound => {
-                let argument = self.resolve_function_argument_ref(first, path.names[0].span);
+                let argument = self.resolve_function_argument_ref(first, at);
                 let found = argument.or_else(|| self.resolve_variable(path));
                 let found = found.ok_or_else(|| unrecognized_name(scope, first, path.span))?;
                 (found, 1)
@@ -238,33 +215,30 @@ pub(crate) fn get_struct_field(base: r::Expr, field: &ast::Identifier) -> Result
         ..
     } = &base
     {
+        let parameter = match binding {
+            r::ParameterBinding::Name(name) => name.clone(),
+            r::ParameterBinding::Position(position) => format!("#{position}"),
+        };
         return Err(mismatch!(
             field.span,
-            "Cannot access field {} on parameter {} whose type is unknown",
-            field.name,
-            match binding {
-                r::ParameterBinding::Name(name) => name.clone(),
-                r::ParameterBinding::Position(position) => format!("#{position}"),
-            }
+            "Cannot access field {field} on parameter {parameter} whose type is unknown"
         ));
     }
-    let Type::Struct(struct_fields) = base.ty().clone() else {
+    let ty = base.ty().clone();
+    let Type::Struct(struct_fields) = &ty else {
         return Err(mismatch!(
             field.span,
-            "Cannot access field {} on a value with type {}",
-            field.name,
-            base.ty().short_type_name()
+            "Cannot access field {field} on a value with type {ty:#}"
         ));
     };
     let named = |name: &String| name.eq_ignore_case(&field.name);
     let mut hits = (struct_fields.iter().enumerate())
         .filter(|(_, field)| field.name.as_ref().is_some_and(named));
+    let literal = || to_identifier_literal(&field.name);
     match (hits.next(), hits.next()) {
-        (Some(_), Some(_)) => Err(invalid!(
-            field.span,
-            "Struct field name {} is ambiguous",
-            to_identifier_literal(&field.name)
-        )),
+        (Some(_), Some(_)) => {
+            reject!(field.span, "Struct field name {} is ambiguous", literal())
+        }
         (Some((idx, found)), None) => Ok(r::Expr::GetStructField {
             ty: found.ty.clone(),
             expr: Box::new(base),
@@ -275,9 +249,8 @@ pub(crate) fn get_struct_field(base: r::Expr, field: &ast::Identifier) -> Result
             let names = names.map(|field| field.name.as_deref().unwrap_or_default());
             let error = not_found!(
                 field.span,
-                "Field name {} does not exist in {}",
-                to_identifier_literal(&field.name),
-                base.ty().short_type_name()
+                "Field name {} does not exist in {ty:#}",
+                literal()
             );
             Err(error.suggesting(closest_name(&field.name, names)))
         }
@@ -290,16 +263,11 @@ fn unrecognized_name(scope: &Scope, name: &str, span: Span) -> Error {
 }
 
 fn suggest_name<'a>(scope: &'a Scope, mistyped_name: &str) -> Option<&'a str> {
-    let lists = [&scope.columns, &scope.select_aliases].into_iter();
-    let lists = lists
-        .chain(scope.variables.iter())
-        .chain([&scope.pseudo_columns]);
-    let columns = lists.flat_map(|names| names.iter());
+    let lists = [&scope.columns, &scope.select_aliases, &scope.pseudo_columns];
+    let lists = lists.into_iter().chain(scope.variables.iter());
+    let columns = lists.flat_map(|names| names.iter().map(|column| &*column.name));
     let range_vars = scope.range_vars.iter().map(|range| &*range.name);
-    closest_name(
-        mistyped_name,
-        range_vars.chain(columns.map(|column| &*column.name)),
-    )
+    closest_name(mistyped_name, range_vars.chain(columns))
 }
 
 pub(crate) fn implicit_field_name(expr: &ast::Expr) -> Option<&ast::Identifier> {

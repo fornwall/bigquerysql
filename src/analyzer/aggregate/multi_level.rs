@@ -178,8 +178,8 @@ impl Analyzer<'_> {
                 "GROUPING function not allowed in HAVING modifier of a multi-level aggregate."
             );
         }
-        self.coerce_to_bool(predicate, "HAVING modifier", having.expr.span())
-            .map(Box::new)
+        let predicate = self.coerce_to_bool(predicate, "HAVING modifier", having.expr.span());
+        predicate.map(Box::new)
     }
 
     pub(super) fn in_aggregate_level<T>(
@@ -222,14 +222,12 @@ impl Analyzer<'_> {
         mut expr: r::Expr,
         path: &ast::PathExpression,
     ) -> Result<r::Expr> {
+        let argument_kind = match field_path_root(&expr) {
+            Some(r::Expr::ArgumentRef { argument_kind, .. }) => Some(*argument_kind),
+            _ => None,
+        };
         if self.multi_level_argument_grouping().is_none()
-            || !matches!(
-                field_path_root(&expr),
-                Some(r::Expr::ArgumentRef {
-                    argument_kind: r::ArgumentKind::Aggregate,
-                    ..
-                })
-            )
+            || argument_kind != Some(r::ArgumentKind::Aggregate)
         {
             return Ok(expr);
         }
