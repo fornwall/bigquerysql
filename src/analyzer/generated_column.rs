@@ -196,8 +196,8 @@ impl Analyzer<'_> {
                     )
                 },
             )?;
-            let collation =
-                annotations.map_or_default(|column| column.collation_name.clone().into_collation());
+            let collation = (annotations.and_then(|column| column.collation_name.as_deref()))
+                .map_or_default(Collation::named);
             annotations.is_some_and(|column| column.type_parameters.is_specified())
                 || !matches!(expression, r::Expr::MakeStruct { .. })
                     && expression.value_collation() != collation

@@ -104,9 +104,9 @@ fn changed_collation(
     updated: Option<&r::ColumnAnnotations>,
     nested: bool,
 ) -> Option<String> {
-    if existing.is_none_or(|names| !names.name.is_specified() && names.children.is_empty())
+    if existing.is_none_or(|names| names.name.is_none() && names.children.is_empty())
         && updated.is_none_or(|annotations| {
-            !annotations.collation_name.is_specified() && annotations.child_list.is_empty()
+            annotations.collation_name.is_none() && annotations.child_list.is_empty()
         })
     {
         return None;
@@ -127,8 +127,8 @@ fn changed_collation(
             )
         }),
         _ => {
-            let old_name = existing.and_then(|names| names.name.spec());
-            let new_name = updated.and_then(|annotations| annotations.collation_name.spec());
+            let old_name = existing.and_then(|names| names.name.as_deref());
+            let new_name = updated.and_then(|annotations| annotations.collation_name.as_deref());
             if old_name == new_name {
                 return None;
             }
@@ -314,7 +314,7 @@ mod sharing_tests {
     use super::changed_collation;
     use crate::resolved::ColumnAnnotations;
     use crate::types::sharing_tests::{DEEP, dag};
-    use crate::types::{CollationName, CollationNameTree, StructField, Type};
+    use crate::types::{CollationNameTree, StructField, Type};
 
     #[test]
     fn absent_collation_annotations_do_not_expand_a_shared_catalog_type() {
@@ -343,7 +343,7 @@ mod sharing_tests {
             children: vec![
                 CollationNameTree::default(),
                 CollationNameTree {
-                    name: CollationName::UndCi,
+                    name: Some("und:ci".into()),
                     children: Vec::new(),
                 },
             ],
@@ -351,9 +351,9 @@ mod sharing_tests {
         };
         let change = changed_collation("root", &ty, Some(&existing), None, false);
         assert!(change.unwrap().contains("root.changed"));
-        for name in [CollationName::Empty, CollationName::UndCi] {
+        for name in ["", "und:ci"] {
             let updated = ColumnAnnotations {
-                collation_name: name,
+                collation_name: Some(name.into()),
                 ..Default::default()
             };
             assert!(

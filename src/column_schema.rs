@@ -8,11 +8,12 @@
 
 use crate::ascii::AsciiCase as _;
 use crate::catalog::Column;
+use std::borrow::Cow;
 use std::sync::Arc;
 
 use crate::encoding::range::RangeElement;
 use crate::labelled_enum::labelled_enum;
-use crate::types::{CollationName, StructField, Type, TypeParameterTree};
+use crate::types::{StructField, Type, TypeParameterTree};
 
 macro_rules! scalar_types {
     ($(#[doc = $doc:literal] $scalar:ident => $rest_name:literal,)+) => {
@@ -246,7 +247,7 @@ pub struct FieldMetadata {
     /// The `rangeElementType.type` the schema wrote for the field, if any.
     pub range_element_type: Option<String>,
     /// The field's collation, which records whether one was written.
-    pub collation_name: CollationName,
+    pub collation_name: Option<Cow<'static, str>>,
     /// Nested numeric fields inherit this once, when their table or column is
     /// created; a table stores its top-level columns' modes beside its columns.
     pub rounding_mode: Option<RoundingMode>,

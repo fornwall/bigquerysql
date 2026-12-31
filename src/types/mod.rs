@@ -37,72 +37,6 @@ pub use crate::analyzer::types::type_is_assignable;
 pub use graph::{GraphElementKind, GraphElementType, GraphPathType, GraphPropertyType};
 pub use measure::{MeasureDefinition, MeasureType};
 
-/// A written collation name, preserving the distinction between absent and explicitly empty.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub enum CollationName {
-    /// No `COLLATE` clause was written.
-    #[default]
-    Unspecified,
-    /// `COLLATE ''`, which BigQuery treats as no collation.
-    Empty,
-    /// `COLLATE 'und:ci'`, BigQuery's case-insensitive collation.
-    UndCi,
-    /// Any other written collation string; BigQuery rejects these. [`CollationName::new`]
-    /// tells it from the others.
-    Other(Arc<str>),
-}
-
-impl CollationName {
-    /// Classifies a collation string as written in SQL.
-    pub fn new(spec: &str) -> Self {
-        match spec {
-            "" => Self::Empty,
-            "und:ci" => Self::UndCi,
-            _ => Self::Other(spec.into()),
-        }
-    }
-
-    /// The written collation string, or `None` if none was written.
-    pub fn spec(&self) -> Option<&str> {
-        match self {
-            Self::Unspecified => None,
-            Self::Empty => Some(""),
-            Self::UndCi => Some("und:ci"),
-            Self::Other(spec) => Some(spec),
-        }
-    }
-
-    /// The written string if BigQuery does not support it.
-    pub(crate) fn unsupported_name(&self) -> Option<&str> {
-        match self {
-            Self::Unspecified | Self::Empty | Self::UndCi => None,
-            Self::Other(spec) => Some(spec),
-        }
-    }
-
-    /// Whether a `COLLATE` clause was written, even an empty one.
-    pub fn is_specified(&self) -> bool {
-        self != &Self::Unspecified
-    }
-
-    /// Whether this collation may annotate a value of `ty`: only `STRING` takes a written one.
-    pub fn is_compatible_with(&self, ty: &Type) -> bool {
-        match self {
-            Self::Unspecified => true,
-            Self::Empty | Self::UndCi | Self::Other(_) => ty == &Type::String,
-        }
-    }
-
-    /// The collation analysis applies; an empty one applies none.
-    pub fn into_collation(self) -> Collation {
-        match self {
-            Self::Unspecified | Self::Empty => Collation::Unspecified,
-            Self::UndCi => Collation::UndCi,
-            Self::Other(spec) => Collation::Named(spec),
-        }
-    }
-}
-
 /// Length or precision and scale parameters attached to a SQL type.
 ///
 /// BigQuery has no column or variable with a `MAX` parameter, so only
@@ -249,8 +183,8 @@ impl TypeParameters {
 /// Written collation names arranged by ARRAY element or STRUCT field.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct CollationNameTree {
-    /// The collation written at this level.
-    pub name: CollationName,
+    /// The string of the `COLLATE` at this level, which is empty for no collation.
+    pub name: Option<Cow<'static, str>>,
     /// Collations of the element or fields; empty when none are written.
     pub children: Vec<CollationNameTree>,
 }
@@ -258,28 +192,21 @@ pub struct CollationNameTree {
 impl CollationNameTree {
     /// The collation analysis applies for this tree.
     pub fn collation(&self) -> Collation {
-        if self.name.is_specified() {
-            self.name.clone().into_collation()
-        } else {
-            Collation::nested(self.children.iter().map(Self::collation))
+        match &self.name {
+            Some(name) => Collation::named(name),
+            None => Collation::nested(self.children.iter().map(Self::collation)),
         }
     }
 
     /// The tree that writes `collation`.
     pub fn from_collation(collation: &Collation) -> Self {
-        match collation {
-            Collation::Unspecified => Self::default(),
-            Collation::UndCi => Self {
-                name: CollationName::UndCi,
-                children: Vec::new(),
-            },
-            Collation::Named(name) => Self {
-                name: CollationName::Other(name.clone()),
-                children: Vec::new(),
-            },
-            Collation::Children(children) => Self {
-                name: CollationName::Unspecified,
-                children: children.iter().map(Self::from_collation).collect(),
+        Self {
+            name: collation.scalar_name().map(|name| name.to_owned().into()),
+            children: match collation {
+                Collation::Children(children) => {
+                    children.iter().map(Self::from_collation).collect()
+                }
+                _ => Vec::new(),
             },
         }
     }
@@ -302,9 +229,13 @@ pub enum Collation {
 }
 
 impl Collation {
-    /// The collation a written collation string applies.
+    /// The collation that the string of a `COLLATE` applies: none if it is empty.
     pub fn named(spec: &str) -> Self {
-        CollationName::new(spec).into_collation()
+        match spec {
+            "" => Self::Unspecified,
+            "und:ci" => Self::UndCi,
+            _ => Self::Named(spec.into()),
+        }
     }
 
     /// The collation of an `ARRAY` or `STRUCT` whose element or fields have `children`.
@@ -317,20 +248,23 @@ impl Collation {
         }
     }
 
-    /// The collation's name if BigQuery does not support it.
-    pub(crate) fn unsupported_name(&self) -> Option<&str> {
-        match self {
-            Self::Named(spec) => Some(spec),
-            Self::Unspecified | Self::UndCi | Self::Children(_) => None,
-        }
-    }
-
     /// The collation's name, unless it is unspecified or nested.
     pub fn scalar_name(&self) -> Option<&str> {
         match self {
             Self::Named(spec) => Some(spec),
             Self::UndCi => Some("und:ci"),
             Self::Unspecified | Self::Children(_) => None,
+        }
+    }
+
+    /// The names in the collation, such as `[und:ci,_]` for a `STRUCT` of two fields.
+    pub fn debug_string(&self) -> String {
+        match self {
+            Self::Children(children) => {
+                let children = Vec::from_iter(children.iter().map(Self::debug_string));
+                format!("[{}]", children.join(","))
+            }
+            _ => self.scalar_name().unwrap_or("_").to_owned(),
         }
     }
 

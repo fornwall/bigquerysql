@@ -1,13 +1,13 @@
 use super::*;
-use crate::types::{Collation, CollationName};
+use crate::types::Collation;
 
 /// Rejects a declared collation that BigQuery does not support.
-pub(super) fn supported(name: &CollationName) -> Result<()> {
-    reject_if(name.unsupported_name().map(unsupported_collation))
+pub(super) fn supported(name: Option<&str>) -> Result<()> {
+    check(&name.map_or_default(Collation::named))
 }
 
-fn unsupported_collation(spec: &str) -> String {
-    format!("Collation '{spec}' is unsupported.")
+fn check(collation: &Collation) -> Result<()> {
+    reject_if(unsupported_name(collation).map(|name| format!("Collation '{name}' is unsupported.")))
 }
 
 /// A collation that BigQuery does not support on a column of a view or materialized view.
@@ -19,13 +19,14 @@ pub(super) fn view_columns(query: &r::QueryStmt) -> Result<()> {
 /// Rejects the collation that a created column takes from its expression, if BigQuery does not
 /// support it.
 pub(super) fn of_column(column: &r::ResolvedColumn) -> Result<()> {
-    reject_if(unsupported_name(&column.collation).map(unsupported_collation))
+    check(&column.collation)
 }
 
 fn unsupported_name(collation: &Collation) -> Option<&str> {
     match collation {
         Collation::Children(children) => children.iter().rev().find_map(unsupported_name),
-        scalar => scalar.unsupported_name(),
+        Collation::Named(name) => Some(name),
+        Collation::Unspecified | Collation::UndCi => None,
     }
 }
 
@@ -65,7 +66,7 @@ pub(super) fn before_arguments(expr: &r::Expr, folded_script: bool) -> Result<()
     {
         reject!(
             "Function '{reported}' with collation '{}' is not supported.",
-            collation_description(collation)
+            collation.debug_string()
         );
     }
     Ok(())
@@ -89,22 +90,6 @@ pub(super) fn collated_array_is_distinct(expr: &r::Expr) -> Result<()> {
     Ok(())
 }
 
-fn collation_description(collation: &Collation) -> String {
-    match collation {
-        Collation::Unspecified => "_".to_owned(),
-        Collation::Named(name) => name.to_string(),
-        Collation::UndCi => "und:ci".to_owned(),
-        Collation::Children(children) => format!(
-            "[{}]",
-            children
-                .iter()
-                .map(collation_description)
-                .collect::<Vec<_>>()
-                .join(","),
-        ),
-    }
-}
-
 fn name_without_collation_support(builtin: BuiltinFunction) -> Option<&'static str> {
     match builtin {
         B::InternalIsDistinctFrom
@@ -121,9 +106,9 @@ fn name_without_collation_support(builtin: BuiltinFunction) -> Option<&'static s
 
 fn unsupported_collate_spec(args: &[r::Expr]) -> Option<&str> {
     match args.get(1)?.as_literal() {
-        Some(r::Value::String(spec)) => CollationName::new(spec)
-            .unsupported_name()
-            .map(|_| spec.as_str()),
+        Some(r::Value::String(spec)) => {
+            matches!(Collation::named(spec), Collation::Named(_)).then_some(spec)
+        }
         _ => unreachable!("COLLATE's pre-resolution constraint requires a string literal"),
     }
 }

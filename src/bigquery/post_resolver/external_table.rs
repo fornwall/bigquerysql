@@ -13,7 +13,7 @@ pub(super) fn unsupported_clause(create: &r::CreateExternalTableStmt) -> Result<
     if create.base.primary_key.is_some() {
         reject!("PRIMARY KEY is unsupported for external tables.");
     }
-    if create.base.collation_name.is_specified() {
+    if create.base.collation_name.is_some() {
         reject!("DEFAULT COLLATE is unsupported on external tables.");
     }
     Ok(())
@@ -75,7 +75,7 @@ pub(super) fn declared_schema(
             );
         }
         let mut fields = declared_fields(column);
-        let collated = fields.find(|field| field.annotations.collation_name.is_specified());
+        let collated = fields.find(|field| field.annotations.collation_name.is_some());
         reject_if(collated.map(|DeclaredField { name, .. }| {
             format!("Field {name} has collation, but it is not allowed to be specified.")
         }))?;

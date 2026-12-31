@@ -80,13 +80,8 @@ pub(crate) fn merge_collation(
 }
 
 pub(crate) fn scalar_collation_name(collation: &Collation) -> &str {
-    match collation {
-        Collation::Named(spec) => spec,
-        Collation::UndCi => "und:ci",
-        Collation::Unspecified | Collation::Children(_) => {
-            unreachable!("a merge conflict identifies scalar leaves")
-        }
-    }
+    let name = collation.scalar_name();
+    name.expect("a merge conflict identifies scalar leaves")
 }
 
 /// `collation` as GoogleSQL prints it: `_` for none and `<...>` around a composite type's. An

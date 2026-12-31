@@ -1,5 +1,4 @@
 use super::*;
-use crate::types::CollationName;
 use std::mem::discriminant;
 
 impl Analyzer<'_> {
@@ -223,13 +222,12 @@ impl Analyzer<'_> {
             .collate
             .as_ref()
             .map(|collate| resolve_column_collation(collate, &ty))
-            .transpose()?
-            .unwrap_or_default();
+            .transpose()?;
 
         let is_annotated = not_null
             || !option_list.is_empty()
             || !child_list.is_empty()
-            || collation_name.is_specified()
+            || collation_name.is_some()
             || type_parameters.is_specified();
         let annotations = r::ColumnAnnotations {
             collation_name,
@@ -242,17 +240,20 @@ impl Analyzer<'_> {
     }
 }
 
-pub(crate) fn resolve_default_collation(collate: &ast::Collate) -> Result<CollationName> {
+pub(crate) fn resolve_default_collation(collate: &ast::Collate) -> Result<Cow<'static, str>> {
     let ast::Expr::StringLiteral { value, .. } = &collate.value else {
         reject!(
             collate.value.span(),
             "COLLATE must be followed by a string literal"
         );
     };
-    Ok(CollationName::new(value))
+    Ok(value.clone().into())
 }
 
-pub(crate) fn resolve_column_collation(collate: &ast::Collate, ty: &Type) -> Result<CollationName> {
+pub(crate) fn resolve_column_collation(
+    collate: &ast::Collate,
+    ty: &Type,
+) -> Result<Cow<'static, str>> {
     if ty != &Type::String {
         return Err(mismatch!(
             collate.span,

@@ -121,7 +121,7 @@ impl<'w, 'c> ColumnWalk<'w, 'c> {
             );
         }
         let is_asynchronous = self.field_options(path, &annotations.option_list)?;
-        collation::supported(&annotations.collation_name)?;
+        collation::supported(annotations.collation_name.as_deref())?;
         let generation_error = column.and_then(|column| column.generation_error);
         let generated = column.and_then(|column| column.generated.as_ref());
         if is_asynchronous && generation_error.is_none() && generated.is_none() {

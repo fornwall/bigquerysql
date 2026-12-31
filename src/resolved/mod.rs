@@ -100,6 +100,7 @@ use crate::ast::{
 };
 pub use crate::spine::Spine;
 use crate::types::{Collation, Type};
+use std::borrow::Cow;
 use std::sync::Arc;
 use tree_types::tree_types;
 

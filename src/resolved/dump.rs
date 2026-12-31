@@ -240,12 +240,13 @@ leaves! {
     str => |text| ("{}", Quoted(text));
     String, unless "" => |text| ("{}", Quoted(text));
     Arc<str> => |text| ("{}", Quoted(text));
+    // The string of a `COLLATE`, and not a name.
+    Cow<'static, str> => |text| ("{text:?}");
     &'static str => |name| ("{name}");
     Type => |ty| ("{ty}");
     types::TypeParameters, unless Self::Unspecified => |parameters| ("{}", parameters.to_sql());
     types::TypeParameterTree, unless Self::default() => |tree| ("{}", parameters_text(tree));
     Collation, unless Self::Unspecified => |collation| ("{}", collation_text(collation));
-    types::CollationName, unless Self::Unspecified => |name| ("{:?}", name.spec().unwrap_or_default());
     types::CollationNameTree, unless Self::default() => |names| ("{}", collation_text(&names.collation()));
     OperationCollation, unless Self::default() => |collation| (
         "{}->{}",

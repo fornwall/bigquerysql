@@ -3,7 +3,7 @@ use super::*;
 
 /// The annotations of a field whose declaration gives only its type.
 const PLAIN: &r::ColumnAnnotations = &r::ColumnAnnotations {
-    collation_name: crate::types::CollationName::Unspecified,
+    collation_name: None,
     not_null: false,
     option_list: Vec::new(),
     child_list: Vec::new(),

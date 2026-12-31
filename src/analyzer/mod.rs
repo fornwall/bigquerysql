@@ -718,7 +718,6 @@ pub(super) fn range_variable_name(alias: Option<Arc<str>>, path: &ast::PathExpre
 mod tests {
     use super::*;
     use crate::catalog::SimpleCatalog;
-    use crate::types::CollationName;
 
     fn analyze_bigquery(sql: &str) -> crate::Analysis {
         crate::analyze(sql, &SimpleCatalog::new()).unwrap()
@@ -733,12 +732,12 @@ mod tests {
         let r::Statement::CreateTable(table) = analysis.statement() else {
             panic!("expected CREATE TABLE");
         };
-        assert_eq!(table.base.collation_name, CollationName::UndCi);
+        assert_eq!(table.base.collation_name, Some("und:ci".into()));
         let a = table.base.column_definition_list[0]
             .annotations
             .as_ref()
             .expect("nested annotation");
-        assert_eq!(a.child_list[0].collation_name, CollationName::UndCi);
+        assert_eq!(a.child_list[0].collation_name, Some("und:ci".into()));
         assert_eq!(
             table.base.column_definition_list[0].collation(),
             Collation::nested([Collation::UndCi])
@@ -747,7 +746,7 @@ mod tests {
             .annotations
             .as_ref()
             .expect("nested annotation");
-        assert_eq!(b.child_list[0].collation_name, CollationName::Empty);
+        assert_eq!(b.child_list[0].collation_name, Some("".into()));
         assert_eq!(
             table.base.column_definition_list[1].collation(),
             Collation::Unspecified,
@@ -758,6 +757,6 @@ mod tests {
         let r::Statement::CreateSchema(schema) = schema.statement() else {
             panic!("expected CREATE SCHEMA");
         };
-        assert_eq!(schema.collation_name, CollationName::Empty);
+        assert_eq!(schema.collation_name, Some("".into()));
     }
 }

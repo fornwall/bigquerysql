@@ -103,7 +103,7 @@ fn adds_every_key(alter: &r::AlterObjectStmt) -> Result<bool> {
 fn created_columns(table: &r::CreateTableBase) -> Vec<Column> {
     let columns = table.column_definition_list.iter().map(|definition| {
         let is_collated = definition.ty == Type::String
-            && definition_has_collation(definition, Some(&table.collation_name));
+            && definition_has_collation(definition, table.collation_name.as_deref());
         Column {
             type_parameters: definition.type_parameter_tree(),
             collation: if is_collated {

@@ -80,7 +80,7 @@ impl Validator<'_> {
                     .with(partitions.map(|definition| &definition.column));
             }
             Node::CreateSchemaStmt(c) => {
-                self.check_collation_name(&Type::String, &c.collation_name);
+                self.check_collation_name(&Type::String, c.collation_name.as_deref());
             }
             Node::CreateIndexStmt(c) => return IdSet::of(&c.table_scan.column_list),
             Node::CreateRowAccessPolicyStmt(c) => {
@@ -187,7 +187,7 @@ impl Validator<'_> {
     }
 
     fn check_table(&mut self, base: &CreateTableBase) -> IdSet {
-        self.check_collation_name(&Type::String, &base.collation_name);
+        self.check_collation_name(&Type::String, base.collation_name.as_deref());
         let columns = base.column_definition_list.len();
         if let Some(key) = &base.primary_key {
             check_len! { self,
@@ -219,7 +219,7 @@ impl Validator<'_> {
     }
 
     fn check_annotations(&mut self, ty: &Type, annotations: &ColumnAnnotations) {
-        self.check_collation_name(ty, &annotations.collation_name);
+        self.check_collation_name(ty, annotations.collation_name.as_deref());
         let (parameters, children) = (&annotations.type_parameters, &annotations.child_list);
         let child_types: Vec<&Type> = match ty {
             Type::Array(element) => vec![element],

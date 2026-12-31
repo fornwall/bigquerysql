@@ -364,7 +364,7 @@ fn declaration(
                 return Ok(());
             };
             if !matches!(stmt, S::LoadData(_)) {
-                collation::supported(&table.collation_name)?;
+                collation::supported(table.collation_name.as_deref())?;
             }
             option_values::table_option_values(created, table, values)?;
             if table.connection.is_none() && !matches!(stmt, S::LoadData(_)) {
@@ -397,7 +397,7 @@ fn altered_object(
     alter::action_after_set_options(alter)?;
     for action in &alter.alter_action_list {
         if let r::AlterAction::SetCollate { collation_name } = action {
-            collation::supported(collation_name)?;
+            collation::supported(collation_name.as_deref())?;
         }
     }
     if alter.object == ast::AlterObject::Schema {

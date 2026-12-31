@@ -15,12 +15,7 @@ impl Analyzer<'_> {
             name_path: identifier_vector(&stmt.name),
             create_mode,
             option_list: self.resolve_options_list(stmt.options.as_ref(), OptionTarget::Schema)?,
-            collation_name: stmt
-                .collate
-                .as_ref()
-                .map(resolve_default_collation)
-                .transpose()?
-                .unwrap_or_default(),
+            collation_name: (stmt.collate.as_ref().map(resolve_default_collation)).transpose()?,
         }))
     }
 

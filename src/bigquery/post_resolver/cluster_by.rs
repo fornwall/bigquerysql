@@ -1,6 +1,5 @@
 use super::*;
 use crate::bigquery::table_schema::{repeated_clustering_field, too_many_clustering_fields};
-use crate::types::CollationName;
 
 pub(super) fn cluster_by_entries(created: Created<'_>) -> Result<()> {
     for entry in created.cluster_by_list {
@@ -49,7 +48,7 @@ pub(super) fn clustering_field_count_and_names(created: Created<'_>) -> Result<(
 
 /// The first column that a table cannot cluster by.
 pub(super) fn unsupported_clustering_column(created: Created<'_>) -> Result<()> {
-    let table_default = created.table.map(|table| &table.collation_name);
+    let table_default = (created.table).and_then(|table| table.collation_name.as_deref());
     for column in clustering_columns(created) {
         let name = &column.name;
         if let Some(definition) = created.definition_of(column) {
@@ -79,22 +78,18 @@ pub(super) fn unsupported_clustering_column(created: Created<'_>) -> Result<()> 
 
 pub(super) fn definition_has_collation(
     definition: &r::ColumnDefinition,
-    table_default: Option<&CollationName>,
+    table_default: Option<&str>,
 ) -> bool {
     if definition.ty == Type::String {
-        let written = definition
-            .annotations
-            .as_ref()
-            .map(|annotations| &annotations.collation_name)
-            .filter(|collation| collation.is_specified())
-            .or_else(|| table_default.filter(|collation| collation.is_specified()));
-        if let Some(collation) = written {
-            return !matches!(collation, CollationName::Empty);
+        let annotations = definition.annotations.as_ref();
+        let written = annotations.and_then(|annotations| annotations.collation_name.as_deref());
+        if let Some(collation) = written.or(table_default) {
+            return !collation.is_empty();
         }
     }
     declared_fields(definition).any(|field| {
-        let collation = &field.annotations.collation_name;
-        !matches!(collation, CollationName::Unspecified | CollationName::Empty)
+        let collation = field.annotations.collation_name.as_deref();
+        collation.is_some_and(|collation| !collation.is_empty())
     }) || definition.column.collation.is_specified()
 }
 

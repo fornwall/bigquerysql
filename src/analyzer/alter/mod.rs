@@ -261,7 +261,7 @@ impl Analyzer<'_> {
                 }
             }
             ast::AlterAction::SetCollate { collate, .. } => r::AlterAction::SetCollate {
-                collation_name: resolve_default_collation(collate)?,
+                collation_name: Some(resolve_default_collation(collate)?),
             },
             ast::AlterAction::AlterColumn(column) => self.resolve_alter_column(column, alter)?,
             ast::AlterAction::Rebuild { .. }

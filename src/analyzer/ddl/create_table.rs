@@ -10,7 +10,6 @@ use crate::bigquery::path::{
     SESSION_NOT_ALLOWED, is_empty_path, is_session_path, is_temporary_table_path,
 };
 use crate::lexer::keyword::to_path_literal;
-use crate::types::CollationName;
 
 const CREATE_EXTERNAL_TABLE: &str = "CREATE EXTERNAL TABLE";
 
@@ -180,11 +179,7 @@ impl Analyzer<'_> {
         ast: &CreateTableClauses<'_>,
     ) -> Result<(r::CreateTableBase, Option<r::QueryStmt>)> {
         let table_name = ast.name.to_sql();
-        let default_collation = ast
-            .collate
-            .map(resolve_default_collation)
-            .transpose()?
-            .unwrap_or_default();
+        let collation_name = ast.collate.map(resolve_default_collation).transpose()?;
 
         let elements = ast.elements.map_or(&[][..], |list| list);
         let columns = column_definitions(elements);
@@ -275,7 +270,7 @@ impl Analyzer<'_> {
             pseudo_column_list: Vec::new(),
             primary_key,
             foreign_key_list,
-            collation_name: default_collation,
+            collation_name,
             connection: None,
             like_table,
         };
@@ -398,7 +393,7 @@ pub(crate) fn reject_malformed_created_name(
 fn annotations_of_copied_collation(collation: &Collation) -> Option<r::ColumnAnnotations> {
     let name = collation.scalar_name()?;
     Some(r::ColumnAnnotations {
-        collation_name: CollationName::new(name),
+        collation_name: Some(name.to_owned().into()),
         ..r::ColumnAnnotations::default()
     })
 }

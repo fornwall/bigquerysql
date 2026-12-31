@@ -55,7 +55,9 @@ impl TypeContext<'_> {
     fn collation(&self, collate: &ast::Collate, ty: &Type) -> Result<Collation> {
         let context = match self {
             TypeContext::Standalone => {
-                return Ok(ddl::resolve_column_collation(collate, ty)?.into_collation());
+                return Ok(Collation::named(&ddl::resolve_column_collation(
+                    collate, ty,
+                )?));
             }
             TypeContext::Variable => String::new(),
             TypeContext::Cast => " in cast".to_owned(),

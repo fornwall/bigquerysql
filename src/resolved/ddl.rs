@@ -1,7 +1,7 @@
 use super::*;
 use crate::catalog::{Column, Table};
 use crate::labelled_enum::labelled_enum;
-use crate::types::{CollationName, TypeParameterTree};
+use crate::types::TypeParameterTree;
 
 tree_types! {
     /// A column a DDL statement declares.
@@ -53,7 +53,7 @@ tree_types! {
     /// and array elements.
     #[derive(Default)]
     pub struct ColumnAnnotations {
-        pub collation_name: CollationName,
+        pub collation_name: Option<Cow<'static, str>>,
         pub not_null: bool,
         pub option_list: Vec<ResolvedOption>,
         pub child_list: Vec<ColumnAnnotations>,
@@ -87,7 +87,7 @@ tree_types! {
         pub is_temp: bool,
         pub create_mode: CreateMode,
         /// The `DEFAULT COLLATE` of the table.
-        pub collation_name: CollationName,
+        pub collation_name: Option<Cow<'static, str>>,
         pub option_list: Vec<ResolvedOption>,
         pub column_definition_list: Vec<ColumnDefinition>,
         pub pseudo_column_list: Vec<ResolvedColumn>,
@@ -219,7 +219,7 @@ tree_types! {
         pub name_path: Vec<String>,
         pub create_mode: CreateMode,
         /// The `DEFAULT COLLATE` of the schema.
-        pub collation_name: CollationName,
+        pub collation_name: Option<Cow<'static, str>>,
         pub option_list: Vec<ResolvedOption>,
     }
 
@@ -464,7 +464,7 @@ tree_types! {
             new_path: Vec<String>,
         },
         SetCollate {
-            collation_name: CollationName,
+            collation_name: Option<Cow<'static, str>>,
         },
         /// `SET AS` of a BI capacity, to a JSON or a string.
         SetAs {
@@ -693,8 +693,8 @@ impl ColumnAnnotations {
         let Some(annotations) = annotations else {
             return Collation::Unspecified;
         };
-        if annotations.collation_name.is_specified() {
-            return annotations.collation_name.clone().into_collation();
+        if let Some(name) = &annotations.collation_name {
+            return Collation::named(name);
         }
         let child = |index, ty| Self::collation(annotations.child_list.get(index), ty);
         match ty {

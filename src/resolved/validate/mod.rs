@@ -18,7 +18,7 @@ use crate::hash::{HashMap, HashSet};
 use crate::resolved::dump::ColumnName;
 use crate::resolved::visit::Node;
 use crate::resolved::{Expr, RecursiveScan, ResolvedColumn, Statement};
-use crate::types::{Collation, CollationName, Type};
+use crate::types::{Collation, Type};
 use std::cell::Cell;
 use std::fmt;
 use std::rc::Rc;
@@ -211,9 +211,10 @@ impl<'stmt> Validator<'stmt> {
         }
     }
 
-    fn check_collation_name(&mut self, ty: &Type, name: &CollationName) {
+    fn check_collation_name(&mut self, ty: &Type, name: Option<&str>) {
         report! { self,
-            if !name.is_compatible_with(ty) => "collation name {name:?} cannot annotate type {ty}";
+            if name.is_some() && *ty != Type::String =>
+                "collation name {name:?} cannot annotate type {ty}";
         }
     }
 

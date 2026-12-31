@@ -2,6 +2,7 @@
 //!
 //! `fields!` lists what a node prints, in upstream's order.
 
+use std::borrow::Cow;
 use std::fmt::Write;
 use std::sync::Arc;
 
@@ -9,7 +10,7 @@ use bigquerysql::ast::{self, AlterObject, SchemaObjectKind};
 use bigquerysql::encoding::literal::{to_bytes_literal, to_identifier_literal, to_string_literal};
 use bigquerysql::encoding::{double, temporal};
 use bigquerysql::resolved::{self as r, ArgumentCardinality, Function};
-use bigquerysql::types::{Collation, CollationName, StructField, TypeParameters};
+use bigquerysql::types::{Collation, StructField, TypeParameters};
 use bigquerysql::{Column, Error, ErrorKind, Span, Type, catalog as c};
 
 pub fn upstream_debug_string(stmt: &r::Statement) -> String {
@@ -330,7 +331,7 @@ text_values! {
         unset if numbers.is_empty();
     Span: |span| format!("{}-{}", span.start, span.end);
     Type: |ty| ty.debug_string();
-    Collation: |collation| collation_debug_string(collation), unset if !collation.is_specified();
+    Collation: |collation| collation.debug_string(), unset if !collation.is_specified();
     r::ResolvedColumn: |column| column_full(column);
     [r::ResolvedColumn]: |columns| column_list_string(columns), unset if columns.is_empty();
     Vec<r::ResolvedColumn>: |columns| column_list_string(columns), unset if columns.is_empty();
@@ -388,15 +389,10 @@ impl Value for &TypeParameters {
     }
 }
 
-impl Value for &CollationName {
+/// The string literal of a `COLLATE`.
+impl Value for &Cow<'static, str> {
     fn content(self) -> Content {
-        let name = match self {
-            CollationName::Unspecified => return Content::Nodes(Vec::new()),
-            CollationName::Empty => "",
-            CollationName::UndCi => "und:ci",
-            CollationName::Other(name) => name,
-        };
-        node!("Literal"; type = text("STRING"), value = name).content()
+        node!("Literal"; type = text("STRING"), value = &**self).content()
     }
 }
 
@@ -1500,7 +1496,7 @@ impl Tree for r::Expr {
                     format!("Cast({from} -> {to})");
                     type_annotation_map = type_annotation_map(collation)
                 );
-                let modifiers = || Text(format!("collation:{}", collation_debug_string(collation)));
+                let modifiers = || Text(format!("collation:{}", collation.debug_string()));
                 fields!(
                     node.field("", expr);
                     return_null_on_error?,
@@ -1642,25 +1638,13 @@ fn column_list_string(list: &[r::ResolvedColumn]) -> String {
     }
 }
 
-/// The collation of a type, as in `_` for none and `[und:ci,_]` for the fields of a struct.
-pub(crate) fn collation_debug_string(collation: &Collation) -> String {
-    match collation {
-        Collation::Unspecified => "_".to_owned(),
-        Collation::UndCi => "und:ci".to_owned(),
-        Collation::Named(name) => name.to_string(),
-        Collation::Children(children) => {
-            format!("[{}]", joined(",", children.iter(), collation_debug_string))
-        }
-    }
-}
-
 /// The collation of a type as an annotation map, which nests in `<>`; empty for none.
 fn annotation_map_string(collation: &Collation) -> String {
     fn nested(collation: &Collation) -> String {
         match collation {
             Collation::Children(children) => format!("<{}>", joined(",", children.iter(), nested)),
             Collation::Unspecified => "_".to_owned(),
-            name => format!(r#"{{Collation:"{}"}}"#, collation_debug_string(name)),
+            name => format!(r#"{{Collation:"{}"}}"#, name.debug_string()),
         }
     }
     if collation.is_specified() {
@@ -1680,7 +1664,7 @@ fn collation_list<'a>(collations: impl ExactSizeIterator<Item = &'a Collation>) 
     (collations.len() > 0).then(|| {
         Text(format!(
             "[{}]",
-            joined(",", collations, collation_debug_string)
+            joined(",", collations, Collation::debug_string)
         ))
     })
 }

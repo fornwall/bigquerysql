@@ -16,7 +16,7 @@ pub(super) fn created_schema(
         reject!("CREATE SCHEMA does not support the option: {name}");
     }
     expirations_are_positive(&options)?;
-    collation::supported(&schema.collation_name)?;
+    collation::supported(schema.collation_name.as_deref())?;
     shortest_table_expiration(&options)?;
     labels::valid_labels(options.value("labels"))?;
     time_travel(&options)
