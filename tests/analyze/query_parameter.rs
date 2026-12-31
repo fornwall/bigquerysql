@@ -5,9 +5,8 @@ use bigquerysql::{
     AnalyzeOptions, Error, QueryParameter, QueryParameters, Type, UndeclaredParameter, analyze_with,
 };
 
-/// Analyzes the statement after `<parameters>: `. The parameters are `@p DATE` or `?DATE, INT64`
-/// to declare them, `@…` or `?…` to have them inferred, or `default`. The types that were inferred
-/// follow the tree.
+/// Analyzes the statement after `<parameters>: `: `@p DATE` or `?DATE, INT64` to declare them, `@…`
+/// or `?…` to have their types inferred, which then follow the tree, or `default`.
 pub(crate) fn tree(case: &str) -> Result<String, Error> {
     let (parameters, sql) = case.split_once(": ").expect("parameters and a statement");
     let options = AnalyzeOptions {

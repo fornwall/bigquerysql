@@ -12,8 +12,7 @@ use crate::error::{Error, Span};
 use crate::resolved::Value;
 use crate::types::{StructField, Type};
 
-/// What finds the types and the values of the expressions in the steps of a script: the analysis of
-/// them in a dry run, or their evaluation in a run.
+/// Finds the types and values of the expressions in a script, by analysis or by a run.
 pub trait StepEvaluator {
     /// Why a step fails: for an expression or a statement in it, or for what it does with them.
     type Error: From<Error>;
@@ -21,8 +20,7 @@ pub trait StepEvaluator {
     /// The variables that the next expression or statement can read.
     fn variables(&mut self) -> &mut Variables;
 
-    /// The type of `expression`, which is coerced to `target` if there is one, and its value, or
-    /// `None` for a value that only a run of the script knows.
+    /// The type of `expression`, coerced to `target`, and its value unless only a run knows it.
     fn expression(
         &mut self,
         expression: &ast::Expr,
@@ -35,26 +33,22 @@ pub trait StepAnalyzer: StepEvaluator {
     /// What a dry run tells of a statement.
     type Answer;
 
-    /// Analyzes a statement that is SQL on its own, a `CALL` or a `SET` of a system variable.
-    ///
-    /// `answer` holds that of the last statement before it, and is what the script returns if no
-    /// statement after this one replaces it.
+    /// Analyzes a statement of its own, a `CALL` or a `SET` of a system variable. `answer` is what
+    /// the script returns unless a later statement replaces it.
     fn statement(
         &mut self,
         statement: &ast::Statement,
         answer: &mut Option<Self::Answer>,
     ) -> Result<(), Self::Error>;
 
-    /// Is called if the check ends and leaves out steps that a run may come to. BigQuery then calls
-    /// the bytes of the script a `LOWER_BOUND`.
+    /// Is called if the check leaves out steps, for which BigQuery calls the bytes a `LOWER_BOUND`.
     fn ends_early(&mut self) {}
 }
 
 /// Where the steps are that [`analyze_steps`] goes through.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct StepContext {
-    /// Whether they are the body of a procedure that is created in strict mode, rather than a
-    /// script.
+    /// Whether they are the body of a procedure created in strict mode.
     pub is_procedure_body: bool,
     /// Whether they run in a session, where `DROP FUNCTION` may name a function that stays.
     pub in_session: bool,
@@ -62,8 +56,7 @@ pub struct StepContext {
     pub in_transaction: bool,
 }
 
-/// Runs a step that declares or assigns variables: a `DECLARE` or a `SET`. Any other statement does
-/// nothing.
+/// Runs a `DECLARE` or a `SET`. Any other statement does nothing.
 pub fn assign_variables<E: StepEvaluator>(
     statement: &ast::Statement,
     sql: &str,
@@ -177,11 +170,8 @@ pub(super) fn check_type(ty: &Type, at: Span) -> crate::Result<()> {
     variable_type_error(ty).map_or(Ok(()), |message| Err(invalid!(at, "{message}")))
 }
 
-/// Analyzes the steps of a script or of the body of a procedure as BigQuery's dry run does, which
-/// ends before a step that depends on what a run does. Returns what `analyzer` tells of the
-/// statement whose result the steps return, if no step is left out and none runs other statements.
-///
-/// The steps have passed [`validate`](super::validate).
+/// Analyzes the steps of a [valid](super::validate) script as BigQuery's dry run does. Returns what
+/// `analyzer` tells of the statement whose result they return, if no step is left out.
 pub fn analyze_steps<A: StepAnalyzer>(
     steps: &ast::StatementList,
     sql: &str,
@@ -199,8 +189,7 @@ pub fn analyze_steps<A: StepAnalyzer>(
     Ok(check.answer)
 }
 
-/// Analyzes the steps in the body of a procedure that is created in strict mode, which read its
-/// parameters as variables of `analyzer`.
+/// Analyzes the body of a procedure in strict mode, with its parameters as variables.
 pub fn analyze_procedure_body<A: StepAnalyzer>(
     body: &ProcedureBody<'_>,
     analyzer: &mut A,
@@ -325,8 +314,8 @@ impl<A: StepAnalyzer> Check<'_, A> {
     }
 }
 
-/// Whether `statement` drops a temporary function. Outside of a session a `DROP FUNCTION` without a
-/// dataset means only these, even if the default dataset has a function of the name.
+/// Whether `statement` drops a temporary function, as a `DROP FUNCTION` without a dataset does
+/// outside of a session.
 pub fn drops_temporary_function(statement: &ast::Statement, in_session: bool) -> bool {
     matches!(&statement.kind, S::Drop(drop)
         if !in_session
@@ -334,8 +323,7 @@ pub fn drops_temporary_function(statement: &ast::Statement, in_session: bool) ->
             && path_segments(&drop.name.name_strs()).len() == 1)
 }
 
-/// Runs a statement that [`drops_temporary_function`]. `remove` removes a function by its name and
-/// says whether there was one.
+/// Runs a statement that [`drops_temporary_function`]; `remove` says whether there was one.
 pub fn remove_temporary_function(
     statement: &ast::Statement,
     sql: &str,

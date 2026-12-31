@@ -126,8 +126,8 @@ fn a_property_graph_read_back_keeps_an_edge_whose_key_type_changed() {
     tree_with(&catalog, &as_read, sql).unwrap();
 }
 
-// BigQuery refuses a view as a history TABLE argument, at the creation of a view too, and answers a
-// pipe CALL over a view with an internal error.
+// BigQuery refuses a view as a history TABLE argument, and answers a pipe CALL over one with an
+// internal error.
 #[test]
 fn a_history_call_over_a_view_is_refused() {
     let catalog = FailingView::default();

@@ -1,5 +1,5 @@
 use super::{catalog, tree_with};
-use bigquerysql::service::{analyze_request, check_dry_run_names};
+use bigquerysql::service::{Request, check_dry_run_names};
 use bigquerysql::{AnalyzeOptions, Catalog, Error, parse};
 
 pub(crate) fn script_options() -> AnalyzeOptions {
@@ -19,7 +19,8 @@ pub(crate) fn request_tree_in_a_script(sql: &str) -> Result<String, Error> {
 
 pub(crate) fn dry_run_tree(sql: &str) -> Result<String, Error> {
     let statement = parse(sql)?;
-    let analysis = analyze_request(&statement, sql, &catalog(), &AnalyzeOptions::default())?;
+    let analysis =
+        Request::new(&statement, sql, &catalog(), &AnalyzeOptions::default()).analyze()?;
     check_dry_run_names(analysis.statement())?;
     Ok(analysis.statement().debug_string())
 }
@@ -34,6 +35,6 @@ pub(crate) fn request_tree_against(
     options: &AnalyzeOptions,
 ) -> Result<String, Error> {
     let statement = parse(sql)?;
-    let analysis = analyze_request(&statement, sql, catalog, options)?;
+    let analysis = Request::new(&statement, sql, catalog, options).analyze()?;
     Ok(analysis.statement().debug_string())
 }

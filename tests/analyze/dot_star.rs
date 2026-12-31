@@ -9,8 +9,7 @@ fn dot_star_expands_a_range_variable_to_its_columns() {
 
 #[test]
 fn dot_star_expands_a_struct_value_through_get_struct_field() {
-    // A dot-star source that is not a column is computed once, in a $preproject scan below the
-    // select's own projection.
+    // A dot-star source that is not a column is computed once, below the select's own projection.
     let computed = resolved("SELECT STRUCT(1 AS a, 'x' AS b).*");
     assert!(
         computed.contains("ColumnRef($preproject.$struct#1 ")

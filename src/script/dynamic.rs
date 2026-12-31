@@ -5,11 +5,8 @@ use crate::error::{ErrorKind, Result, Span};
 use crate::resolved::Value;
 use crate::types::Type;
 
-/// Evaluates what is written in an `EXECUTE IMMEDIATE`: the SQL text and then the arguments of its
-/// `USING` clause. Returns the text and the statement in it.
-///
-/// `check` is the context of a check of the script, and `None` for a run. A check may not know the
-/// text, for which this returns `None` and leaves the rest unchecked, as BigQuery does.
+/// Evaluates the SQL text and the `USING` arguments of an `EXECUTE IMMEDIATE`, and returns the text
+/// and its statement. A `check` of the script returns `None` if it does not know the text.
 pub fn dynamic_statement<E: StepEvaluator>(
     execute: &ast::ExecuteImmediateStatement,
     check: Option<StepContext>,

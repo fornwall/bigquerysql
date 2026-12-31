@@ -151,8 +151,7 @@ fn fixed(
 
 #[test]
 fn nested_relation_arguments_are_bounded_by_the_parsers_depth_guard() {
-    // The depth guard, not the byte budget, must refuse the chain, or acceptance would
-    // depend on the build profile.
+    // The depth limit must refuse it, not the stack budget, which depends on the build profile.
     crate::stack_budget::on_the_parser_stack_budget(|| {
         let mut deep = String::from("SELECT * FROM KeyValue");
         for _ in 0..600 {

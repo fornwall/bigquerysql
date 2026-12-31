@@ -1,6 +1,5 @@
 //! BigQuery's own table functions, such as `GAP_FILL` and `ML.PREDICT`.
 
-use crate::analyzer::types::resolve_standalone_type;
 use crate::ascii::AsciiCase as _;
 use crate::catalog::{
     Column, TableValuedFunctionArgument as Argument, TableValuedFunctionArgumentKind as Kind,
@@ -9,11 +8,10 @@ use crate::parser::parse_type;
 use crate::types::{EnumType, Type};
 use std::sync::LazyLock;
 
-/// Each signature as BigQuery writes it where a call does not match, with what results have in
-/// the lines below: the types of a model or another key, and then columns, or parts such as
-/// `$input` for the code to fill in. The settings that a STRUCT argument may have are listed in
-/// the order in which BigQuery checks their values. A signature without arguments stands for a
-/// function that has two, which is not supported. An empty line follows each function.
+/// Each signature as an error writes it, then in lines below it what results have: the types of a
+/// model or another key, and columns, or parts such as `$input` for the code to fill in. The
+/// settings of a STRUCT are in the order of the checks. A signature without arguments stands for a
+/// function with two, which is not supported. An empty line follows each function.
 const FUNCTIONS: &str = include_str!("table_function.txt");
 
 /// The entries of [`FUNCTIONS`], which any call of an unknown function is looked up in.
@@ -109,6 +107,6 @@ pub(crate) fn columns(list: &str) -> Vec<Column> {
 }
 
 fn standard_type(text: &str) -> Type {
-    let ty = parse_type(text).and_then(|ty| resolve_standalone_type(&ty, text));
+    let ty = parse_type(text).and_then(|ty| crate::analyze_type(&ty, text));
     ty.expect("a type of BigQuery").ty
 }

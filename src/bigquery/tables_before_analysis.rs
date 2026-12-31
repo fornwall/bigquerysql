@@ -22,8 +22,7 @@ impl<'a> TableLookup<'a> {
     }
 }
 
-/// Why BigQuery refuses the table that `node` names, if it is a string literal or has a version
-/// other than `FOR SYSTEM_TIME AS OF`.
+/// Why BigQuery refuses a table that is a string literal or has an unsupported version.
 pub(crate) fn unsupported_table(node: Node<'_>) -> Option<Error> {
     let literal = |span| {
         let message = "String literal table references are not supported";
@@ -60,8 +59,8 @@ pub(crate) fn unsupported_version(version: &ast::ForVersionClause) -> Option<Err
     })
 }
 
-/// The tables that BigQuery looks up before it analyzes `stmt`, in the order of their paths,
-/// unless it refuses the statement or evaluates its options first.
+/// The tables that BigQuery looks up before the analysis, by path, unless something else comes
+/// first.
 pub(crate) fn tables_looked_up_before_analysis(stmt: &ast::Statement) -> Option<TableLookup<'_>> {
     use ast::StatementKind as S;
     let stmt = stmt.unhinted();
@@ -106,8 +105,9 @@ pub(crate) fn tables_looked_up_before_analysis(stmt: &ast::Statement) -> Option<
     })
 }
 
-/// The tables that `stmt` names, whether or not BigQuery looks them up before the analysis.
-pub(crate) fn tables_named_by(stmt: &ast::Statement) -> Vec<CatalogTablePath<'_>> {
+/// The tables that a statement reads, writes, copies, indexes, protects, references by a key, or
+/// whose columns or keys it changes. A job names them even if the analysis fails.
+pub fn tables_named_by(stmt: &ast::Statement) -> Vec<CatalogTablePath<'_>> {
     let stmt = stmt.unhinted();
     let mut tables = tables_named_beside_queries(stmt);
     tables.extend(Node::Statement(stmt).catalog_table_paths());

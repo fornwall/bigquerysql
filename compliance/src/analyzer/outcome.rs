@@ -52,8 +52,14 @@ pub fn analyze_case(case: &Case, catalog: &dyn Catalog) -> Result<String, Error>
             .map(|analysis| upstream_debug_string(analysis.statement())),
         Mode::Expression => {
             let expression = fe::parse_expression(&case.sql)?;
-            let analysis =
-                fe::analyze_expression(&expression, &case.sql, catalog, &options_for(case), None)?;
+            let analysis = fe::analyze_expression(
+                &expression,
+                &case.sql,
+                catalog,
+                &options_for(case),
+                None,
+                None,
+            )?;
             Ok(upstream_expression_debug_string(analysis.expression()))
         }
         Mode::Type => {
@@ -132,8 +138,7 @@ pub fn resolve_case(
 
 pub const RESOLVED_SUCCESSFULLY: &str = "(resolved successfully)";
 
-/// Compares our answer for `case` with its recording, and says why BigQuery answers as we do where
-/// they differ.
+/// Compares our answer for `case` with its recording, and explains a difference by BigQuery.
 pub fn evaluate(case: &Case, catalog: &dyn Catalog) -> Evaluation {
     let mut evaluation = evaluate_against_recording(case, catalog);
     if evaluation.kind() == Some(Kind::Inapplicable) {
@@ -173,9 +178,7 @@ fn casts_a_type_to_itself(tree: &str) -> bool {
     casts.any(|(from, to)| to.strip_suffix(')') == Some(from))
 }
 
-/// Whether the statement or the recording has a `UUID` or a type of a `.proto` file. The tests write
-/// the names of the latter with the package `googlesql_test`, and a tree writes a message as
-/// `PROTO<name>`.
+/// Whether the case has a `UUID` or a type of a `.proto` file.
 fn names_a_type_bigquery_lacks(case: &Case) -> bool {
     let recorded = case.expected.as_ref().map_or("", Expected::text);
     [&case.sql, recorded].iter().any(|text| {
@@ -183,13 +186,8 @@ fn names_a_type_bigquery_lacks(case: &Case) -> bool {
     })
 }
 
-/// The first table of `case` that BigQuery cannot have, where BigQuery looks the tables up before it
-/// analyzes the statement: it answers `Not found: Table ...` then, whatever the recording is. On
-/// bigquerytest-503519 (2026-11-08) a missing table comes before the SELECT WITH mode error, which
-/// comes before a missing table-valued function; smallquery's spectest
-/// query/missing-tables-before-analysis.yml pins both. A missing table in a TABLE argument (also of
-/// HOP, TUMBLE or a missing function), a TABLE statement, a hint, a SELECT WITH OPTIONS subquery, a
-/// FOR SYSTEM_TIME read, a LIKE ANY subquery or a braced constructor comes first too.
+/// The first table that BigQuery cannot have, where it looks them up before the analysis: it
+/// answers `Not found: Table ...` then, whatever the recording is.
 fn missing_table(case: &Case) -> Option<(Reason, String)> {
     if case.config.mode != Mode::Statement || case.config.parse_multiple {
         return None;
@@ -213,13 +211,8 @@ fn missing_table(case: &Case) -> Option<(Reason, String)> {
     })
 }
 
-/// Driver options with a bounded effect on an answer, and the differences each can explain.
-/// `DebugStringConfig`'s two only change how run_analyzer_test.cc renders a resolved tree.
-/// parse_location_record_type also adds resolved_node.cc's `parse_location` field, and the
-/// locations it records can move an error: an option's location exists only under it
-/// (resolver.cc:1033), and the MATCH_RECOGNIZE option error (resolver_query.cc:13551-13553)
-/// and a subscript's call error (resolver_expr.cc:8164-8169) are placed by it. No resolver read
-/// of it decides a verdict or a message.
+/// Driver options with a bounded effect on an answer, and the differences each can explain: how a
+/// tree is rendered, and the locations in it by which GoogleSQL places some errors.
 const BOUNDED_OPTIONS: &[(&str, &[Reason])] = &[
     ("debug_string_linear_mode", &[Reason::WrongTree]),
     ("debug_string_use_box_glyphs", &[Reason::WrongTree]),
@@ -230,8 +223,7 @@ const BOUNDED_OPTIONS: &[(&str, &[Reason])] = &[
     ("use_shared_column_id_sequence_number", &[Reason::WrongTree]),
 ];
 
-/// The options the case is recorded under, which this crate does not reproduce, that could be why
-/// `evaluation` differs.
+/// The options of the case that are not reproduced here and could be why `evaluation` differs.
 pub(super) fn options_explaining(case: &Case, evaluation: &Evaluation) -> Vec<&'static str> {
     let explains = |option: &&str| {
         BOUNDED_OPTIONS
@@ -310,9 +302,8 @@ impl NameNotFound<'_> {
         self.listed.is_some()
     }
 
-    /// Whether `recorded` shows that GoogleSQL found the object. Only an unrecognized name needs
-    /// that, which can also be a column. A tree must have the constant. For an error, the
-    /// statement must have the name once, unqualified, and the error must not report it.
+    /// Whether `recorded` shows that GoogleSQL found the object. Only an unrecognized name, which
+    /// can also be a column, needs that.
     fn is_found_in(&self, recorded: &Expected, sql: &str) -> bool {
         let Some(MissingObject { name, .. }) = self.listed.filter(|_| self.kind == "name") else {
             return true;
@@ -337,9 +328,7 @@ impl NameNotFound<'_> {
     }
 }
 
-/// How each error about a missing object starts, with the kind of the object and the reason of
-/// the cases that fail with it. An unrecognized name can also be a column, so it has a reason only
-/// if BigQuery cannot have a constant of that name.
+/// How each error about a missing object starts, the kind of the object, and the reason.
 const NOT_FOUND: [(&str, &str, Option<Reason>); 6] = [
     ("Table not found: ", "table", Some(Reason::CatalogGap)),
     (

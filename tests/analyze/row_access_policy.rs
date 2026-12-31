@@ -17,8 +17,7 @@ fn predicate_str(sql: &str, catalog: &dyn Catalog) -> String {
 
 #[test]
 fn the_predicate_breaks_a_long_line_after_a_name_ending_in_by() {
-    // googlesql-frontend breaks a line past 100 columns after a token whose trailing word is AND,
-    // OR, ON, IN or BY, and prints each name component and `.` as its own token.
+    // A line past 100 columns breaks after a token whose last word is AND, OR, ON, IN or BY.
     let catalog = SimpleCatalog::new()
         .with_table(table("CREATED_BY", "x INT64"))
         .with_function(function("CREATED_BY.f(x INT64) INT64"));
@@ -61,8 +60,7 @@ fn a_predicate_too_deep_for_the_parser_never_reaches_the_unparser() {
             Some(ErrorKind::Parse)
         );
 
-        // A left-associative `+` chain escapes the parser's recursion budget; the analyzer's
-        // expression depth guards the unparser.
+        // The parser reads a `+` chain in a loop; the analyzer's depth limit guards the unparser.
         let spined = |terms: usize| {
             format!(
                 "CREATE ROW ACCESS POLICY p1 ON KeyValue GRANT TO ('a') FILTER USING (Key = {})",

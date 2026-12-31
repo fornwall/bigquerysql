@@ -1,12 +1,13 @@
 use super::{assert_cases, assert_well_formed, catalog, options};
 use bigquerysql::ast::Expr;
-use bigquerysql::resolved::Value;
+use bigquerysql::resolved::{self as r, Value};
 use bigquerysql::service::analyze_script;
 use bigquerysql::service::script::{
-    StepEvaluator, analyze_expression, assign_variables, expression_evaluation, validate,
+    StepEvaluator, assign_variables, expression_evaluation, validate,
 };
 use bigquerysql::{
-    AnalyzeOptions, Catalog, Error, Type, Variables, parse_expression, parse_script,
+    AnalyzeOptions, Catalog, Error, Type, Variables, analyze_expression, parse_expression,
+    parse_script,
 };
 
 /// Checks the rules on a script as a whole.
@@ -49,11 +50,18 @@ impl StepEvaluator for Values<'_> {
         value: &Expr,
         ty: Option<&Type>,
     ) -> Result<(Type, Option<Value>), Error> {
-        let fold = |value: &_| {
+        let mut fold = |value: &_| {
             self.found += &format!("{:?} ", expression_evaluation(value));
             false
         };
-        let value = analyze_expression(value, self.sql, &catalog(), &self.options, ty, fold)?;
+        let value = analyze_expression(
+            value,
+            self.sql,
+            &catalog(),
+            &self.options,
+            ty,
+            Some(&mut fold),
+        )?;
         let ty = value.expression().ty().clone();
         let statement = value.into_query().into_statement();
         assert_well_formed(self.sql, &statement);
@@ -101,11 +109,12 @@ fn a_script_value_is_folded_once_after_its_coercion() {
         let mut offered = Vec::new();
         let value = parse_expression(sql).unwrap();
         let options = AnalyzeOptions::default();
-        let analysis =
-            analyze_expression(&value, sql, &catalog(), &options, ty.as_ref(), |value| {
-                offered.push(value.ty().clone());
-                folds
-            });
+        let mut fold = |value: &r::Expr| {
+            offered.push(value.ty().clone());
+            folds
+        };
+        let ty = ty.as_ref();
+        let analysis = analyze_expression(&value, sql, &catalog(), &options, ty, Some(&mut fold));
         (analysis.is_ok(), offered)
     };
     assert_eq!(

@@ -86,7 +86,7 @@ use select::{
     CallKinds, SelectInput, SelectItem, SelectItemKind, SelectKind, names_itself, output_name,
     unnamed_column,
 };
-pub(crate) use statement::analyze;
+pub use statement::analyze_parsed;
 use with::WithClauses;
 
 /// What the query being resolved sits in, for checks that reach into its subqueries.

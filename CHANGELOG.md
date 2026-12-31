@@ -31,6 +31,9 @@ and what is new. How each answer moved closer to BigQuery's is in the history of
   with their parts, as `FunctionCall` does.
 - The measures and definitions of a `MatchRecognizeClause` and the variables of a `WithExpression`
   in the parse tree are `NamedExpr`s, whose alias is always there, and not `SelectColumn`s.
+- `service::Request` replaces `service::analyze_request`, `evaluate_before_routing` and
+  `check_before_target_dataset`, and `analyze_expression` takes the `fold` of
+  `service::script::analyze_expression`, which is gone.
 - The lookups of a `Catalog` give an `Option`, and every method of it fails with an `Error`:
   `CatalogError` and `CatalogFailure` are gone. `Error::from_catalog` keeps the error of a caller,
   and `Error::catalog_cause` gives it back.

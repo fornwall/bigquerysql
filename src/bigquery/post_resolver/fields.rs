@@ -135,8 +135,7 @@ pub(super) fn value_table_of_a_non_struct(stmt: &r::Statement) -> Result<()> {
     reject!("Only value tables of type struct are supported but result type is {ty}")
 }
 
-/// Checks the names of the columns that a query returns and, unless a script computes the value
-/// without a query, the depth of their types.
+/// Checks the names of the result columns and, if a query computes them, the depth of their types.
 pub(super) fn query_output_schema(stmt: &r::Statement, is_queried: bool) -> Result<()> {
     let Some(query) = returned_query(stmt) else {
         return Ok(());
@@ -187,8 +186,8 @@ pub(super) fn query_output_schema(stmt: &r::Statement, is_queried: bool) -> Resu
     Ok(())
 }
 
-/// The error of a dry run for the first result column or field with a slash in its name.
-pub(crate) fn result_name_with_slash(stmt: &r::Statement) -> Result<()> {
+/// Refuses a slash in the name of a result column, as a dry run does, but not the query itself.
+pub fn check_dry_run_names(stmt: &r::Statement) -> Result<()> {
     let query = returned_query(stmt);
     let mut columns = query.into_iter().flat_map(|query| &query.output_columns);
     let name = columns.find_map(|output| name_with_slash(&output.name, &output.column.ty));
@@ -203,8 +202,7 @@ fn published_column(name: &str, at: usize) -> Cow<'_, str> {
     }
 }
 
-/// Rejects a query that returns two columns under the same internal name, such as `$col1`. Columns
-/// with a name of their own may repeat it.
+/// Rejects a query that returns two columns under the same internal name, such as `$col1`.
 pub(super) fn repeated_internal_names(stmt: &r::Statement) -> Result<()> {
     let S::Query(query) = stmt else {
         return Ok(());

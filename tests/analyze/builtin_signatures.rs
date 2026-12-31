@@ -19,8 +19,7 @@ fn analyzed(sql: &str) -> r::Statement {
     super::analyzed_against(&catalog(), sql)
 }
 
-/// Each call in `statement`, as `name(argument types) -> type`. The type of an argument follows
-/// the name of its parameter, if that has one.
+/// Each call as `name(argument types) -> type`, a type after the name of its parameter.
 fn calls(statement: &r::Statement) -> String {
     let mut lines = String::new();
     for node in Node::Statement(statement).descendants() {

@@ -13,8 +13,7 @@ pub struct Variable {
     pub name: String,
     /// The variable's SQL type.
     pub ty: Type,
-    /// The parameters of the type, such as the length of a `STRING(5)`, which a value assigned to
-    /// the variable obeys.
+    /// The parameters of the type, such as the length of a `STRING(5)`.
     pub type_parameters: TypeParameterTree,
     /// The value, or `None` when it is unknown during analysis.
     pub value: Option<Value>,
@@ -33,16 +32,6 @@ impl Variable {
 }
 
 /// The variables that a statement of a script can read, by their names in any case.
-///
-/// ```
-/// use bigquerysql::{AnalyzeOptions, SimpleCatalog, Type, Variable, analyze_with};
-///
-/// let mut options = AnalyzeOptions::default();
-/// options.variables.declare(Variable::new("total", Type::Numeric));
-/// let analysis = analyze_with("SELECT Total * 2 AS doubled", &SimpleCatalog::new(), &options)?;
-/// assert_eq!(analysis.output_columns().unwrap()[0].column.ty, Type::Numeric);
-/// # Ok::<(), bigquerysql::Error>(())
-/// ```
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Variables(Vec<Arc<Variable>>);
 
@@ -67,9 +56,8 @@ impl Variables {
         }
     }
 
-    /// Assigns a value of the type of the variable `name`, or `None` for one that is unknown.
-    /// The error is BigQuery's text for a value that the parameters of the type refuse, which the
-    /// variable then holds nevertheless.
+    /// Assigns a value of the variable's type, `None` if it is unknown. The variable then holds
+    /// also a value that the parameters of the type refuse, which is the error.
     pub fn assign(&mut self, name: &str, value: Option<Value>) -> Result<(), String> {
         let mut declared = self.0.iter_mut();
         let variable = declared

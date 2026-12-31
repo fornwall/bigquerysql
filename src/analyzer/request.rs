@@ -20,10 +20,12 @@ use crate::bigquery::tables_before_analysis::{
 };
 use crate::catalog::evaluated_request_option;
 
-/// A statement to analyze. Each step has an analyzer of its own, so that none leaves column ids
-/// or parameter types behind for the analysis itself.
+/// A statement to analyze as BigQuery does when a request runs it: after the lookups and the
+/// evaluations that BigQuery performs first, whose errors take precedence.
+// Each step has an analyzer of its own, so that none leaves column ids or parameter types behind.
 #[derive(Clone, Copy)]
-pub(crate) struct Request<'a> {
+#[expect(missing_debug_implementations, reason = "it holds a catalog")]
+pub struct Request<'a> {
     statement: &'a ast::Statement,
     sql: &'a str,
     catalog: &'a dyn Catalog,
@@ -31,7 +33,8 @@ pub(crate) struct Request<'a> {
 }
 
 impl<'a> Request<'a> {
-    pub(crate) fn new(
+    /// A request for `statement`, which was parsed from `sql`.
+    pub fn new(
         statement: &'a ast::Statement,
         sql: &'a str,
         catalog: &'a dyn Catalog,
@@ -54,7 +57,8 @@ impl<'a> Request<'a> {
         )
     }
 
-    pub(crate) fn analyze(&self) -> Result<Analysis> {
+    /// As [`analyze_parsed`], after what BigQuery does before.
+    pub fn analyze(&self) -> Result<Analysis> {
         self.refuse_to_follow_a_temporary_function()?;
         let keys = if kms_keys_read_before_analysis(self.statement).is_empty() {
             Vec::new()
@@ -142,8 +146,9 @@ impl<'a> Request<'a> {
         )
     }
 
-    /// Evaluates the snapshot times and the options that BigQuery sets before analysis.
-    pub(crate) fn evaluate_before_routing(&self) -> Result<Vec<r::Value>> {
+    /// Evaluates what BigQuery evaluates before it decides where to run the request, through the
+    /// hooks of the catalog: the snapshot times and the encryption keys, which it returns.
+    pub fn evaluate_before_routing(&self) -> Result<Vec<r::Value>> {
         self.evaluate_snapshot_times()
             .and_then(|()| self.set_options())
             .and_then(|()| self.evaluate_kms_keys())
@@ -213,7 +218,10 @@ impl<'a> Request<'a> {
         Err(error.with_source(self.sql))
     }
 
-    pub(crate) fn check_before_target_dataset(&self) -> Result<()> {
+    /// Checks what BigQuery checks before it finds the dataset of the object that the statement
+    /// creates or changes: what [`evaluate_before_routing`](Self::evaluate_before_routing)
+    /// evaluates, the clauses that it refuses, and for a function also the tables that it reads.
+    pub fn check_before_target_dataset(&self) -> Result<()> {
         self.refuse_to_follow_a_temporary_function()?;
         self.evaluate_before_routing()?;
         if let Some(error) = clause_error(self.statement) {
@@ -340,7 +348,9 @@ fn lists_set_before_analysis(
     vec![(target, option_entries(list))]
 }
 
-pub(crate) fn read_snapshot_times(
+/// Evaluates the `FOR SYSTEM_TIME AS OF` times in a statement or expression through
+/// [`Catalog::read_table_snapshot`], as BigQuery does before it looks up the tables.
+pub fn read_snapshot_times(
     node: Node<'_>,
     sql: &str,
     catalog: &dyn Catalog,

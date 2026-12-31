@@ -2,8 +2,7 @@ use super::{catalog, tree_with};
 use bigquerysql::{AnalyzeOptions, Error, TimeZone};
 use std::sync::Arc;
 
-/// Analyzes the statement after `<default time zone>: `, where ` with offsets` after the zone
-/// makes [`LosAngeles`] known.
+/// Analyzes the statement after `<zone>: `, where ` with offsets` makes [`LosAngeles`] known.
 pub(crate) fn tree(case: &str) -> Result<String, Error> {
     let (zone, sql) = case.split_once(": ").expect("a time zone and a statement");
     let zone_name = zone.trim_end_matches(" with offsets");

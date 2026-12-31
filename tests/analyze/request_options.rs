@@ -65,8 +65,7 @@ impl Catalog for RequestCatalog {
     }
 }
 
-/// Analyzes a request whose computed constants have these `values`, and gives what the catalog was
-/// asked.
+/// Analyzes a request whose constants have these `values`, and gives what the catalog was asked.
 fn answered(sql: &str, values: Vec<Result<r::Value>>) -> (Result<Analysis>, Vec<String>) {
     let catalog = RequestCatalog::answering(values);
     let result = request(sql, &catalog);

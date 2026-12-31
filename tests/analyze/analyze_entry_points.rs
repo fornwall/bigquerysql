@@ -1,5 +1,6 @@
 use super::{assert_well_formed, catalog};
 use bigquerysql::ast::visit::Node;
+use bigquerysql::service::Request;
 use bigquerysql::{
     Analysis, AnalyzeOptions, Error, QueryParameters, SimpleCatalog, Type, UndeclaredParameter,
     ast, resolved as r,
@@ -79,7 +80,7 @@ fn standalone_assignment_infers_parameters_before_finishing_analysis() {
         query_parameters: QueryParameters::undeclared_named(),
         ..AnalyzeOptions::default()
     };
-    let analysis = analyze_expression(&parsed, sql, &catalog(), &options, Some(&Type::Date))
+    let analysis = analyze_expression(&parsed, sql, &catalog(), &options, Some(&Type::Date), None)
         .expect("assignment supplies the undeclared parameter type");
     assert_eq!(analysis.expression().ty(), &Type::Date);
     let value = UndeclaredParameter {
@@ -103,7 +104,7 @@ fn standalone_subquery_columns_remain_distinct_from_the_execution_projection() {
         query_parameters: QueryParameters::named([("offset", Type::Int64)]),
         ..AnalyzeOptions::default()
     };
-    let analysis = analyze_expression(&parsed, sql, &catalog(), &options, None)
+    let analysis = analyze_expression(&parsed, sql, &catalog(), &options, None, None)
         .expect("query scopes inside an expression allow aggregation");
     assert!(matches!(
         analysis.expression(),
@@ -156,14 +157,14 @@ fn standalone_type_parameters_and_collation_follow_the_type_tree() {
 
 #[test]
 fn request_entry_points_reject_a_string_literal_table_before_any_lookup() {
-    // BigQuery, 2026-12-05: `SELECT * FROM sq_scratch.sweep FOR SYSTEM_TIME AS OF 1, 'a.csv'`
-    // answers at the literal; without it, the snapshot time is refused as no TIMESTAMP.
+    // BigQuery answers at the literal; without it, it refuses the snapshot time (2026-12-05).
     let sql = "SELECT * FROM ds.missing FOR SYSTEM_TIME AS OF 1, 'a.csv'";
     let stmt = parse(sql).expect("parses");
     let options = AnalyzeOptions::default();
     let refusal = "String literal table references are not supported at [1:51]";
-    let request =
-        bigquerysql::service::analyze_request(&stmt, sql, &catalog(), &options).unwrap_err();
+    let request = Request::new(&stmt, sql, &catalog(), &options)
+        .analyze()
+        .unwrap_err();
     assert_eq!(request.to_string(), refusal);
     let routing = bigquerysql::service::read_snapshot_times(
         Node::Statement(&stmt),

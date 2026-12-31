@@ -42,7 +42,7 @@ mod unsupported_calls;
 mod walk;
 mod with_recursive;
 
-pub(crate) use fields::result_name_with_slash;
+pub use fields::check_dry_run_names;
 pub(crate) use stored_body::TemporaryObjects;
 pub(crate) use walk::Contents;
 
@@ -421,8 +421,7 @@ fn unsupported_format_option(options: &[r::ResolvedOption]) -> Result<()> {
     )
 }
 
-/// Whether BigQuery leaves the rules on the query in `stmt` to the statements that read or call what
-/// `stmt` creates.
+/// Whether the rules on the query in `stmt` are left to the statements that read what it creates.
 fn defers_body(stmt: &r::Statement, is_stored_definition: bool) -> bool {
     match stmt {
         S::CreateRowAccessPolicy(_) => true,

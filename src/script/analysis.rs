@@ -11,13 +11,11 @@ use super::variables::Variables;
 use super::{declares_temporary_function, lone_statement};
 use crate::analysis::Analysis;
 use crate::analyzer::ddl::procedure::check_script_step;
-use crate::analyzer::known_value;
-use crate::analyzer::request::read_snapshot_times;
-use crate::analyzer::standalone::analyze_expression;
+use crate::analyzer::{known_value, standalone::analyze_expression};
 use crate::ascii::AsciiCase as _;
 use crate::ast::{self, StatementKind as S, visit::Node};
 use crate::bigquery::object_name::{name_error, reads_session_table, routine_project_error};
-use crate::bigquery::post_resolver::result_name_with_slash;
+use crate::bigquery::post_resolver::check_dry_run_names;
 use crate::bigquery::script_evaluation::{ExpressionEvaluation, expression_evaluation};
 use crate::catalog::{
     Catalog, ConstantEvaluation, ConstantEvaluator, ProcedureBody, evaluated_constant,
@@ -25,31 +23,12 @@ use crate::catalog::{
 use crate::error::{AnalysisKind, Error, Result, Span, stored_body};
 use crate::options::AnalyzeOptions;
 use crate::resolved as r;
-use crate::service::analyze_request;
+use crate::service::{Request, read_snapshot_times};
 use crate::types::Type;
 
-/// Analyzes a request as BigQuery's dry run does, which may be a script, and returns the analysis of
-/// the statement whose result the request returns.
-///
-/// The dry run of a script ends before a step that depends on what a run does, such as an `IF` or a
-/// statement after a `CREATE TABLE`. It is accepted then, without an analysis to return.
-///
-/// The calling thread must provide [`crate::REQUIRED_STACK_SIZE`] bytes of stack.
-///
-/// ```
-/// use bigquerysql::service::analyze_script;
-/// use bigquerysql::{AnalyzeOptions, SimpleCatalog, Type, parse_script};
-///
-/// let sql = "DECLARE total NUMERIC DEFAULT 1; SELECT total * 2 AS doubled";
-/// let (catalog, options) = (SimpleCatalog::new(), AnalyzeOptions::default());
-/// let answer = analyze_script(&parse_script(sql)?, sql, &catalog, &options)?.unwrap();
-/// assert_eq!(answer.output_columns().unwrap()[0].column.ty, Type::Numeric);
-///
-/// let sql = "DECLARE total STRING(3); SET total = 'four'";
-/// let error = analyze_script(&parse_script(sql)?, sql, &catalog, &options).unwrap_err();
-/// assert_eq!(error.message(), "STRING(3) has maximum length 3 but got a value with length 4");
-/// # Ok::<(), bigquerysql::Error>(())
-/// ```
+/// Analyzes a request, which may be a script, as BigQuery's dry run does, and returns the analysis
+/// of the statement whose result the request returns. There is none if the dry run ends before a
+/// step that depends on a run, such as an `IF` or a statement after a `CREATE TABLE`.
 pub fn analyze_script(
     script: &ast::Script,
     sql: &str,
@@ -117,8 +96,7 @@ struct CatalogAnalyzer<'a> {
     catalog: &'a dyn Catalog,
     /// With the variables and the temporary functions of the step.
     options: AnalyzeOptions,
-    /// What is wrong with the project of the procedure whose body the steps are, in which its
-    /// queries run.
+    /// What is wrong with the project of the procedure whose body the steps are.
     invalid_project: Option<String>,
 }
 
@@ -211,8 +189,8 @@ impl StepAnalyzer for CatalogAnalyzer<'_> {
 
 impl CatalogAnalyzer<'_> {
     fn analyze(&self, statement: &ast::Statement) -> Result<Analysis> {
-        let analysis = analyze_request(statement, self.sql, self.catalog, &self.options)?;
-        result_name_with_slash(analysis.statement())?;
+        let analysis = Request::new(statement, self.sql, self.catalog, &self.options).analyze()?;
+        check_dry_run_names(analysis.statement())?;
         Ok(analysis)
     }
 
@@ -280,14 +258,13 @@ impl CatalogAnalyzer<'_> {
             in_script_or_session: true,
             ..self.options.clone()
         };
-        let analysis =
-            analyze_request(statement, self.sql, self.catalog, &options).map_err(|error| {
-                match error.span() {
-                    Some(span) if span != create.declaration.name.span => {
-                        stored_body::function_error(error)
-                    }
-                    _ => error,
+        let analysis = Request::new(statement, self.sql, self.catalog, &options)
+            .analyze()
+            .map_err(|error| match error.span() {
+                Some(span) if span != create.declaration.name.span => {
+                    stored_body::function_error(error)
                 }
+                _ => error,
             })?;
         let r::Statement::CreateFunction(created) = analysis.into_statement() else {
             unreachable!("CREATE FUNCTION resolves to itself");

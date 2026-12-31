@@ -5,7 +5,7 @@ use bigquerysql::{AnalyzeOptions, SimpleCatalog, analyze_expression, parse_expre
 fn is_known(sql: &str) -> bool {
     let parsed = parse_expression(sql).expect("parses");
     let options = AnalyzeOptions::default();
-    let analysis = analyze_expression(&parsed, sql, &SimpleCatalog::new(), &options, None);
+    let analysis = analyze_expression(&parsed, sql, &SimpleCatalog::new(), &options, None, None);
     let analysis = analysis.unwrap_or_else(|error| panic!("{sql}: {error}"));
     let Expr::WithExpr(with) = analysis.expression() else {
         panic!("{sql} binds its operands")

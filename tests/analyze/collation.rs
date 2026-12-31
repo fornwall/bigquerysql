@@ -4,8 +4,8 @@ use bigquerysql::catalog::SimpleFunction;
 use bigquerysql::types::Collation;
 use bigquerysql::{SimpleCatalog, SimpleTable};
 
-/// The shared fixture with tables whose collations BigQuery cannot declare: `mixed` has the
-/// `und:ci` column `u`, the `binary` column `b` and the column `e`, whose collation is empty.
+/// The fixture with collations that BigQuery cannot declare: `mixed` has the `und:ci` column `u`,
+/// the `binary` column `b` and the column `e`, whose collation is empty.
 pub(crate) fn catalog() -> SimpleCatalog {
     let named = |name: &str, collation: &str| {
         columns(&format!("{name} STRING"))

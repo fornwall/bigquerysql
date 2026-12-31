@@ -11,8 +11,7 @@ use nestings::{Nesting, nest, nesting, nestings};
 const REQUIRED_KIB: usize = bigquerysql::REQUIRED_STACK_SIZE / 1024;
 const _: () = assert!(REQUIRED_KIB <= 2 * 1024);
 
-/// Runs `body` on a thread with a stack of `kib` KiB. An overflow aborts the process, after the
-/// line that names the input.
+/// Runs `body` on a stack of `kib` KiB. An overflow aborts after the line that names the input.
 fn with_stack(kib: usize, body: fn()) {
     let thread = std::thread::Builder::new().stack_size(kib * 1024);
     thread.spawn(body).unwrap().join().unwrap();
@@ -119,7 +118,7 @@ fn expressions_resolve_on_the_required_stack() {
         let sql = nest("«IF(TRUE, »1«, 0)»", 127);
         let tree = parse_expression(&sql).unwrap();
         let options = AnalyzeOptions::default();
-        let analysis = analyze_expression(&tree, &sql, &catalog(), &options, None).unwrap();
+        let analysis = analyze_expression(&tree, &sql, &catalog(), &options, None, None).unwrap();
         check_tree(&analysis.into_query());
     });
 }
@@ -243,8 +242,7 @@ fn check_parsing(nesting: &Nesting) {
     check_syntax_error(&nesting.parse(&unbalanced).unwrap_err(), &unbalanced);
 }
 
-/// Resolves the nested `template`, then with a syntax error and with an unknown column in its
-/// innermost level.
+/// Resolves the nested `template`, then with an error in its innermost level.
 fn check_analysis(template: &str, levels: usize) {
     eprintln!("resolve {template} at {levels} levels");
     let sql = nest(template, levels);

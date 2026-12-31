@@ -83,11 +83,10 @@ fn resolved(sql: &str) -> String {
     analyzed(sql).debug_string()
 }
 
-/// Analyzes `sql` through `bigquerysql::service::analyze_request`, which adds the checks BigQuery
-/// applies to a whole request.
+/// Analyzes `sql` with the checks BigQuery applies to a whole request.
 fn request(sql: &str, catalog: &dyn Catalog) -> bigquerysql::Result<Analysis> {
     let parsed = parse(sql)?;
-    bigquerysql::service::analyze_request(&parsed, sql, catalog, &AnalyzeOptions::default())
+    bigquerysql::service::Request::new(&parsed, sql, catalog, &AnalyzeOptions::default()).analyze()
 }
 
 /// Expands `50 «(»1«)»`.

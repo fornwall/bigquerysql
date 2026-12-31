@@ -51,8 +51,7 @@ fn pipe_distinct_keeps_a_value_tables_using_exclusions() {
         output_names(&format!("{joined} |> SELECT *")),
         ["b", "c", "d"]
     );
-    // DISTINCT rebuilds every name over fresh grouping columns; without the USING exclusions
-    // the star would expand `b` once per side.
+    // DISTINCT rebuilds every name; without the USING exclusions the star would have `b` twice.
     assert_eq!(
         output_names(&format!("{joined} |> DISTINCT |> SELECT *")),
         ["b", "c", "d"]

@@ -230,8 +230,7 @@ fn a_catalog_reads_a_snapshot_before_the_type_rules() {
         ",
     );
 
-    // A catalog that finds no table leaves the lookup to the scan, after the NULL, missing cast and
-    // type rules.
+    // A missing table is reported by the scan, after the NULL, missing cast and type rules.
     let missing = SnapshotReadingCatalog::answering(Ok(()));
     assert_cases(
         |sql| tree(&missing, sql),

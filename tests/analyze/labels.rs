@@ -8,8 +8,7 @@ const UPPER_KEY: &str = "Label key \"A\" has invalid characters.";
 
 #[test]
 fn a_refused_label_is_an_invalid_value() {
-    // Measured 2026-12-06: the dry run's reason is `invalid`, not `invalidQuery`, and a script
-    // step reports `Invalid value: Label key "A" has invalid characters. at [1:7]`.
+    // The dry run's reason is `invalid`, not `invalidQuery` (2026-12-06).
     let error = tree(
         &catalog(),
         "CREATE TABLE zz_lp (a INT64) OPTIONS(labels=[('A','b')])",

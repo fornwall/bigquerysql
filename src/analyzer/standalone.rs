@@ -2,8 +2,12 @@ use super::*;
 use crate::analysis::ExpressionAnalysis;
 use crate::bigquery::post_resolver::AnalysisRoot;
 
-/// `fold`, for a script, returns whether it has evaluated the resolved expression.
-pub(crate) fn analyze_expression(
+/// Analyzes an expression parsed from `src`, coerced to `assigned_to` if that is given: on its own,
+/// or as a script does if there is a `fold`.
+///
+/// `fold` returns whether it has evaluated the resolved expression. BigQuery refuses some builtin
+/// functions only in an expression of a script that it cannot evaluate up front.
+pub fn analyze_expression(
     expr: &ast::Expr,
     src: &str,
     catalog: &dyn Catalog,

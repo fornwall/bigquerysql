@@ -14,25 +14,27 @@ mod grant;
 mod output;
 mod procedure_call;
 
-pub(crate) fn analyze(
-    stmt: &ast::Statement,
-    src: &str,
+/// Analyzes a statement that [`parse`](crate::parse) returned for `sql`, as
+/// [`analyze_with`](crate::analyze_with) does.
+pub fn analyze_parsed(
+    statement: &ast::Statement,
+    sql: &str,
     catalog: &dyn Catalog,
-    analyze_options: &AnalyzeOptions,
+    options: &AnalyzeOptions,
 ) -> Result<Analysis> {
-    let mut analyzer = Analyzer::new(catalog, src, Node::Statement(stmt), analyze_options);
-    let resolved = resolve(&mut analyzer, stmt).map_err(|error| {
-        let request = Request::new(stmt, src, catalog, analyze_options);
+    let mut analyzer = Analyzer::new(catalog, sql, Node::Statement(statement), options);
+    let resolved = resolve(&mut analyzer, statement).map_err(|error| {
+        let request = Request::new(statement, sql, catalog, options);
         let error = request.error_before_analysis_or(error);
-        match stmt.kind {
+        match statement.kind {
             // BigQuery runs the statement as a script.
-            S::Call(_) | S::CreateProcedure(_) if !analyze_options.in_script_or_session => {
-                error.of_script_step(stmt.span).with_source(src)
+            S::Call(_) | S::CreateProcedure(_) if !options.in_script_or_session => {
+                error.of_script_step(statement.span).with_source(sql)
             }
             _ => error,
         }
     })?;
-    finish_analysis(&mut analyzer, resolved, src, AnalysisRoot::Statement, None)
+    finish_analysis(&mut analyzer, resolved, sql, AnalysisRoot::Statement, None)
 }
 
 pub(super) fn finish_analysis(

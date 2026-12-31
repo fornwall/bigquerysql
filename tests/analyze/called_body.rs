@@ -4,8 +4,7 @@ use bigquerysql::catalog::{ResolvedFunctionBody, SimpleFunction};
 use bigquerysql::resolved::{FunctionKind, Statement};
 use bigquerysql::{AnalyzeOptions, Error, SimpleCatalog, analyze_parsed, parse_statements};
 
-/// Analyzes the last statement of `script`, which can call the functions that the others
-/// create.
+/// Analyzes the last statement of `script`, which can call the functions before it.
 pub(crate) fn tree(script: &str) -> Result<String, Error> {
     let statements = parse_statements(script).collect::<Result<Vec<_>, _>>()?;
     let [creations @ .., call] = &statements[..] else {
