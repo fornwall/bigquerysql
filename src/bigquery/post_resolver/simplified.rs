@@ -248,7 +248,9 @@ pub(super) fn validate(stmt: &r::Statement, in_called_bodies: Vec<(Rule, String)
             let mut enclosing = ancestors.iter().filter_map(|node| node.as_expr());
             let scan = ancestors.iter().rev().find_map(|node| node.as_scan());
             let aggregation = scan.and_then(r::Scan::aggregate_base);
-            let always_returns = aggregation.is_some_and(|base| base.group_by_list.is_empty());
+            // The arguments of an aggregate call are not computed without rows, but the call is.
+            let always_returns = rule == Rule::Aggregate
+                && aggregation.is_some_and(|base| base.group_by_list.is_empty());
             findings.push(Finding {
                 rule,
                 location: Location::of(ancestors),
