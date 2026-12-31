@@ -455,14 +455,18 @@ impl<'a> Analyzer<'a> {
         let ast::OrderBy { hint, items, span } = order_by;
         let resolve_key = |analyzer: &mut Self, at: usize| {
             let item = &items[at];
-            let mut key = analyzer.resolve_window_key(&item.expr, clause, allow_ordinals, scope)?;
+            let key = analyzer.resolve_window_key(&item.expr, clause, allow_ordinals, scope)?;
             if !types::supports_ordering(key.expr.ty()) {
                 let ty = key.expr.ty().external_name();
                 let message = format!("Ordering by expressions of type {ty} is not allowed");
                 return Err(mismatch!(item.span, "{message}"));
             }
-            (key.direction, key.null_order) = (item.direction, item.null_order);
-            Ok(key)
+            let (direction, null_order) = (item.direction, item.null_order);
+            Ok(WindowKey {
+                direction,
+                null_order,
+                ..key
+            })
         };
         let resolved =
             self.resolve_window_clause(*span, hint.as_ref(), items.len(), &resolve_key)?;
@@ -732,20 +736,19 @@ impl<'a> Analyzer<'a> {
             ..
         } = analytic;
         let mut computed = Vec::new();
-        const NAMES: [(&str, &str); 2] = [
-            (PARTITION_BY_PRODUCER, "$partitionbycol"),
-            (ORDER_BY_PRODUCER, "$orderbycol"),
-        ];
-        let mut num_keys = [0, 0];
+        let mut partitioning = (PARTITION_BY_PRODUCER, "$partitionbycol", 0);
+        let mut ordering = (ORDER_BY_PRODUCER, "$orderbycol", 0);
         for group in &groups {
-            for (at, clause) in [group.partition_by, group.order_by].into_iter().enumerate() {
-                let (producer, prefix) = NAMES[at];
+            for (clause, (producer, prefix, num_keys)) in [
+                (group.partition_by, &mut partitioning),
+                (group.order_by, &mut ordering),
+            ] {
                 let Some(clause) = clause.map(|clause| &mut clauses[clause]) else {
                     continue;
                 };
                 let keys = std::mem::take(&mut clause.keys).into_iter();
                 clause.items.extend(keys.map(|key| {
-                    num_keys[at] += 1;
+                    *num_keys += 1;
                     let column_ref = match key.expr {
                         r::Expr::ColumnRef {
                             column,
@@ -755,7 +758,7 @@ impl<'a> Analyzer<'a> {
                             is_correlated,
                         },
                         expr => {
-                            let numbered = || numbered_name(prefix, num_keys[at]);
+                            let numbered = || numbered_name(prefix, *num_keys);
                             let name = key.alias.unwrap_or_else(numbered);
                             let key = self.compute_column(producer, name, expr);
                             let column = key.column.clone();

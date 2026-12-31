@@ -141,8 +141,8 @@ impl<'a> Liveness<'a> {
             }
             ancestors.pop();
             on_exit(node, &ancestors);
-            // A column that may fail for this reason is computed even if nothing reads it, in a
-            // function too.
+            // BigQuery computes a column that nothing reads if a subquery of it may return several
+            // rows and so fail, in the body of a function too.
             let takes_one_row = match node {
                 Node::Expr(r::Expr::SubqueryExpr(subquery)) => {
                     subquery.subquery_type == r::SubqueryType::Scalar

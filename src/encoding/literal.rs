@@ -136,7 +136,8 @@ mod tests {
         to_double_quoted_string_literal, to_string_literal,
     };
 
-    // As in INFORMATION_SCHEMA.TABLE_OPTIONS (2026-08-19).
+    // As in INFORMATION_SCHEMA.TABLE_OPTIONS (2026-08-19), which was not asked about a hexadecimal
+    // digit after a control character.
     #[test]
     fn the_double_quoted_rendering_never_switches_quote_character() {
         assert_eq!(to_string_literal("a\"b"), "'a\"b'");
