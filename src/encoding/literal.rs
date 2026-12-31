@@ -13,10 +13,10 @@ fn push_hex_escape(out: &mut String, b: u8) {
 pub fn c_escaped(bytes: &[u8]) -> String {
     let mut out = String::with_capacity(bytes.len());
     for b in bytes {
-        let _ = match b {
-            b' '..=b'~' | b'\n' | b'\r' | b'\t' => write!(out, "{}", b.escape_ascii()),
-            _ => write!(out, "\\{b:03o}"),
-        };
+        match b {
+            b' '..=b'~' | b'\n' | b'\r' | b'\t' => out.extend(b.escape_ascii().map(char::from)),
+            _ => _ = write!(out, "\\{b:03o}"),
+        }
     }
     out
 }
