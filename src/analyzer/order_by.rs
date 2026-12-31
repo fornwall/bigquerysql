@@ -15,37 +15,21 @@ pub(super) enum SortKey {
     Expr(r::Expr),
 }
 
-/// Whether an ORDER BY integer literal names a select-list column by position.
-#[derive(Clone, Copy)]
-pub(super) enum OrderByOrdinals {
-    Allowed,
-    /// GQL sorts only by expressions.
-    RejectedInGql,
-}
-
-pub(super) fn classify_sort_key(
-    expr: r::Expr,
-    span: Span,
-    ordinals: OrderByOrdinals,
-) -> Result<SortKey> {
-    let ordinal = match types::literal_value(&expr) {
-        None => return Ok(SortKey::Expr(expr)),
-        Some(r::Value::Int64(n)) => match ordinals {
-            OrderByOrdinals::Allowed => *n,
-            OrderByOrdinals::RejectedInGql => {
-                reject!(span, "ORDER BY ordinal is not allowed in GQL");
-            }
-        },
-        Some(_) => reject!(span, "Cannot ORDER BY literal values"),
-    };
-    if ordinal < 1 {
-        reject!(
+/// `is_gql` for an ORDER BY of GQL, where no integer literal names a column by position.
+pub(super) fn classify_sort_key(expr: r::Expr, span: Span, is_gql: bool) -> Result<SortKey> {
+    match types::literal_value(&expr) {
+        None => Ok(SortKey::Expr(expr)),
+        Some(r::Value::Int64(_)) if is_gql => {
+            reject!(span, "ORDER BY ordinal is not allowed in GQL")
+        }
+        Some(r::Value::Int64(ordinal @ 1..)) => Ok(SortKey::Ordinal(*ordinal)),
+        Some(r::Value::Int64(ordinal)) => reject!(
             span,
             "ORDER BY column number item is out of range. Column numbers must be greater than or \
              equal to one. Found : {ordinal}"
-        );
+        ),
+        Some(_) => reject!(span, "Cannot ORDER BY literal values"),
     }
-    Ok(SortKey::Ordinal(ordinal))
 }
 
 pub(super) fn reject_order_by_collate(item: &ast::OrderingExpression) -> Result<()> {
@@ -91,9 +75,9 @@ impl Analyzer<'_> {
         order_by: &ast::OrderBy,
         scope: &Scope,
         select_columns: &SharedNames,
-        ordinals: OrderByOrdinals,
+        is_gql: bool,
     ) -> Result<OrderByPlan> {
-        let keys = self.resolve_order_by_keys(order_by, scope, ordinals)?;
+        let keys = self.resolve_order_by_keys(order_by, scope, is_gql)?;
         self.finish_order_by(order_by, select_columns, keys)
     }
 
@@ -101,12 +85,12 @@ impl Analyzer<'_> {
         &mut self,
         order_by: &ast::OrderBy,
         scope: &Scope,
-        ordinals: OrderByOrdinals,
+        is_gql: bool,
     ) -> Result<Vec<SortKey>> {
         let mut keys = Vec::with_capacity(order_by.items.len());
         for item in &order_by.items {
             let expr = self.resolve_ordering_expr(&item.expr, scope)?;
-            keys.push(classify_sort_key(expr, item.span, ordinals)?);
+            keys.push(classify_sort_key(expr, item.span, is_gql)?);
         }
         Ok(keys)
     }
@@ -128,17 +112,15 @@ impl Analyzer<'_> {
                 SortKey::Ordinal(n) => {
                     let at = usize::try_from(n - 1).ok();
                     let Some(named) = at.and_then(|at| select_columns.get(at)) else {
-                        if self.expr_context.clause == PIPE_ORDER_BY {
-                            let count = select_columns.len();
-                            reject!(
-                                item.span,
-                                "ORDER BY column number exceeds input table column count: {n} vs {count}"
-                            );
-                        }
-                        reject!(
-                            item.span,
-                            "ORDER BY is out of SELECT column number range: {n}"
-                        );
+                        let count = select_columns.len();
+                        let problem = if self.expr_context.clause == PIPE_ORDER_BY {
+                            format!(
+                                "column number exceeds input table column count: {n} vs {count}"
+                            )
+                        } else {
+                            format!("is out of SELECT column number range: {n}")
+                        };
+                        reject!(item.span, "ORDER BY {problem}");
                     };
                     named.column.clone()
                 }
@@ -160,11 +142,9 @@ impl Analyzer<'_> {
             };
             reject_order_by_collate(item)?;
             types::reject_unorderable_order_by(&column.ty, item.span)?;
-            plan.items.push(order_by_item(
-                r::KeyColumnRef::local(column),
-                item.direction,
-                item.null_order.as_ref(),
-            ));
+            let (key, null_order) = (r::KeyColumnRef::local(column), item.null_order.as_ref());
+            plan.items
+                .push(order_by_item(key, item.direction, null_order));
         }
         plan.hints = self.resolve_hint(order_by.hint.as_ref())?;
         Ok(plan)

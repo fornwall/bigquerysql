@@ -72,8 +72,8 @@ use aggregate::{Aggregation, PrivacyMode};
 use analytic::AnalyticState;
 use match_recognize::Navigation;
 use order_by::{
-    ORDER_BY_PRODUCER, OrderByOrdinals, SortKey, classify_sort_key, order_by_item,
-    reject_order_by_collate, wrap_in_order_by,
+    ORDER_BY_PRODUCER, SortKey, classify_sort_key, order_by_item, reject_order_by_collate,
+    wrap_in_order_by,
 };
 pub(crate) use request::Request;
 use scope::{

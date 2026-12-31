@@ -290,7 +290,7 @@ impl Analyzer<'_> {
         scope: &Scope,
         columns: &SharedNames,
         sources: Vec<r::Expr>,
-        ordinals: OrderByOrdinals,
+        is_gql: bool,
     ) -> Result<order_by::OrderByPlan> {
         assert_eq!(sources.len(), columns.len());
         let scope = scope.with_select_aliases(columns);
@@ -309,7 +309,7 @@ impl Analyzer<'_> {
             ..ExprContext::default()
         };
         let result = self.in_context(context, |analyzer| {
-            analyzer.resolve_order_by(order_by, &scope, columns, ordinals)
+            analyzer.resolve_order_by(order_by, &scope, columns, is_gql)
         });
         self.block.aggregation = saved;
         result

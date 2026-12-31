@@ -88,7 +88,7 @@ impl Analyzer<'_> {
                      aggregate."
                 );
             }
-            match classify_sort_key(expr, item.span, OrderByOrdinals::Allowed)? {
+            match classify_sort_key(expr, item.span, false)? {
                 SortKey::Ordinal(_) => any_ordinal = true,
                 SortKey::Expr(expr) => resolved_order.push((item, expr)),
             }
@@ -131,16 +131,14 @@ impl Analyzer<'_> {
                              key."
                         );
                     }
-                    match self.aggregation().precomputed_column_of(&expr).cloned() {
-                        Some(column) => column,
-                        None => {
-                            let name = numbered_name("$orderbycol", index + 1);
-                            let computed = self.compute_column(ORDER_BY_PRODUCER, name, expr);
-                            let column = computed.column.clone();
-                            self.aggregation_mut().pre_aggregate_list.push(computed);
-                            column
-                        }
-                    }
+                    let known = self.aggregation().precomputed_column_of(&expr).cloned();
+                    known.unwrap_or_else(|| {
+                        let name = numbered_name("$orderbycol", index + 1);
+                        let computed = self.compute_column(ORDER_BY_PRODUCER, name, expr);
+                        let column = computed.column.clone();
+                        self.aggregation_mut().pre_aggregate_list.push(computed);
+                        column
+                    })
                 }
             };
             if let Some(computed) = self.aggregation().precomputed(column.id) {
@@ -150,11 +148,8 @@ impl Analyzer<'_> {
                     }
                 }
             }
-            order_by_item_list.push(order_by_item(
-                r::KeyColumnRef::local(column),
-                item.direction,
-                item.null_order.as_ref(),
-            ));
+            let (key, null_order) = (r::KeyColumnRef::local(column), item.null_order.as_ref());
+            order_by_item_list.push(order_by_item(key, item.direction, null_order));
         }
         Ok(order_by_item_list)
     }
@@ -170,15 +165,15 @@ impl Analyzer<'_> {
         if let Some(offset) = &limit_offset.offset {
             return Err(aggregate.modifier_in_arguments("OFFSET", offset.span()));
         }
-        let expr = match &limit_offset.limit.count {
-            ast::LimitCount::Expr(expr) => expr,
+        match &limit_offset.limit.count {
+            ast::LimitCount::Expr(expr) => self
+                .resolve_limit_operand(expr, &Scope::default(), "LIMIT")
+                .map(Box::new),
             ast::LimitCount::All(all) => reject!(
                 all.span,
                 "LIMIT ALL in aggregate function arguments is not supported"
             ),
-        };
-        let limit = self.resolve_limit_operand(expr, &Scope::default(), "LIMIT")?;
-        Ok(Box::new(limit))
+        }
     }
 }
 

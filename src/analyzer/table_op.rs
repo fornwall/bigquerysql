@@ -52,19 +52,14 @@ impl Analyzer<'_> {
                     "IN expression in PIVOT clause must be constant"
                 );
             }
-            let target = for_expr.expr.ty().clone();
-            let resolved = self.coerce_expr_to_type(
-                resolved,
-                &target,
-                Some(value.expr.span()),
-                &|target, found| {
-                    format!(
-                        "PIVOT IN list item must be type {target} to match the PIVOT FOR \
-                         expression; found {found}"
-                    )
-                },
-            )?;
-            pivot_value_list.push(resolved);
+            let (target, at) = (for_expr.expr.ty(), Some(value.expr.span()));
+            let message = |target: &str, found: &str| {
+                format!(
+                    "PIVOT IN list item must be type {target} to match the PIVOT FOR expression; \
+                     found {found}"
+                )
+            };
+            pivot_value_list.push(self.coerce_expr_to_type(resolved, target, at, &message)?);
         }
 
         let mut referenced = ColumnIdSet::default();
@@ -91,21 +86,18 @@ impl Analyzer<'_> {
         }
         let group_by_list = self.unreferenced_columns(GROUP_BY_PRODUCER, input_scope, &referenced);
 
-        let mut pivot_column_list =
-            Vec::with_capacity(pivot_expr_list.len().saturating_mul(pivot_value_list.len()));
-        for (value_index, (ast_value, resolved_value)) in
-            pivot.values.iter().zip(&pivot_value_list).enumerate()
-        {
-            for (expr_index, (ast_expr, resolved_expr)) in
-                pivot.exprs.iter().zip(&pivot_expr_list).enumerate()
-            {
-                let name =
-                    pivot_column_name(ast_expr, pivot.exprs.len() == 1, ast_value, resolved_value)?;
-                let column = self.new_column(PIVOT_PRODUCER, name, resolved_expr.expr.ty().clone());
+        let count = pivot_expr_list.len().saturating_mul(pivot_value_list.len());
+        let mut pivot_column_list = Vec::with_capacity(count);
+        let is_only_expr = pivot.exprs.len() == 1;
+        for (pivot_value_index, value) in pivot.values.iter().enumerate() {
+            let resolved_value = &pivot_value_list[pivot_value_index];
+            for (pivot_expr_index, expr) in pivot.exprs.iter().enumerate() {
+                let name = pivot_column_name(expr, is_only_expr, value, resolved_value)?;
+                let ty = pivot_expr_list[pivot_expr_index].expr.ty().clone();
                 pivot_column_list.push(r::PivotColumn {
-                    column,
-                    pivot_expr_index: expr_index,
-                    pivot_value_index: value_index,
+                    column: self.new_column(PIVOT_PRODUCER, name, ty),
+                    pivot_expr_index,
+                    pivot_value_index,
                 });
             }
         }
@@ -113,18 +105,16 @@ impl Analyzer<'_> {
         let mut column_list = Vec::from_iter(group_by_list.iter().map(|key| key.column.clone()));
         column_list.extend(pivot_column_list.iter().map(|pivot| pivot.column.clone()));
         let output_scope = self.table_op_scope(pivot.alias.as_ref(), &column_list);
-        Ok((
-            r::Scan::Pivot(Box::new(r::PivotScan {
-                input: r::Spine::new(input),
-                group_by_list,
-                pivot_expr_list,
-                for_expr,
-                pivot_value_list,
-                pivot_column_list,
-                column_list,
-            })),
-            output_scope,
-        ))
+        let scan = r::Scan::Pivot(Box::new(r::PivotScan {
+            input: r::Spine::new(input),
+            group_by_list,
+            pivot_expr_list,
+            for_expr,
+            pivot_value_list,
+            pivot_column_list,
+            column_list,
+        }));
+        Ok((scan, output_scope))
     }
 
     pub(super) fn resolve_unpivot(
@@ -203,10 +193,8 @@ impl Analyzer<'_> {
                 Some(label) => resolve_unpivot_label(&label.expr)?,
                 None => r::Expr::literal(r::Value::String(column_names.join("_")), Type::String),
             };
-            if unpivot_arg_list
-                .first()
-                .is_some_and(|first| first.label.ty() != label.ty())
-            {
+            let first = unpivot_arg_list.first();
+            if first.is_some_and(|first| first.label.ty() != label.ty()) {
                 return Err(mismatch!(
                     item.span,
                     "All UNPIVOT labels must be the same type; when non-string labels are present \
@@ -239,26 +227,22 @@ impl Analyzer<'_> {
 
         let projected_input_column_list =
             self.unreferenced_columns(UNPIVOT_PRODUCER, input_scope, &referenced);
-        let column_list: Vec<_> = projected_input_column_list
+        let projected = projected_input_column_list
             .iter()
-            .map(|computed| &computed.column)
-            .chain(&value_column_list)
-            .chain([&label_column])
-            .cloned()
-            .collect();
+            .map(|computed| &computed.column);
+        let column_list = projected.chain(&value_column_list).chain([&label_column]);
+        let column_list = Vec::from_iter(column_list.cloned());
         let output_scope = self.table_op_scope(unpivot.alias.as_ref(), &column_list);
-        Ok((
-            r::Scan::Unpivot(Box::new(r::UnpivotScan {
-                input: r::Spine::new(input),
-                value_column_list,
-                label_column,
-                unpivot_arg_list,
-                projected_input_column_list,
-                include_nulls: matches!(unpivot.null_filter, ast::UnpivotNullFilter::Include),
-                column_list,
-            })),
-            output_scope,
-        ))
+        let scan = r::Scan::Unpivot(Box::new(r::UnpivotScan {
+            input: r::Spine::new(input),
+            value_column_list,
+            label_column,
+            unpivot_arg_list,
+            projected_input_column_list,
+            include_nulls: matches!(unpivot.null_filter, ast::UnpivotNullFilter::Include),
+            column_list,
+        }));
+        Ok((scan, output_scope))
     }
 
     /// New columns for those of the input that a PIVOT or UNPIVOT clause does not name.
@@ -311,14 +295,14 @@ fn only_name<'a>(path: &'a ast::PathExpression, message: &str) -> Result<&'a str
 
 fn resolve_unpivot_label(expr: &ast::Expr) -> Result<r::Expr> {
     match expr {
-        ast::Expr::StringLiteral { value, .. } => Ok(r::Expr::literal(
-            r::Value::String(value.clone()),
-            Type::String,
-        )),
+        ast::Expr::StringLiteral { value, .. } => {
+            let value = r::Value::String(value.clone());
+            Ok(r::Expr::literal(value, Type::String))
+        }
         ast::Expr::IntLiteral { value, span } => {
-            let value = value
-                .and_then(|value| i64::try_from(value).ok())
-                .ok_or_else(|| invalid!(*span, "Invalid integer label for UNPIVOT clause"))?;
+            let Some(value) = value.and_then(|value| i64::try_from(value).ok()) else {
+                reject!(*span, "Invalid integer label for UNPIVOT clause");
+            };
             Ok(r::Expr::literal(r::Value::Int64(value), Type::Int64))
         }
         _ => unreachable!("the parser restricts UNPIVOT labels to string and integer literals"),

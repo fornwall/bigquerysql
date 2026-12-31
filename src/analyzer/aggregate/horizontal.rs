@@ -13,15 +13,17 @@ impl Analyzer<'_> {
         scope: &Scope,
     ) -> Result<r::Expr> {
         let span = call.span;
-        let unsupported = call.modifiers.and_then(|modifiers| {
-            match (&modifiers.group_by, &modifiers.where_clause) {
-                (Some(group_by), _) => Some((group_by.span, "multi-level aggregation")),
-                (None, Some(filter)) => Some((filter.span, "WHERE clause aggregate filtering")),
-                (None, None) => None,
-            }
-        });
-        if let Some((at, modifier)) = unsupported {
-            reject!(at, "Horizontal aggregates do not support {modifier}");
+        if let Some(group_by) = call.modifiers.and_then(|it| it.group_by.as_ref()) {
+            reject!(
+                group_by.span,
+                "Horizontal aggregates do not support multi-level aggregation"
+            );
+        }
+        if let Some(filter) = call.modifiers.and_then(|it| it.where_clause.as_ref()) {
+            reject!(
+                filter.span,
+                "Horizontal aggregates do not support WHERE clause aggregate filtering"
+            );
         }
         if self.expr_context.horizontal_aggregation == HorizontalAggregationContext::InAggregate {
             reject!(
@@ -38,22 +40,23 @@ impl Analyzer<'_> {
             analyzer.resolve_aggregate_call_unhoisted(function, call, scope)
         });
         let input = self.block.horizontal_input.take();
-        let call = result?;
-        let Some(input) = input else {
+        let aggregate = result?;
+        let Some(HorizontalAggregateInput {
+            array,
+            element_column,
+        }) = input
+        else {
             reject!(
                 span,
                 "Horizontal aggregation without an array-typed variable is not allowed. Normal \
                  vertical aggregation is not allowed in this syntactic context"
             );
         };
-        let r::Expr::AggregateFunctionCall(aggregate) = call else {
-            unreachable!("horizontal aggregate resolves an aggregate function call")
-        };
         Ok(r::Expr::ArrayAggregate(Box::new(r::ArrayAggregate {
-            array: input.array,
-            element_column: input.element_column,
+            array,
+            element_column,
             pre_aggregate_computed_column_list: own.pre_aggregate_list,
-            aggregate: r::Expr::AggregateFunctionCall(aggregate),
+            aggregate,
         })))
     }
 

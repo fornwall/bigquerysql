@@ -2,6 +2,7 @@ use super::aggregate::null_handling_modifier;
 use super::expr::call::UnresolvedCall;
 use super::expr::name::implicit_field_name;
 use super::*;
+use crate::analyzer::functions::over_clause_not_supported as no_window;
 use crate::ast::visit::Node;
 use crate::function::{Function, FunctionKind, WindowOrdering, WindowSupport};
 
@@ -191,9 +192,7 @@ impl<'a> Analyzer<'a> {
 
     fn named_window(&self, name: &str) -> Option<&Window<'a>> {
         let mut windows = self.block.analytic.named_windows.iter();
-        windows
-            .find(|(named, _)| named.eq_ignore_case(name))
-            .map(|(_, window)| window)
+        windows.find_map(|(named, window)| named.eq_ignore_case(name).then_some(window))
     }
 
     /// The keys of the window `name` of the WINDOW clause, with those that it inherits.
@@ -284,7 +283,7 @@ impl<'a> Analyzer<'a> {
             call,
             support,
             mut resolved,
-        } = self.match_windowed_call(function, call, scope)?;
+        } = self.match_windowed_call(&function, call, scope)?;
         if let Some(where_clause) = call.modifiers.and_then(|it| it.where_clause.as_ref()) {
             if resolved.function.kind() != FunctionKind::Aggregate {
                 reject!(
@@ -357,34 +356,25 @@ impl<'a> Analyzer<'a> {
     /// Matches an OVER call, leaving its window and modifiers.
     fn match_windowed_call<'p>(
         &mut self,
-        function: Function,
+        function: &Function,
         mut call: UnresolvedCall<'p>,
         scope: &Scope,
     ) -> Result<WindowedCall<'p>> {
         let builtin = match function {
-            Function::Builtin(builtin) => builtin,
-            Function::UserDefined(function) => {
-                let Some(support) = function.window else {
-                    return Err(functions::over_clause_not_supported(
-                        &Function::UserDefined(function),
-                        &call.name,
-                        call.span,
-                    ));
+            Function::Builtin(builtin) => *builtin,
+            Function::UserDefined(definition) => {
+                let Some(support) = definition.window else {
+                    return Err(no_window(function, &call.name, call.span));
                 };
                 let args = self.resolve_analytic_arguments(call.args, call.span, scope)?;
-                let resolved = self.match_user_defined_call(&function, &call, &args)?;
-                call.args.reject_alias(call.path)?;
-                return Ok(WindowedCall {
-                    support,
-                    resolved: resolved.into_analytic(call.distinct, call.error_mode),
-                    call,
-                });
+                let resolved = self.match_user_defined_call(definition, &call, &args)?;
+                return WindowedCall::new(call, support, resolved);
             }
         };
         if builtin.name().contains('.') && !builtin.is_resolvable() {
             return Err(self.unresolvable_builtin_not_found(builtin, &call, scope));
         }
-        self.reject_unusable_name(&Function::Builtin(builtin), &call, scope)?;
+        self.reject_unusable_name(function, &call, scope)?;
         if call.error_mode == r::ErrorMode::SafeErrorMode && !builtin.supports_safe_error_mode() {
             return Err(functions::safe_error_mode_not_supported(
                 &call.name, call.span,
@@ -405,13 +395,13 @@ impl<'a> Analyzer<'a> {
             let args = resolved.args;
             self.reject_analytic_arguments(&args, call.span)?;
             if builtin == BuiltinFunction::Agg {
+                let name = builtin.sql_name();
                 reject!(
                     call.span,
-                    "{} function cannot be used as an analytic function",
-                    builtin.sql_name()
+                    "{name} function cannot be used as an analytic function"
                 );
             }
-            return Err(functions::over_clause_not_supported(
+            return Err(no_window(
                 &Function::Builtin(builtin),
                 &call.name,
                 call.span,
@@ -422,12 +412,7 @@ impl<'a> Analyzer<'a> {
         // BigQuery's errors leave out that an OVER call is chained.
         matched.input.chained = false;
         let resolved = functions::resolve_call(matched, call.distinct)?;
-        call.args.reject_alias(call.path)?;
-        Ok(WindowedCall {
-            support,
-            resolved: resolved.into_analytic(call.distinct, call.error_mode),
-            call,
-        })
+        WindowedCall::new(call, support, resolved)
     }
 
     /// BigQuery resolves the arguments, though not the window, before it rejects such a call.
@@ -448,11 +433,7 @@ impl<'a> Analyzer<'a> {
             call.args.without_first()
         };
         self.resolve_analytic_arguments(args, call.span, scope)?;
-        Err(functions::over_clause_not_supported(
-            &Function::Builtin(form),
-            form.name(),
-            call.span,
-        ))
+        Err(no_window(&Function::Builtin(form), form.name(), call.span))
     }
 
     fn resolve_window_partition_by(
@@ -466,13 +447,13 @@ impl<'a> Analyzer<'a> {
         self.resolve_window_clause(*span, hint.as_ref(), exprs.len(), &|analyzer, at| {
             let expr = &exprs[at];
             let key = analyzer.resolve_window_key(expr, clause, allow_ordinals, scope)?;
-            match types::unpartitionable_description(key.expr.ty()) {
-                None => Ok(key),
-                Some(what) => Err(mismatch!(
+            if let Some(what) = types::unpartitionable_description(key.expr.ty()) {
+                return Err(mismatch!(
                     expr.span(),
                     "Partitioning by expressions of type {what} is not allowed"
-                )),
+                ));
             }
+            Ok(key)
         })
     }
 
@@ -664,10 +645,10 @@ impl<'a> Analyzer<'a> {
                 (_, None) => unreachable!("the parser reads the offset of an OFFSET boundary"),
             };
         let at = boundary.span;
-        let resolved =
-            self.resolve_expr_in(self.window_operand_context("window frame"), offset, scope)?;
+        let context = self.window_operand_context("window frame");
+        let resolved = self.resolve_expr_in(context, offset, scope)?;
         if !matches!(
-            resolved,
+            &resolved,
             r::Expr::Literal { .. } | r::Expr::Parameter { .. }
         ) {
             reject!(
@@ -692,19 +673,12 @@ impl<'a> Analyzer<'a> {
             let message = mismatch(&target.short_type_name(), &ty.short_type_name());
             return Err(mismatch!(offset.span(), "{message}"));
         }
-        match &coerced {
-            r::Expr::Literal {
-                value: r::Value::Null,
-                ..
-            } => {
-                reject!(at, "Window framing expression cannot be NULL");
-            }
-            r::Expr::Literal { value, .. } if is_negative(value) => reject!(
-                at,
-                "Window framing expression cannot evaluate to a negative value"
-            ),
-            _ => Ok(framed(coerced)),
-        }
+        let refused = match &coerced {
+            _ if coerced.is_null_literal() => "be NULL",
+            r::Expr::Literal { value, .. } if is_negative(value) => "evaluate to a negative value",
+            _ => return Ok(framed(coerced)),
+        };
+        reject!(at, "Window framing expression cannot {refused}")
     }
 
     /// Resolves QUALIFY over the rows. `None` stands for an error that comes after those of the
@@ -779,22 +753,20 @@ impl<'a> Analyzer<'a> {
             ..
         } = std::mem::take(&mut self.block.analytic);
         let mut computed = Vec::new();
-        let (mut num_partitioning, mut num_ordering) = (0, 0);
+        const NAMES: [(&str, &str); 2] = [
+            (PARTITION_BY_PRODUCER, "$partitionbycol"),
+            (ORDER_BY_PRODUCER, "$orderbycol"),
+        ];
+        let mut num_keys = [0, 0];
         for group in &groups {
-            for (clause, producer, num_keys) in [
-                (
-                    group.partition_by,
-                    PARTITION_BY_PRODUCER,
-                    &mut num_partitioning,
-                ),
-                (group.order_by, ORDER_BY_PRODUCER, &mut num_ordering),
-            ] {
+            for (at, clause) in [group.partition_by, group.order_by].into_iter().enumerate() {
+                let (producer, prefix) = NAMES[at];
                 let Some(clause) = clause.map(|clause| &mut clauses[clause]) else {
                     continue;
                 };
                 let keys = std::mem::take(&mut clause.keys).into_iter();
                 clause.items.extend(keys.map(|key| {
-                    *num_keys += 1;
+                    num_keys[at] += 1;
                     let column_ref = match key.expr {
                         r::Expr::ColumnRef {
                             column,
@@ -804,14 +776,12 @@ impl<'a> Analyzer<'a> {
                             is_correlated,
                         },
                         expr => {
-                            let prefix = match producer {
-                                PARTITION_BY_PRODUCER => "$partitionbycol",
-                                _ => "$orderbycol",
-                            };
-                            let name =
-                                (key.alias).unwrap_or_else(|| numbered_name(prefix, *num_keys));
-                            computed.push(self.compute_column(producer, name, expr));
-                            r::KeyColumnRef::local(computed[computed.len() - 1].column.clone())
+                            let numbered = || numbered_name(prefix, num_keys[at]);
+                            let name = key.alias.unwrap_or_else(numbered);
+                            let key = self.compute_column(producer, name, expr);
+                            let column = key.column.clone();
+                            computed.push(key);
+                            r::KeyColumnRef::local(column)
                         }
                     };
                     order_by_item(column_ref, key.direction, key.null_order.as_ref())
@@ -832,10 +802,8 @@ impl<'a> Analyzer<'a> {
             }),
             analytic_function_list: group.calls,
         };
-        (
-            wrap_in_project(input, computed),
-            groups.into_iter().map(resolved).collect(),
-        )
+        let groups = groups.into_iter().map(resolved).collect();
+        (wrap_in_project(input, computed), groups)
     }
 }
 
@@ -844,6 +812,22 @@ struct WindowedCall<'a> {
     call: UnresolvedCall<'a>,
     support: WindowSupport,
     resolved: r::AnalyticCall,
+}
+
+impl<'a> WindowedCall<'a> {
+    fn new(
+        call: UnresolvedCall<'a>,
+        support: WindowSupport,
+        resolved: functions::ResolvedCall,
+    ) -> Result<Self> {
+        call.args.reject_alias(call.path)?;
+        let resolved = resolved.into_analytic(call.distinct, call.error_mode);
+        Ok(WindowedCall {
+            call,
+            support,
+            resolved,
+        })
+    }
 }
 
 fn qualify_context(stage: Stage) -> ExprContext {
@@ -865,11 +849,8 @@ fn check_window_support(
 ) -> Result<()> {
     let function = &call.function;
     let reject = |at: Span, problem: &str| {
-        Err(invalid!(
-            at,
-            "{problem} for analytic function {}",
-            function.name()
-        ))
+        let name = function.name();
+        Err(invalid!(at, "{problem} for analytic function {name}"))
     };
     match &window.order_by {
         None if support.ordering == WindowOrdering::Required => {
@@ -894,29 +875,19 @@ fn check_window_support(
             "DISTINCT function call with no arguments not possible"
         );
     }
-    aggregate::reject_ungroupable_distinct_argument(
-        &call.args,
-        "Analytic aggregate functions",
-        span,
-    )?;
+    let functions = "Analytic aggregate functions";
+    aggregate::reject_ungroupable_distinct_argument(&call.args, functions, span)?;
     if function.kind() != FunctionKind::Aggregate
         || matches!(function, Function::Builtin(function) if !function.definition().distinct)
     {
         return reject(span, "DISTINCT is not allowed");
     }
-    if let Some(order_by) = &window.order_by {
-        reject!(
-            order_by.span,
-            "Window ORDER BY is not allowed if DISTINCT is specified"
-        );
-    }
-    if let Some(frame) = &window.frame {
-        reject!(
-            frame.span,
-            "Window framing clause is not allowed if DISTINCT is specified"
-        );
-    }
-    Ok(())
+    let (at, clause) = match (window.order_by, window.frame) {
+        (Some(order_by), _) => (order_by.span, "Window ORDER BY"),
+        (None, Some(frame)) => (frame.span, "Window framing clause"),
+        (None, None) => return Ok(()),
+    };
+    reject!(at, "{clause} is not allowed if DISTINCT is specified")
 }
 
 fn default_frame(has_order_by: bool) -> r::WindowFrame {
@@ -930,57 +901,39 @@ fn default_frame(has_order_by: bool) -> r::WindowFrame {
 }
 
 fn validate_frame_size(ast_frame: &ast::WindowFrame, frame: &r::WindowFrame) -> Result<()> {
+    use ast::BoundaryType::{
+        CurrentRow, OffsetFollowing, OffsetPreceding, UnboundedFollowing, UnboundedPreceding,
+    };
     let start_at = ast_frame.start.span;
     let end_at = ast_frame.end.as_ref().map(|e| e.span);
     let (start, end) = (frame.start.boundary_type(), frame.end.boundary_type());
-    match start {
-        ast::BoundaryType::UnboundedFollowing => {
-            reject!(
-                start_at,
-                "Starting window framing expression cannot be UNBOUNDED FOLLOWING"
-            );
-        }
-        ast::BoundaryType::CurrentRow if end == ast::BoundaryType::OffsetPreceding => {
-            reject!(
-                end_at,
-                "Starting window framing expression cannot be {} when the ending window framing \
-                 expression is {}",
-                start.label(),
-                end.label()
-            );
-        }
-        ast::BoundaryType::OffsetFollowing => {
-            if end_at.is_none() {
-                reject!(
-                    start_at,
-                    "Starting window framing expression cannot be {} because the implicit ending \
-                     window framing expression is {}",
-                    start.label(),
-                    end.label()
-                );
-            }
-            if matches!(
-                end,
-                ast::BoundaryType::OffsetPreceding | ast::BoundaryType::CurrentRow
-            ) {
-                reject!(
-                    end_at,
-                    "Ending window framing expression cannot be {} when the starting window \
-                     framing expression is {}",
-                    end.label(),
-                    start.label()
-                );
-            }
-        }
-        _ => {}
-    }
-    if end == ast::BoundaryType::UnboundedPreceding {
-        reject!(
+    let (first, last) = (start.label(), end.label());
+    match (start, end) {
+        (UnboundedFollowing, _) => reject!(
+            start_at,
+            "Starting window framing expression cannot be UNBOUNDED FOLLOWING"
+        ),
+        (CurrentRow, OffsetPreceding) => reject!(
+            end_at,
+            "Starting window framing expression cannot be {first} when the ending window framing \
+             expression is {last}"
+        ),
+        (OffsetFollowing, _) if end_at.is_none() => reject!(
+            start_at,
+            "Starting window framing expression cannot be {first} because the implicit ending \
+             window framing expression is {last}"
+        ),
+        (OffsetFollowing, OffsetPreceding | CurrentRow) => reject!(
+            end_at,
+            "Ending window framing expression cannot be {last} when the starting window framing \
+             expression is {first}"
+        ),
+        (_, UnboundedPreceding) => reject!(
             end_at,
             "Ending window framing expression cannot be UNBOUNDED PRECEDING"
-        );
+        ),
+        _ => Ok(()),
     }
-    Ok(())
 }
 
 fn is_negative(value: &r::Value) -> bool {

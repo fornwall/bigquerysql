@@ -102,18 +102,14 @@ impl Analyzer<'_> {
                     );
                 }
                 if self.open_aggregation().is_some_and(|agg| agg.has_group_by) {
-                    let argument = resolved.args.last();
-                    let argument = argument.expect("GROUPING requires one argument");
-                    return self.finish_grouping_call(call.span, argument);
+                    return self.finish_grouping_call(call.span, &resolved.args[0]);
                 }
             }
             if self.privacy_mode() == Some(PrivacyMode::DifferentialPrivacy)
                 && !is_differential_privacy_form
             {
-                self.deferred_errors.defer(
-                    Before::Rules,
-                    unsupported_in_differential_privacy(&aggregate),
-                );
+                let error = unsupported_in_differential_privacy(&aggregate);
+                self.deferred_errors.defer(Before::Rules, error);
             }
         }
         resolved.hint_list = call.hint_list;
@@ -141,11 +137,11 @@ impl Analyzer<'_> {
 
         let has_analytic_argument = self.num_analytic_functions() > aggregate.before.analytic;
         if !self.expr_context.allows_aggregation && !has_analytic_argument {
+            let name = functions::sql_name(function, &call.name);
+            let clause = self.expr_context.error_clause();
             reject!(
                 call.span,
-                "Aggregate function {} not allowed in {}",
-                functions::sql_name(function, &call.name),
-                self.expr_context.error_clause()
+                "Aggregate function {name} not allowed in {clause}"
             );
         }
         if call.distinct
@@ -247,10 +243,10 @@ impl Analyzer<'_> {
         let Some(where_clause) = &aggregate.modifiers.where_clause else {
             return Ok(None);
         };
-        self.in_aggregate_arguments(|analyzer| {
+        let filter = self.in_aggregate_arguments(|analyzer| {
             analyzer.resolve_aggregate_where_modifier(where_clause, aggregate.scope)
-        })
-        .map(Some)
+        });
+        filter.map(Some)
     }
 
     /// BigQuery inlines a SQL aggregate with no modifier but WHERE, and DISTINCT alongside that.
@@ -259,11 +255,11 @@ impl Analyzer<'_> {
         aggregate: &ModifiedAggregate<'_>,
     ) -> Result<Option<Box<r::Expr>>> {
         let (call, modifiers) = (aggregate.call, aggregate.modifiers);
+        let (name, span) = (&call.name, call.span);
         let cannot_inline = |modifier: &str| {
             invalid!(
-                call.span,
-                "SQL function inliner cannot inline aggregate function {} with {modifier} modifier",
-                call.name
+                span,
+                "SQL function inliner cannot inline aggregate function {name} with {modifier} modifier"
             )
         };
         if call.error_mode == r::ErrorMode::SafeErrorMode {
@@ -287,24 +283,24 @@ impl Analyzer<'_> {
         let where_expr = self.resolve_aggregate_where(aggregate)?;
         self.reject_calls_nested_in_aggregate(aggregate)?;
         if where_expr.is_some() {
-            let modifier = if call.distinct {
+            let error = cannot_inline(if call.distinct {
                 "DISTINCT"
             } else {
                 "WHERE filter"
-            };
-            self.deferred_errors
-                .defer(Before::Rules, cannot_inline(modifier));
+            });
+            self.deferred_errors.defer(Before::Rules, error);
         }
         Ok(where_expr)
     }
 
     fn resolved_call_counts(&self) -> ResolvedCallCounts {
-        let aggregation = self.open_aggregation();
-        let measure = self.graph_measure.as_ref();
+        let counted = |agg: &Aggregation| agg.aggregate_list.len() + agg.grouping_call_list.len();
+        let measured = self
+            .graph_measure
+            .as_ref()
+            .map_or(0, |measure| measure.aggregates);
         ResolvedCallCounts {
-            aggregates: aggregation.map_or(0, |agg| {
-                agg.aggregate_list.len() + agg.grouping_call_list.len()
-            }) + measure.map_or(0, |measure| measure.aggregates),
+            aggregates: self.open_aggregation().map_or(0, counted) + measured,
             analytic: self.num_analytic_functions(),
         }
     }
@@ -368,17 +364,16 @@ impl Analyzer<'_> {
             let at = aggregates.position(|computed| computed.column.id == id);
             let at = at.expect("a provisional GROUPING call is in aggregate_list");
             let call = agg.aggregate_list[at].expr.as_aggregate_call();
-            let argument = call.and_then(|call| call.args.last());
-            let key = argument.and_then(|argument| agg.key_of_grouping_call(argument));
-            if let Some(key) = key.cloned() {
-                let output = self.add_grouping_call(key);
-                let agg = self.aggregation_mut();
+            let key = call
+                .and_then(|call| agg.key_of_grouping_call(&call.args[0]))
+                .cloned();
+            let output = key.map(|key| self.add_grouping_call(key));
+            let agg = self.aggregation_mut();
+            if let Some(output) = output {
                 agg.aggregate_list.remove(at);
                 agg.grouped.insert(id, output);
             } else {
-                self.aggregation_mut()
-                    .provisional_grouping_calls
-                    .push((id, span));
+                agg.provisional_grouping_calls.push((id, span));
             }
         }
     }
@@ -553,19 +548,17 @@ fn under_privacy_mode(
 }
 
 fn unsupported_in_differential_privacy(aggregate: &ModifiedAggregate<'_>) -> Error {
-    let name = &aggregate.call.name;
+    let UnresolvedCall { name, span, .. } = aggregate.call;
+    if let Some(modifier) = grouping_or_filter_modifier(aggregate.modifiers) {
+        return invalid!(
+            *span,
+            "Differential Privacy Aggregation does not support aggregate functions with {modifier} \
+             modifiers"
+        );
+    }
+    let name = crate::function::bare_function_name(name).to_upper();
     invalid!(
-        aggregate.call.span,
-        "{}",
-        match grouping_or_filter_modifier(aggregate.modifiers) {
-            Some(modifier) => format!(
-                "Differential Privacy Aggregation does not support aggregate functions with \
-                 {modifier} modifiers"
-            ),
-            None => format!(
-                "Unsupported function in DIFFERENTIAL_PRIVACY clause: {}",
-                crate::function::bare_function_name(name).to_upper()
-            ),
-        }
+        *span,
+        "Unsupported function in DIFFERENTIAL_PRIVACY clause: {name}"
     )
 }

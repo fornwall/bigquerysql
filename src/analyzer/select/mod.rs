@@ -116,14 +116,6 @@ impl SelectKind {
         self.graph_operator().is_some()
     }
 
-    const fn ordinals(self) -> OrderByOrdinals {
-        if self.is_graph() {
-            OrderByOrdinals::RejectedInGql
-        } else {
-            OrderByOrdinals::Allowed
-        }
-    }
-
     /// Whether the input's columns stay ahead of the list's own.
     pub(super) const fn keeps_input_columns(self) -> bool {
         matches!(self, Self::PipeExtend | Self::PipeWindow)
@@ -134,15 +126,12 @@ impl SelectKind {
         self.keeps_input_columns() || matches!(self, Self::PipeAggregate)
     }
 
-    /// The producer of the columns of a DISTINCT, and what is wrong with a type it cannot group.
+    /// The producer of the columns of a DISTINCT, and how errors name that.
     const fn distinct(self) -> (&'static str, &'static str) {
         match self {
-            Self::GraphReturn => (
-                graph::GRAPH_TABLE_PRODUCER,
-                "cannot be used in RETURN DISTINCT",
-            ),
-            Self::GraphWith => ("$distinct", "cannot be used in WITH DISTINCT"),
-            _ => ("$distinct", "cannot be used in SELECT DISTINCT"),
+            Self::GraphReturn => (graph::GRAPH_TABLE_PRODUCER, "RETURN DISTINCT"),
+            Self::GraphWith => ("$distinct", "WITH DISTINCT"),
+            _ => ("$distinct", "SELECT DISTINCT"),
         }
     }
 
@@ -260,13 +249,8 @@ impl<'a> SelectItem<'a> {
     }
 
     pub(super) fn calls_group_by_modifiers(&self) -> bool {
-        matches!(
-            self.kind,
-            SelectItemKind::Expr {
-                group_by_modifier_calls: Some(_),
-                ..
-            }
-        )
+        matches!(&self.kind, SelectItemKind::Expr { group_by_modifier_calls, .. }
+            if group_by_modifier_calls.is_some())
     }
 
     pub(super) fn span(&self) -> Span {
@@ -279,13 +263,8 @@ impl<'a> SelectItem<'a> {
 
 /// What an expression with an aggregate with GROUP BY modifiers calls, read from its syntax.
 pub(super) fn group_by_modifier_calls(expr: &ast::Expr, src: &str) -> Option<CallKinds> {
-    if !expr
-        .span()
-        .text(src)
-        .as_bytes()
-        .windows(b"group".len())
-        .any(|window| window.eq_ignore_ascii_case(b"group"))
-    {
+    let mut words = expr.span().text(src).as_bytes().windows(b"group".len());
+    if !words.any(|word| word.eq_ignore_ascii_case(b"group")) {
         return None;
     }
     let mut has_group_by_modifiers = false;
@@ -347,10 +326,10 @@ pub(super) fn output_name(
     expr: &ast::Expr,
     index: usize,
 ) -> Arc<str> {
-    alias.or_else(|| implicit_field_name(expr)).map_or_else(
-        || numbered_name("$col", index + 1),
-        |name| Arc::clone(&name.name),
-    )
+    match alias.or_else(|| implicit_field_name(expr)) {
+        Some(name) => Arc::clone(&name.name),
+        None => numbered_name("$col", index + 1),
+    }
 }
 
 /// Whether a GQL output column needs no alias: only a path does, unlike in SQL.
@@ -461,10 +440,8 @@ impl Analyzer<'_> {
         if input.kind == SelectKind::ModelTransform {
             self.check_model_columns(select, &output)?;
         }
-        input.scan = wrap_in_project(
-            input.scan,
-            std::mem::take(&mut self.block.before_aggregation),
-        );
+        let computed = std::mem::take(&mut self.block.before_aggregation);
+        input.scan = wrap_in_project(input.scan, computed);
         if let Some(mode) = privacy_mode {
             reject_privacy_query_without_grouping(select, mode, self.aggregates())?;
         }
@@ -474,31 +451,23 @@ impl Analyzer<'_> {
     }
 
     fn check_model_columns(&self, select: &ast::Select, output: &SelectOutput<'_>) -> Result<()> {
-        let has_partitions = Node::Select(select).descendants().any(
-            |node| matches!(node, Node::WindowSpecification(window) if window.partition_by.is_some()),
-        );
+        let mut nodes = Node::Select(select).descendants();
+        let has_partitions = nodes.any(|node| {
+            matches!(node, Node::WindowSpecification(window) if window.partition_by.is_some())
+        });
         let mut names = NameSet::default();
         for (item, named) in output.items.iter().zip(&output.columns) {
-            let at = item.span();
-            if is_internal_alias(&named.name) {
-                reject!(
-                    at,
-                    "Anonymous columns are disallowed in TRANSFORM clause. Please provide a column name"
-                );
-            }
-            if !names.insert(&named.name) {
-                reject!(
-                    at,
-                    "Duplicate column aliases are disallowed in TRANSFORM clause"
-                );
-            }
-            if has_partitions && self.column_calls(&named.column).analytic {
-                reject!(
-                    at,
-                    "Analytic functions with a non-empty OVER() clause are disallowed in the \
-                     TRANSFORM clause"
-                );
-            }
+            let problem = if is_internal_alias(&named.name) {
+                "Anonymous columns are disallowed in TRANSFORM clause. Please provide a column name"
+            } else if !names.insert(&named.name) {
+                "Duplicate column aliases are disallowed in TRANSFORM clause"
+            } else if has_partitions && self.column_calls(&named.column).analytic {
+                "Analytic functions with a non-empty OVER() clause are disallowed in the TRANSFORM \
+                 clause"
+            } else {
+                continue;
+            };
+            reject!(item.span(), "{problem}");
         }
         Ok(())
     }
@@ -561,13 +530,13 @@ impl Analyzer<'_> {
     ) -> Result<Vec<SelectItem<'s>>> {
         let mut items = Vec::with_capacity(select.select_list.len());
         // The items before the last one that may hold a subquery.
+        let mut listed = select.select_list.iter();
         let earlier_columns = match input.kind {
-            SelectKind::Query | SelectKind::QueryWithoutFrom => {
-                (select.select_list.iter()).rposition(|column| !is_star_or_path(column))
-            }
-            _ => None,
+            SelectKind::Query | SelectKind::QueryWithoutFrom => listed
+                .rposition(|column| !is_star_or_path(column))
+                .unwrap_or(0),
+            _ => 0,
         };
-        let earlier_columns = earlier_columns.unwrap_or(0);
         self.block.earlier_items.reserve_exact(earlier_columns);
         for (index, column) in select.select_list.iter().enumerate() {
             let before = items.len();
@@ -759,10 +728,8 @@ impl Analyzer<'_> {
         if item.calls_group_by_modifiers() {
             return Ok(());
         }
-        match kind.missing_call(self.select_item_calls(item)) {
-            Some(message) => Err(invalid!(item.span(), "{message}")),
-            None => Ok(()),
-        }
+        let message = kind.missing_call(self.select_item_calls(item));
+        message.map_or(Ok(()), |message| Err(invalid!(item.span(), "{message}")))
     }
 
     /// Adds the scans of the clauses after the select list, which resolved to `output`.
@@ -822,23 +789,19 @@ impl Analyzer<'_> {
 
         if select.distinct {
             scan = wrap_in_project(scan, std::mem::take(&mut exprs));
-            let (producer, problem) = kind.distinct();
-            let (distinct, distinct_columns) =
-                self.distinct_aggregate(scan, &columns, producer, problem, &|at| items[at].span())?;
-            scan = distinct;
-            columns = distinct_columns;
-            order = order_by
-                .map(|order_by| {
-                    let ordinals = kind.ordinals();
-                    self.resolve_order_by_after_distinct(
-                        order_by,
-                        scope,
-                        &columns,
-                        distinct_sources,
-                        ordinals,
-                    )
-                })
-                .transpose()?;
+            let (producer, clause) = kind.distinct();
+            let problem = format!("cannot be used in {clause}");
+            (scan, columns) =
+                self.distinct_aggregate(scan, &columns, producer, &problem, &|at| {
+                    items[at].span()
+                })?;
+            if let Some(order_by) = order_by {
+                let (sources, is_gql) = (distinct_sources, kind.is_graph());
+                order =
+                    Some(self.resolve_order_by_after_distinct(
+                        order_by, scope, &columns, sources, is_gql,
+                    )?);
+            }
         }
 
         let column_list = || columns_of(&columns);
@@ -880,14 +843,12 @@ impl Analyzer<'_> {
             // That an aggregate call may not be here is an error after those of its arguments.
             aggregation.pre_scope = over_list();
         }
-        let having = match &select.having {
-            Some(having) => Some(self.resolve_having(having, &over_list())?),
-            None => None,
-        };
-        let qualify = match &select.qualify {
-            Some(qualify) => Some(self.resolve_qualify(qualify, &over_list(), over_rows)?),
-            None => None,
-        };
+        let having = (select.having.as_ref())
+            .map(|having| self.resolve_having(having, &over_list()))
+            .transpose()?;
+        let qualify = (select.qualify.as_ref())
+            .map(|qualify| self.resolve_qualify(qualify, &over_list(), over_rows))
+            .transpose()?;
         let Some(order_by) = order_by else {
             return Ok((having, qualify, None));
         };
@@ -898,7 +859,7 @@ impl Analyzer<'_> {
             ..ExprContext::with_inline_windows("ORDER BY clause")
         };
         let plan = self.in_context(context, |a| {
-            a.resolve_order_by(order_by, &over_list(), columns, kind.ordinals())
+            a.resolve_order_by(order_by, &over_list(), columns, kind.is_graph())
         })?;
         if !aggregating && self.aggregates() {
             reject!(
@@ -950,19 +911,17 @@ impl Analyzer<'_> {
 
         let column_list: Vec<_> = group_by_list.iter().map(|key| key.column.clone()).collect();
         self.recorded_column_access.extend(&column_list);
-        Ok((
-            r::Scan::Aggregate(Box::new(r::AggregateScan {
-                hint_list: Vec::new(),
-                input: r::Spine::new(input),
-                base: r::AggregateBase {
-                    group_by_list,
-                    aggregate_list: Vec::new(),
-                    grouping_set_list: Vec::new(),
-                    grouping_call_list: Vec::new(),
-                    column_list,
-                },
-            })),
-            shared_names(remapped),
-        ))
+        let scan = r::Scan::Aggregate(Box::new(r::AggregateScan {
+            hint_list: Vec::new(),
+            input: r::Spine::new(input),
+            base: r::AggregateBase {
+                group_by_list,
+                aggregate_list: Vec::new(),
+                grouping_set_list: Vec::new(),
+                grouping_call_list: Vec::new(),
+                column_list,
+            },
+        }));
+        Ok((scan, shared_names(remapped)))
     }
 }

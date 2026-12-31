@@ -59,12 +59,8 @@ impl PrivacyMode {
     }
 
     pub(super) fn of_keyword(keyword: &str) -> Option<PrivacyMode> {
-        [
-            PrivacyMode::DifferentialPrivacy,
-            PrivacyMode::AggregationThreshold,
-        ]
-        .into_iter()
-        .find(|mode| keyword.eq_ignore_case(mode.keyword()))
+        let mut modes = [Self::DifferentialPrivacy, Self::AggregationThreshold].into_iter();
+        modes.find(|mode| keyword.eq_ignore_case(mode.keyword()))
     }
 }
 
@@ -181,9 +177,8 @@ impl Aggregation {
     /// The precomputed column that `expr` repeats the definition of.
     fn precomputed_column_of(&self, expr: &r::Expr) -> Option<&r::ResolvedColumn> {
         let mut columns = self.pre_aggregate_list.iter();
-        columns
-            .find(|computed| same_expression_for_group_by(expr, &computed.expr))
-            .map(|computed| &computed.column)
+        let found = columns.find(|computed| same_expression_for_group_by(expr, &computed.expr));
+        found.map(|computed| &computed.column)
     }
 
     pub(super) fn produces(&self, id: usize) -> bool {
@@ -195,11 +190,10 @@ impl Aggregation {
         id: usize,
         names: &[ast::Identifier],
     ) -> Option<(&r::ResolvedColumn, usize)> {
-        self.grouped_paths
-            .iter()
-            .filter(|(base, path, _)| {
-                *base == id && starts_with_names(names.iter().map(ast::Identifier::as_str), path)
-            })
+        let names = names.iter().map(ast::Identifier::as_str);
+        let paths = self.grouped_paths.iter();
+        paths
+            .filter(|(base, path, _)| *base == id && starts_with_names(names.clone(), path))
             .max_by_key(|(_, path, _)| path.len())
             .map(|(_, path, post)| (post, path.len()))
     }
@@ -227,11 +221,9 @@ impl Aggregation {
         let hint_list = std::mem::take(&mut self.hints);
         // The sort key of an aggregate after the select list may read what an item computes.
         let reads_an_item = |computed: &r::ComputedColumn| {
+            let read = r::visit::Node::Expr(&computed.expr).columns_read(|_| {});
             *computed.column.table_name == *ORDER_BY_PRODUCER
-                && r::visit::Node::Expr(&computed.expr)
-                    .columns_read(|_| {})
-                    .iter()
-                    .any(|column| self.precomputed(column.id).is_some())
+                && (read.iter()).any(|column| self.precomputed(column.id).is_some())
         };
         let first = self.pre_aggregate_list.iter().position(reads_an_item);
         let keys = first.map(|at| self.pre_aggregate_list.split_off(at));
@@ -307,11 +299,10 @@ impl Analyzer<'_> {
     }
 
     fn aggregation_column_producer(&self, default: &'static str) -> &'static str {
-        if self.aggregating_graph_operator().is_some() {
-            graph::GRAPH_TABLE_PRODUCER
-        } else {
-            default
-        }
+        let graph_producer = self
+            .aggregating_graph_operator()
+            .map(|_| graph::GRAPH_TABLE_PRODUCER);
+        graph_producer.unwrap_or(default)
     }
 
     fn add_group_key(
@@ -334,8 +325,7 @@ impl Analyzer<'_> {
         let aggregation = self.aggregation_mut();
         for column in columns {
             aggregation.column_ids.insert(column.id);
-            let source = column_producing_expr_through_projects(input, column);
-            if let Some(source) = source {
+            if let Some(source) = column_producing_expr_through_projects(input, column) {
                 aggregation.record_grouped_path(source, column.clone());
             }
         }
@@ -462,11 +452,11 @@ fn validate_aggregate_and_analytic_support(
     } else {
         return Ok(());
     };
-    Err(invalid!(
+    let clause = context.error_clause();
+    reject!(
         at,
-        "Column {name} contains {contents}, which is not allowed in {}",
-        context.error_clause()
-    ))
+        "Column {name} contains {contents}, which is not allowed in {clause}"
+    )
 }
 
 /// Whether `expr` is a column or argument, or a field of one, that no enclosing query produces.
@@ -486,11 +476,9 @@ fn any_operand(expr: &r::Expr, test: &mut dyn FnMut(&r::Expr) -> bool) -> bool {
         r::Expr::AggregateFunctionCall(call) => call.args.iter().any(test),
         r::Expr::AnalyticFunctionCall(call) => call.args.iter().any(test),
         r::Expr::ArrayAggregate(array) => {
+            let mut computed = array.pre_aggregate_computed_column_list.iter();
             test(&array.array)
-                || array
-                    .pre_aggregate_computed_column_list
-                    .iter()
-                    .any(|computed| test(&computed.expr))
+                || computed.any(|computed| test(&computed.expr))
                 || test(&array.aggregate)
         }
         r::Expr::Cast { expr, format, .. } => {
@@ -502,10 +490,8 @@ fn any_operand(expr: &r::Expr, test: &mut dyn FnMut(&r::Expr) -> bool) -> bool {
         r::Expr::GetStructField { expr, .. } | r::Expr::GetJsonField { expr, .. } => test(expr),
         r::Expr::GraphGetElementProperty(property) => test(&property.expr),
         r::Expr::WithExpr(with) => {
-            with.assignment_list
-                .iter()
-                .any(|assignment| test(&assignment.expr))
-                || test(&with.expr)
+            let mut assigned = with.assignment_list.iter();
+            assigned.any(|assignment| test(&assignment.expr)) || test(&with.expr)
         }
         r::Expr::SubqueryExpr(subquery) => subquery.in_expr.as_deref().is_some_and(test),
         r::Expr::ColumnRef { .. }

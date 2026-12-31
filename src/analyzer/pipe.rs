@@ -14,11 +14,10 @@ impl Analyzer<'_> {
         let outer_count = self.with_clauses.subqueries.len();
         let mut pending_with = Vec::new();
         self.dropped_an_alias |= !operators.is_empty();
-        let resolved = operators
-            .iter()
-            .try_fold((scan, scope), |(scan, scope), operator| {
-                self.resolve_pipe_operator(scan, scope, operator, &mut pending_with)
-            });
+        let mut operators = operators.iter();
+        let resolved = operators.try_fold((scan, scope), |(scan, scope), operator| {
+            self.resolve_pipe_operator(scan, scope, operator, &mut pending_with)
+        });
         self.with_clauses.subqueries.truncate(outer_count);
         let (mut scan, scope) = resolved?;
         for (with, entries) in pending_with.into_iter().rev() {
@@ -142,7 +141,7 @@ impl Analyzer<'_> {
         let context = ExprContext::with_inline_windows(order_by::PIPE_ORDER_BY);
         let names = Rc::clone(&scope.columns);
         let plan = self.in_context(context, |a| {
-            a.resolve_order_by(order_by, &scope, &names, OrderByOrdinals::Allowed)
+            a.resolve_order_by(order_by, &scope, &names, false)
         })?;
         let column_list = scan.column_list().to_vec();
         let scan = self.finish_analytic(scan);
@@ -188,13 +187,9 @@ impl Analyzer<'_> {
         scope: Scope,
         at: Span,
     ) -> Result<(r::Scan, Scope)> {
-        let (scan, remapped) = self.distinct_aggregate(
-            scan,
-            &scope.columns,
-            PIPE_DISTINCT_PRODUCER,
-            "is not supported in pipe DISTINCT",
-            &|_| at,
-        )?;
+        let (columns, problem) = (&scope.columns, "is not supported in pipe DISTINCT");
+        let (scan, remapped) =
+            self.distinct_aggregate(scan, columns, PIPE_DISTINCT_PRODUCER, problem, &|_| at)?;
         let input_ids = scope.columns.iter().map(|named| named.column.id);
         let distinct_columns = remapped.iter().map(|named| &named.column);
         let distinct_column_of: HashMap<usize, &r::ResolvedColumn> =
@@ -205,24 +200,18 @@ impl Analyzer<'_> {
                 Some(entry.with_column(column.clone()))
             }))
         };
-        let range_vars = scope
-            .range_vars
-            .iter()
-            .map(|range| RangeVariable {
-                columns: remap(&range.columns),
-                pseudo_columns: no_columns(),
-                ..range.clone()
-            })
-            .collect();
-        Ok((
-            scan,
-            Scope {
-                columns: remapped,
-                range_vars: Rc::new(Names::new(range_vars)),
-                pseudo_columns: no_columns(),
-                ..scope
-            },
-        ))
+        let range_vars = scope.range_vars.iter().map(|range| RangeVariable {
+            columns: remap(&range.columns),
+            pseudo_columns: no_columns(),
+            ..range.clone()
+        });
+        let distinct = Scope {
+            range_vars: Rc::new(Names::new(range_vars.collect())),
+            columns: remapped,
+            pseudo_columns: no_columns(),
+            ..scope
+        };
+        Ok((scan, distinct))
     }
 
     fn resolve_pipe_select_list(
@@ -250,20 +239,16 @@ impl Analyzer<'_> {
         if let Some(select_as) = &select.select_as {
             (scan, names) = self.resolve_select_as(select_as, scan, &names)?;
         }
-        let scope = if kind.keeps_input_columns() {
-            Scope {
-                columns: names,
-                ..scope
-            }
-        } else {
-            self.scope_of(names)
-        };
-        Ok((scan, scope))
+        if kind.keeps_input_columns() {
+            let columns = names;
+            return Ok((scan, Scope { columns, ..scope }));
+        }
+        Ok((scan, self.scope_of(names)))
     }
 }
 
 fn pipe_drop(scope: Scope, list: &ast::IdentifierOrUnpackList, at: Span) -> Result<Scope> {
-    let mut dropped: Vec<&ast::Identifier> = Vec::with_capacity(list.items.len());
+    let mut dropped = Vec::with_capacity(list.items.len());
     let mut names = Names::<Vec<&str>>::default();
     for item in &list.items {
         let name = select::star::listed_identifier(item)?;
@@ -301,15 +286,11 @@ fn pipe_rename(scope: Scope, items: &[ast::PipeRenameItem]) -> Result<Scope> {
 }
 
 fn reject_empty_pipe_aggregate(select: &ast::Select) -> Result<()> {
-    let groups_by_nothing = match select.group_by.as_deref() {
+    let is_empty = |item: &ast::GroupingItem| matches!(item.kind, ast::GroupingItemKind::Empty);
+    let groups_by_nothing = match select.group_by.as_ref().map(|group_by| &group_by.kind) {
         None => true,
-        Some(ast::GroupBy {
-            kind: ast::GroupByKind::Items(items),
-            ..
-        }) => items
-            .iter()
-            .all(|item| matches!(item.kind, ast::GroupingItemKind::Empty)),
-        Some(_) => false,
+        Some(ast::GroupByKind::Items(items)) => items.iter().all(is_empty),
+        Some(ast::GroupByKind::All(_)) => false,
     };
     if select.select_list.is_empty() && groups_by_nothing {
         reject!(
@@ -378,10 +359,10 @@ fn push_pipe_column<'a>(
     operator: &str,
 ) -> Result<()> {
     if names.first(&name.name).is_some() {
+        let literal = to_identifier_literal(&name.name);
         reject!(
             name.span,
-            "Duplicate column name in pipe {operator}: {}",
-            to_identifier_literal(&name.name)
+            "Duplicate column name in pipe {operator}: {literal}"
         );
     }
     names.push(&name.name);
@@ -415,39 +396,31 @@ fn check_pipe_columns<'a>(
             );
         }
     }
-    names.try_for_each(|name| check_pipe_column(scope, name, operator, verb))
-}
-
-fn check_pipe_column(
-    scope: &Scope,
-    name: &ast::Identifier,
-    operator: &str,
-    verb: &str,
-) -> Result<()> {
-    let is_column = scope.columns.first(&name.name).is_some();
-    if is_column && operator != "RENAME" {
-        return Ok(());
-    }
-    let kind = match scope.lookup(&name.name) {
-        Lookup::Range(_) => "a table alias",
-        Lookup::Column(_) if is_column => return Ok(()),
-        Lookup::Variable(_) | Lookup::Alias(_) | Lookup::Column(_) => {
-            "present but is not a column on the pipe input table"
+    names.try_for_each(|ast::Identifier { name, span }| {
+        let is_column = scope.columns.first(name).is_some();
+        if is_column && operator != "RENAME" {
+            return Ok(());
         }
-        Lookup::FieldOf(_) => "a field inside a value table",
-        Lookup::Ambiguous => "ambiguous",
-        Lookup::AccessError(_) => "present but is not a column",
-        Lookup::NotFound => {
-            return Err(not_found!(
-                name.span,
-                "Column name in pipe {operator} not found in input table: {}",
-                to_identifier_literal(&name.name)
-            ));
-        }
-    };
-    Err(invalid!(
-        name.span,
-        "Name in pipe {operator} is {kind}; {operator} can only {verb} columns: {}",
-        to_identifier_literal(&name.name)
-    ))
+        let literal = to_identifier_literal(name);
+        let kind = match scope.lookup(name) {
+            Lookup::Range(_) => "a table alias",
+            Lookup::Column(_) if is_column => return Ok(()),
+            Lookup::Variable(_) | Lookup::Alias(_) | Lookup::Column(_) => {
+                "present but is not a column on the pipe input table"
+            }
+            Lookup::FieldOf(_) => "a field inside a value table",
+            Lookup::Ambiguous => "ambiguous",
+            Lookup::AccessError(_) => "present but is not a column",
+            Lookup::NotFound => {
+                return Err(not_found!(
+                    *span,
+                    "Column name in pipe {operator} not found in input table: {literal}"
+                ));
+            }
+        };
+        reject!(
+            *span,
+            "Name in pipe {operator} is {kind}; {operator} can only {verb} columns: {literal}"
+        )
+    })
 }

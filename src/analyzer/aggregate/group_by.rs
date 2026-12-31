@@ -52,21 +52,14 @@ impl Analyzer<'_> {
                     {
                         reject!(alias.span, "AS alias is not allowed on unpack expressions");
                     }
-                    let column = self.resolve_grouping_item(
-                        expr,
-                        scope,
-                        select_list,
-                        false,
-                        item.alias.as_ref().map(|alias| &alias.name),
-                    )?;
+                    let alias = item.alias.as_ref().map(|alias| &alias.name);
+                    let column =
+                        self.resolve_grouping_item(expr, scope, select_list, false, alias)?;
                     if pipe_aggregate {
                         if !group_by.and_order_by {
                             reject_null_order_without_direction(item.order.as_deref())?;
                         }
-                        let name = item.alias.as_ref().map_or_else(
-                            || column.name.clone(),
-                            |alias| Arc::clone(&alias.name.name),
-                        );
+                        let name = Arc::clone(alias.map_or(&column.name, |alias| &alias.name));
                         output.push(NamedColumn::explicit(name, column));
                     }
                 }
@@ -116,16 +109,10 @@ impl Analyzer<'_> {
         select_list: Option<&SelectList<'_>>,
     ) -> Result<r::GroupingSet> {
         let mut elements = Vec::with_capacity(node.exprs.len());
-        let keyword = node.kind.keyword();
+        let owner = Some(node.kind.keyword());
         for expr in &node.exprs {
-            elements.push(r::GroupingSetMultiColumn {
-                column_list: self.resolve_grouping_set_columns(
-                    expr,
-                    scope,
-                    select_list,
-                    Some(keyword),
-                )?,
-            });
+            let column_list = self.resolve_grouping_set_columns(expr, scope, select_list, owner)?;
+            elements.push(r::GroupingSetMultiColumn { column_list });
         }
         Ok(match node.kind {
             ast::RollupOrCubeKind::Rollup => r::GroupingSet::Rollup(elements),
@@ -133,32 +120,23 @@ impl Analyzer<'_> {
         })
     }
 
-    fn resolve_grouping_set_columns(
+    fn resolve_grouping_set_columns<'e>(
         &mut self,
-        expr: &ast::Expr,
+        expr: &'e ast::Expr,
         scope: &Scope,
         select_list: Option<&SelectList<'_>>,
         tuple_owner: Option<&str>,
     ) -> Result<Vec<r::Expr>> {
-        let expressions: Vec<&ast::Expr> =
-            if let ast::Expr::StructConstructorWithParens { fields, .. } = expr.unparenthesized() {
-                if let Some(tuple_owner) = tuple_owner
-                    && fields.iter().any(|field| {
-                        matches!(
-                            field.unparenthesized(),
-                            ast::Expr::StructConstructorWithParens { .. }
-                        )
-                    })
-                {
-                    reject!(
-                        expr.span(),
-                        "Nested column list is not allowed in {tuple_owner}"
-                    );
-                }
-                fields.iter().collect()
-            } else {
-                vec![expr]
-            };
+        let tuple = |expr: &'e ast::Expr| match expr.unparenthesized() {
+            ast::Expr::StructConstructorWithParens { fields, .. } => Some(&fields[..]),
+            _ => None,
+        };
+        let expressions = tuple(expr).unwrap_or_else(|| std::slice::from_ref(expr));
+        if let (Some(owner), Some(fields)) = (tuple_owner, tuple(expr))
+            && fields.iter().any(|field| tuple(field).is_some())
+        {
+            reject!(expr.span(), "Nested column list is not allowed in {owner}");
+        }
         // A key written twice in one set groups once, as upstream lists it.
         let mut columns: Vec<r::ResolvedColumn> = Vec::with_capacity(expressions.len());
         for expr in expressions {
@@ -193,10 +171,8 @@ impl Analyzer<'_> {
         for (index, item) in select_columns.iter().enumerate() {
             let mut paths = Vec::new();
             if !self.select_item_calls(item).any() {
-                let expr = self
-                    .aggregation()
-                    .precomputed_definition(&item.resolved)
-                    .unwrap_or(&item.resolved);
+                let definition = self.aggregation().precomputed_definition(&item.resolved);
+                let expr = definition.unwrap_or(&item.resolved);
                 paths = field_paths(expr);
                 paths.retain(|(column, _)| rows.contains(*column));
                 if !paths.is_empty() && field_path(expr).is_some() {
@@ -241,24 +217,20 @@ impl Analyzer<'_> {
                          type {description} which cannot be used in a grouping key"
                 ));
             }
-            let column = self.group_by_all_key(Arc::clone(&item.name), item.resolved.clone());
-            self.aggregation_mut()
-                .select_item_keys
-                .insert(index, column);
+            let (name, key) = (&item.name, &item.resolved);
+            let aggregation = self.aggregation();
+            let existing = aggregation.field_path_key(key);
+            let existing = existing
+                .or_else(|| aggregation.expression_key(key))
+                .cloned();
+            let column = existing.unwrap_or_else(|| {
+                let producer = self.aggregation_column_producer(GROUP_BY_PRODUCER);
+                self.add_group_key(producer, Arc::clone(name), key.clone())
+            });
+            let keys = &mut self.aggregation_mut().select_item_keys;
+            keys.insert(index, column);
         }
         Ok(())
-    }
-
-    fn group_by_all_key(&mut self, name: Arc<str>, key: r::Expr) -> r::ResolvedColumn {
-        let aggregation = self.aggregation();
-        let existing = aggregation
-            .field_path_key(&key)
-            .or_else(|| aggregation.expression_key(&key));
-        if let Some(column) = existing {
-            return column.clone();
-        }
-        let producer = self.aggregation_column_producer(GROUP_BY_PRODUCER);
-        self.add_group_key(producer, name, key)
     }
 
     /// Without a select list, `expr` names an input column of a pipe AGGREGATE.
@@ -307,12 +279,10 @@ impl Analyzer<'_> {
             (item.resolved.clone(), Arc::clone(&item.name))
         } else {
             let value = value.expect("an item that selects none has a value");
-            let name = output_alias
-                .or_else(|| implicit_field_name(expr))
-                .map_or_else(
-                    || numbered_name("$groupbycol", aggregation.group_by_list.len() + 1),
-                    |name| Arc::clone(&name.name),
-                );
+            let name = match output_alias.or_else(|| implicit_field_name(expr)) {
+                Some(name) => Arc::clone(&name.name),
+                None => numbered_name("$groupbycol", aggregation.group_by_list.len() + 1),
+            };
             let column = aggregation.precomputed_column_of(&value).cloned();
             (column.map_or(value, r::Expr::local_column_ref), name)
         };
@@ -332,17 +302,13 @@ impl Analyzer<'_> {
         } else {
             aggregation.pipe_grouping_set_key(&key, at)?
         };
-        let column = match existing.cloned() {
-            Some(column) => column,
-            None => {
-                let producer = self.aggregation_column_producer(GROUP_BY_PRODUCER);
-                self.add_group_key(producer, name, key)
-            }
-        };
+        let column = existing.cloned().unwrap_or_else(|| {
+            let producer = self.aggregation_column_producer(GROUP_BY_PRODUCER);
+            self.add_group_key(producer, name, key)
+        });
         if let Some((index, _)) = selected {
-            self.aggregation_mut()
-                .select_item_keys
-                .insert(index, column.clone());
+            let keys = &mut self.aggregation_mut().select_item_keys;
+            keys.insert(index, column.clone());
         }
         Ok(column)
     }
@@ -397,13 +363,12 @@ impl Analyzer<'_> {
         name: &str,
         at: Span,
     ) -> Result<()> {
-        validate_aggregate_and_analytic_support(
+        let (calls, groups) = (
             self.select_item_calls(item),
             item.calls_group_by_modifiers(),
-            name,
-            &ExprContext::from("GROUP BY"),
-            at,
-        )
+        );
+        let context = ExprContext::from("GROUP BY");
+        validate_aggregate_and_analytic_support(calls, groups, name, &context, at)
     }
 }
 

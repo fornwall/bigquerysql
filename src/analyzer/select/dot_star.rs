@@ -25,9 +25,8 @@ impl Analyzer<'_> {
             && range_var.value_table().is_none()
         {
             if self.is_grouped_table_alias(range_var) {
-                return Err(kind
-                    .expr_context()
-                    .ungrouped_table_alias(&name.name, name.span));
+                let context = kind.expr_context();
+                return Err(context.ungrouped_table_alias(&name.name, name.span));
             }
             if range_var.columns.is_empty() {
                 reject!(path.span, "Dot-star would expand to zero columns");
@@ -64,10 +63,8 @@ impl Analyzer<'_> {
             ));
         }
         let fields = Arc::clone(fields);
-        referenced_column_ids(
-            r::visit::Node::Expr(&resolved),
-            &mut self.recorded_column_access,
-        );
+        let node = r::visit::Node::Expr(&resolved);
+        referenced_column_ids(node, &mut self.recorded_column_access);
         let (column, mut computed) =
             self.passthrough_or_compute(resolved, PRE_PROJECT_PRODUCER, "$struct".into());
         let modifiers = star.modifiers.as_deref();
@@ -79,13 +76,8 @@ impl Analyzer<'_> {
             self.block.before_aggregation.extend(computed.take());
         }
         let before = items.len();
-        replacements.expand_struct_fields(
-            span,
-            &fields,
-            &r::Expr::local_column_ref(column),
-            &[],
-            items,
-        );
+        let column = r::Expr::local_column_ref(column);
+        replacements.expand_struct_fields(span, &fields, &column, &[], items);
         if items.len() == before {
             reject!(
                 span,
@@ -133,8 +125,7 @@ impl Analyzer<'_> {
         for computed in computed.chain(&mut block.after_analytic) {
             grouping.read_keys(&mut computed.expr);
         }
-        block
-            .analytic
-            .for_each_expr_mut(&mut |expr| grouping.read_keys(expr));
+        let analytic = &mut block.analytic;
+        analytic.for_each_expr_mut(&mut |expr| grouping.read_keys(expr));
     }
 }

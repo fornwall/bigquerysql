@@ -34,12 +34,9 @@ impl Analyzer<'_> {
             );
         }
         if !self.expr_context.allows_aggregation {
-            reject!(
-                span,
-                "Aggregate function {} not allowed in {}",
-                builtin.map_or_else(|| name.to_string(), |builtin| builtin.sql_name_as(name)),
-                self.expr_context.error_clause()
-            );
+            let name = builtin.map_or_else(|| name.to_string(), |it| it.sql_name_as(name));
+            let clause = self.expr_context.error_clause();
+            reject!(span, "Aggregate function {name} not allowed in {clause}");
         }
         let Some(function) = builtin.filter(|builtin| *builtin != BuiltinFunction::AiAgg) else {
             reject!(
@@ -47,23 +44,17 @@ impl Analyzer<'_> {
                 "GROUP BY modifiers are not yet supported on user-defined functions."
             );
         };
-        let differential_privacy_variant = self.privacy_mode()
-            == Some(PrivacyMode::DifferentialPrivacy)
-            && (function == BuiltinFunction::Grouping
-                || differential_privacy_form(function).is_some());
-        if differential_privacy_variant || !function.definition().clause_modifiers {
-            let label = if differential_privacy_variant {
-                " Anonymization / Differential Privacy Function"
-            } else {
-                " Function"
-            };
-            reject!(
-                span,
-                "{}{label} does not support GROUP BY modifiers",
-                function.sql_name_as(name)
-            );
-        }
-        Ok(())
+        let has_private_form =
+            function == BuiltinFunction::Grouping || differential_privacy_form(function).is_some();
+        let kind = match self.privacy_mode() {
+            Some(PrivacyMode::DifferentialPrivacy) if has_private_form => {
+                "Anonymization / Differential Privacy Function"
+            }
+            _ if function.definition().clause_modifiers => return Ok(()),
+            _ => "Function",
+        };
+        let name = function.sql_name_as(name);
+        reject!(span, "{name} {kind} does not support GROUP BY modifiers")
     }
 
     /// Replaces the enclosing aggregation with a multi-level aggregate's own,
@@ -143,15 +134,11 @@ impl Analyzer<'_> {
                 ));
             }
             if let Some(value) = types::literal_value(&key) {
-                reject!(
-                    item.span,
-                    "{}",
-                    if matches!(value, r::Value::Int64(_)) {
-                        "GROUP BY modifiers cannot specify ordinals."
-                    } else {
-                        "GROUP BY modifiers cannot be literal values."
-                    }
-                );
+                let refused = match value {
+                    r::Value::Int64(_) => "specify ordinals",
+                    _ => "be literal values",
+                };
+                reject!(item.span, "GROUP BY modifiers cannot {refused}.");
             }
             self.add_aggregate_group_key(key);
         }
@@ -203,16 +190,14 @@ impl Analyzer<'_> {
         if !multi_level {
             return self.in_aggregate_arguments(f);
         }
-        self.in_context(
-            ExprContext {
-                clause: "multi-level aggregate",
-                allows_aggregation: true,
-                is_graph_measure: self.expr_context.is_graph_measure,
-                stage: Stage::AfterGrouping,
-                ..ExprContext::default()
-            },
-            f,
-        )
+        let context = ExprContext {
+            clause: "multi-level aggregate",
+            allows_aggregation: true,
+            is_graph_measure: self.expr_context.is_graph_measure,
+            stage: Stage::AfterGrouping,
+            ..ExprContext::default()
+        };
+        self.in_context(context, f)
     }
 
     /// The multi-level aggregation past whose GROUP BY the expression being resolved is.
@@ -226,13 +211,10 @@ impl Analyzer<'_> {
     }
 
     fn multi_level_groupings(&self) -> impl Iterator<Item = &Aggregation> {
-        let enclosing = self
-            .enclosing_queries
-            .iter()
-            .rev()
-            .filter_map(EnclosingQuery::grouping)
-            .filter(|agg| agg.is_multi_level);
-        (self.own_multi_level_grouping().into_iter()).chain(enclosing)
+        let enclosing = self.enclosing_queries.iter().rev();
+        let enclosing = enclosing.filter_map(EnclosingQuery::grouping);
+        let own = self.own_multi_level_grouping().into_iter();
+        own.chain(enclosing.filter(|agg| agg.is_multi_level))
     }
 
     pub(crate) fn post_grouping_argument(
@@ -253,22 +235,19 @@ impl Analyzer<'_> {
         }
         let mut prefix = &mut expr;
         loop {
-            if let Some(column) = self
-                .multi_level_groupings()
-                .find_map(|agg| agg.field_path_key(prefix))
-            {
+            let mut groupings = self.multi_level_groupings();
+            if let Some(column) = groupings.find_map(|agg| agg.field_path_key(prefix)) {
                 *prefix = self.column_ref(column);
                 return Ok(expr);
             }
             prefix = match prefix {
                 r::Expr::GetStructField { expr, .. } | r::Expr::GetJsonField { expr, .. } => expr,
                 _ => {
+                    let (clause, path_sql) = (self.expr_context.clause, path.to_sql());
                     reject!(
                         path.span,
-                        "{} expression references column {} which is neither grouped nor \
-                         aggregated",
-                        self.expr_context.clause,
-                        path.to_sql()
+                        "{clause} expression references column {path_sql} which is neither \
+                         grouped nor aggregated"
                     );
                 }
             };

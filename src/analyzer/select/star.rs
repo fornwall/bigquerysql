@@ -47,10 +47,8 @@ impl<'a> StarReplacements<'a> {
                 Some(name) => name.as_str().into(),
                 None => numbered_name("$field", field_idx + 1),
             };
-            if excluded_fields
-                .iter()
-                .any(|hidden| hidden.eq_ignore_case(&name))
-            {
+            let mut excluded = excluded_fields.iter();
+            if excluded.any(|hidden| hidden.eq_ignore_case(&name)) {
                 continue;
             }
             let get_field = || r::Expr::GetStructField {
@@ -80,10 +78,8 @@ impl<'a> StarNames<'a> {
             };
             let hidden = &column.excluded_field_names;
             let field_names = fields.iter().filter_map(|field| field.name.as_deref());
-            fields
-                .is_empty()
-                .then_some(&*column.name)
-                .into_iter()
+            let own_name = fields.is_empty().then_some(&*column.name).into_iter();
+            own_name
                 .chain(field_names.filter(|name| !hidden.iter().any(|h| h.eq_ignore_case(name))))
         });
         Self::new(names.collect())
@@ -141,13 +137,8 @@ impl Analyzer<'_> {
                 && let Type::Struct(fields) = &nc.column.ty
                 && !fields.is_empty()
             {
-                replacements.expand_struct_fields(
-                    span,
-                    fields,
-                    &self.column_ref(&nc.column),
-                    &nc.excluded_field_names,
-                    items,
-                );
+                let (column, excluded) = (self.column_ref(&nc.column), &nc.excluded_field_names);
+                replacements.expand_struct_fields(span, fields, &column, excluded, items);
                 continue;
             }
             let column = || self.column_ref(&nc.column);
@@ -176,32 +167,24 @@ impl Analyzer<'_> {
         };
         let names = names();
         if let Some(except) = &modifiers.except {
-            let excluded: Vec<_> = (except.columns.iter())
-                .map(listed_identifier)
-                .collect::<Result<_>>()?;
-            for name in excluded {
-                let literal = || to_identifier_literal(&name.name);
-                if is_internal_alias(&name.name) {
-                    reject!(
-                        name.span,
-                        "Cannot use EXCEPT with internal alias {}",
-                        literal()
-                    );
+            let excluded = except.columns.iter().map(listed_identifier);
+            for ast::Identifier { name, span } in excluded.collect::<Result<Vec<_>>>()? {
+                let literal = || to_identifier_literal(name);
+                if is_internal_alias(name) {
+                    let name = literal();
+                    reject!(*span, "Cannot use EXCEPT with internal alias {name}");
                 }
-                if names.count(&name.name) == 0 {
+                if names.count(name) == 0 {
+                    let name = literal();
                     return Err(not_found!(
-                        name.span,
-                        "Column {} in SELECT * EXCEPT list does not exist",
-                        literal()
+                        *span,
+                        "Column {name} in SELECT * EXCEPT list does not exist"
                     ));
                 }
-                let listed = CaseInsensitiveName(&name.name);
+                let listed = CaseInsensitiveName(name);
                 if replacements.0.insert(listed, Cell::default()).is_some() {
-                    reject!(
-                        name.span,
-                        "Duplicate column {} in SELECT * EXCEPT list",
-                        literal()
-                    );
+                    let name = literal();
+                    reject!(*span, "Duplicate column {name} in SELECT * EXCEPT list");
                 }
             }
         }
@@ -220,12 +203,9 @@ impl Analyzer<'_> {
                     "Cannot use analytic functions inside SELECT * REPLACE"
                 );
             }
-            if is_internal_alias(&item.name.name) {
-                reject!(
-                    item.span,
-                    "Cannot use REPLACE with internal alias {}",
-                    literal()
-                );
+            if is_internal_alias(&name) {
+                let name = literal();
+                reject!(item.span, "Cannot use REPLACE with internal alias {name}");
             }
             let replacement = SelectItem {
                 name,
@@ -237,36 +217,23 @@ impl Analyzer<'_> {
                     trace,
                 },
             };
-            let name = CaseInsensitiveName(&item.name.name);
+            let (name, at) = (CaseInsensitiveName(&item.name.name), item.name.span);
             let listed = (replacements.0).insert(name, Cell::new(Some(replacement)));
-            match listed.map(Cell::into_inner) {
-                None => {}
-                Some(None) => reject!(
-                    item.name.span,
-                    "Column {} cannot occur in both SELECT * EXCEPT and REPLACE",
-                    literal()
-                ),
-                Some(Some(_)) => reject!(
-                    item.name.span,
-                    "Duplicate column {} in SELECT * REPLACE list",
-                    literal()
-                ),
-            }
-            match names.count(&item.name.name) {
-                0 => {
+            let count = names.count(&item.name.name);
+            let problem = match listed.map(Cell::into_inner) {
+                None if count == 1 => continue,
+                None if count == 0 => {
+                    let name = literal();
                     return Err(not_found!(
-                        item.name.span,
-                        "Column {} in SELECT * REPLACE list does not exist",
-                        literal()
+                        at,
+                        "Column {name} in SELECT * REPLACE list does not exist"
                     ));
                 }
-                1 => {}
-                _ => reject!(
-                    item.name.span,
-                    "Column {} in SELECT * REPLACE list is ambiguous",
-                    literal()
-                ),
-            }
+                None => ("Column", "in SELECT * REPLACE list is ambiguous"),
+                Some(None) => ("Column", "cannot occur in both SELECT * EXCEPT and REPLACE"),
+                Some(Some(_)) => ("Duplicate column", "in SELECT * REPLACE list"),
+            };
+            reject!(at, "{} {} {}", problem.0, literal(), problem.1);
         }
         Ok(replacements)
     }
