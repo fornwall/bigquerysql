@@ -60,22 +60,17 @@ fn options() -> &'static AnalyzeOptions {
     })
 }
 
-fn consume_result(result: Result<Analysis, Error>, sql: &str) {
-    match result {
-        Ok(analysis) => {
-            let _ = analysis.statement().debug_string();
-        }
-        Err(error) => {
-            let _ = error.to_string();
-            let _ = error.caret_string(sql);
-        }
-    }
+fn consume_result(result: Result<Analysis, Error>) {
+    _ = match result {
+        Ok(analysis) => analysis.statement().debug_string(),
+        Err(error) => error.to_string(),
+    };
 }
 
 fuzz_target!(|sql: &str| {
     let catalog = catalog();
     let options = options();
 
-    consume_result(analyze(sql, catalog), sql);
-    consume_result(analyze_with(sql, catalog, options), sql);
+    consume_result(analyze(sql, catalog));
+    consume_result(analyze_with(sql, catalog, options));
 });

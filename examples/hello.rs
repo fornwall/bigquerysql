@@ -48,7 +48,7 @@ fn run() {
         let statement = match parse(&sql) {
             Ok(statement) => statement,
             Err(error) => {
-                println!("{}\n", error.caret_string(&sql));
+                println!("{error}\n");
                 continue;
             }
         };
@@ -56,7 +56,7 @@ fn run() {
         // Analyzing the parsed statement spares parsing it again, as `analyze` would.
         match analyze_parsed(&statement, &sql, &catalog, &AnalyzeOptions::default()) {
             Ok(analysis) => println!("-- resolved --\n{}", analysis.statement().debug_string()),
-            Err(error) => println!("{}", error.caret_string(&sql)),
+            Err(error) => println!("{error}"),
         }
         println!();
     }

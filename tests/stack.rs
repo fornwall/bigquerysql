@@ -239,7 +239,7 @@ fn check_parsing(nesting: &Nesting) {
     assert_eq!(error.message(), message);
 
     let unbalanced = sql + " )";
-    check_syntax_error(&nesting.parse(&unbalanced).unwrap_err(), &unbalanced);
+    check_syntax_error(&nesting.parse(&unbalanced).unwrap_err());
 }
 
 /// Resolves the nested `template`, then with an error in its innermost level.
@@ -254,7 +254,7 @@ fn check_analysis(template: &str, levels: usize) {
     let closing = rest.find('«').map_or("", |start| &rest[start..]);
     let with_innermost = |sql: &str| nest(&format!("{opening}»{sql}{closing}"), levels);
     let sql = with_innermost(",");
-    check_syntax_error(&parse(&sql).unwrap_err(), &sql);
+    check_syntax_error(&parse(&sql).unwrap_err());
     check_missing_column(&with_innermost("missing_column"));
 }
 
@@ -265,10 +265,9 @@ fn check_tree(analysis: &Analysis) {
     check_debug(analysis);
 }
 
-fn check_syntax_error(error: &Error, sql: &str) {
+fn check_syntax_error(error: &Error) {
     assert_eq!(error.kind(), ErrorKind::Parse);
     assert!(!error.message().contains("input nests deeper than"));
-    assert!(!error.caret_string(sql).is_empty());
 }
 
 fn check_missing_column(sql: &str) {
@@ -278,7 +277,6 @@ fn check_missing_column(sql: &str) {
         AnalysisKind::NameNotFound,
         "Unrecognized name: missing_column",
     );
-    assert!(!error.caret_string(sql).is_empty());
 }
 
 fn check_error(error: &Error, kind: AnalysisKind, message: &str) {

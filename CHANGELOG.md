@@ -51,6 +51,10 @@ and what is new. How each answer moved closer to BigQuery's is in the history of
 - `encoding::literal::start_escaped` quotes a text as errors do that show only the start of it.
 - `TypeParameters::widen_to()` tells whether a type with other parameters holds every value.
 
+### Removed
+
+- `Error::caret_string`: `position` and `span` have what shows the line of an error.
+
 ## 0.6.0 - 2026-12-30
 
 ### Changed

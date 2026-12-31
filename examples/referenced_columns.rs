@@ -33,7 +33,7 @@ fn main() {
     }
 }
 
-fn report(sql: &str) -> Result<(), String> {
+fn report(sql: &str) -> bigquerysql::Result<()> {
     let catalog = SimpleCatalog::new()
         .with_table(SimpleTable::new(
             "customers",
@@ -53,8 +53,7 @@ fn report(sql: &str) -> Result<(), String> {
             ],
         ));
 
-    // An error renders with the offending line and a caret under its position.
-    let analysis = analyze(sql, &catalog).map_err(|error| error.caret_string(sql))?;
+    let analysis = analyze(sql, &catalog)?;
 
     // Analysis prunes each table scan's `column_list` to the columns the statement uses.
     for scan in analysis.table_scans() {

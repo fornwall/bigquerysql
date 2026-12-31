@@ -10,10 +10,6 @@ fn a_bytes_literal_shortened_inside_a_character_shows_a_replacement_character() 
     );
     assert_eq!(error.kind(), ErrorKind::Parse);
     assert_eq!(error.to_string(), format!("{message} at [1:10]"));
-    assert_eq!(
-        error.caret_string(&sql),
-        format!("{message} at [1:10]\n{sql}\n         ^")
-    );
 }
 
 #[test]

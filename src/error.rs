@@ -102,26 +102,6 @@ impl Position {
     }
 }
 
-/// `head`, the line of `src` that `span` starts on, and a caret under `column` of it.
-pub(crate) fn with_caret_line(mut head: String, column: u32, span: Span, src: &str) -> String {
-    let before = &src[..src.floor_char_boundary(span.start)];
-    let mut end = 1;
-    head.push('\n');
-    for ch in line_at(src, last_line_start(before)).chars() {
-        let next = next_column(end, ch);
-        if ch == '\t' {
-            head.extend((end..next).map(|_| ' '));
-        } else {
-            head.push(ch);
-        }
-        end = next;
-    }
-    head.push('\n');
-    head.extend((1..column.clamp(1, end)).map(|_| ' '));
-    head.push('^');
-    head
-}
-
 fn last_line_start(text: &str) -> usize {
     text.rfind(['\n', '\r']).map_or(0, |index| index + 1)
 }
@@ -242,8 +222,7 @@ pub enum ErrorKind {
 /// for it, and where in the SQL it arose.
 ///
 /// [`Display`](fmt::Display) renders the error as BigQuery reports it, with an
-/// `at [line:column]` suffix when the error has a position;
-/// [`caret_string`](Error::caret_string) also shows the offending line.
+/// `at [line:column]` suffix when the error has a position.
 ///
 /// ```
 /// use bigquerysql::{ErrorKind, Position};
@@ -370,16 +349,6 @@ impl Error {
     pub fn catalog_cause<E: Any + Send + Sync>(&self) -> Option<Arc<E>> {
         let Cause(cause) = self.0.details.as_ref()?.catalog_cause.clone()?;
         cause.downcast().ok()
-    }
-
-    /// The error as displayed, then the line of `sql` it is on and a caret under its column.
-    #[must_use]
-    pub fn caret_string(&self, sql: &str) -> String {
-        let rendered = self.to_string();
-        match (self.0.position, self.0.span) {
-            (Some(position), Some(span)) => with_caret_line(rendered, position.column, span, sql),
-            _ => rendered,
-        }
     }
 
     /// An analysis error without a position, for example of a [`Catalog`](crate::Catalog).
@@ -741,65 +710,6 @@ mod tests {
 
         let spanless = Error::analysis(AnalysisKind::TypeMismatch, "boom").with_source("SELECT 1");
         assert_eq!(spanless.position(), None);
-        assert_eq!(spanless.caret_string("SELECT 1"), "boom");
-    }
-
-    /// What the caret rendering of `error` adds to its `Display` text.
-    fn caret_lines(error: &Error, src: &str) -> String {
-        error.caret_string(src).split_off(error.to_string().len())
-    }
-
-    #[test]
-    fn caret_string_reproduces_upstream_caret_expectations() {
-        let str1 = "abc\ndef\nghi";
-        let accented = "SELECT \u{e9}\u{e9} %";
-        #[rustfmt::skip]
-        let cases = [
-            (str1, 0, "abc\n^"), (str1, 2, "abc\n  ^"), (str1, 5, "def\n ^"),
-            (str1, 7, "def\n   ^"), (str1, 10, "ghi\n  ^"), (str1, 11, "ghi\n   ^"),
-            ("abc\ndef\tghi\njkl", 9, "def     ghi\n         ^"),
-            ("1234567\txxx", 9, "1234567 xxx\n         ^"),
-            ("12345678\txxx", 10, "12345678        xxx\n                 ^"),
-            ("\t\txxx\tyyy", 3, "                xxx     yyy\n                 ^"),
-            ("ab\rcd\ref", 3, "cd\n^"), ("ab\r\ncd\r\nef", 4, "cd\n^"),
-            ("ab\n\rcd\n\ref", 3, "\n^"), ("ab\n\rcd\n\ref", 4, "cd\n^"),
-            (accented, 12, "SELECT \u{e9}\u{e9} %\n          ^"),
-            ("\u{e9}\tx", 3, "\u{e9}       x\n        ^"), ("SELECT 1", 0, "SELECT 1\n^"),
-            ("", 0, "\n^"), ("SELECT 1 +", 0, "SELECT 1 +\n^"),
-            ("SELECT 'é😀'", 0, "SELECT 'é😀'\n^"), ("SELECT '\\t'", 0, "SELECT '\\t'\n^"),
-        ];
-        for (src, offset, body) in cases {
-            let error = Error::in_source(
-                ErrorKind::Parse,
-                src,
-                Span::new(offset, offset + 1),
-                "boom".into(),
-            );
-            let lines = caret_lines(&error, src);
-            assert_eq!(lines, format!("\n{body}"), "{src:?} at byte {offset}");
-        }
-    }
-
-    #[test]
-    fn caret_rendering_bounds_public_positions_and_spans() {
-        for (src, start, column, body) in [
-            ("SELECT 1", 0, 0, "SELECT 1\n^"),
-            ("SELECT 1", usize::MAX, u32::MAX, "SELECT 1\n        ^"),
-            ("é\tx", 1, 0, "é       x\n^"),
-            ("é\tx", 1, u32::MAX, "é       x\n         ^"),
-            ("a\r\né", 2, 0, "\n^"),
-            ("a\r\né", 4, u32::MAX, "é\n ^"),
-            ("", usize::MAX, 0, "\n^"),
-            ("", usize::MAX, u32::MAX, "\n^"),
-        ] {
-            let error = Error::in_source(ErrorKind::Lex, "", Span::new(0, 0), "boom".into())
-                .with_location(
-                    Some(Span::new(start, 0)),
-                    Some(Position { line: 0, column }),
-                );
-            assert_eq!(error.to_string(), format!("boom at [0:{column}]"));
-            assert_eq!(caret_lines(&error, src), format!("\n{body}"), "{src:?}");
-        }
     }
 
     #[test]
