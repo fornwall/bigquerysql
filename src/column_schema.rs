@@ -255,6 +255,15 @@ pub struct FieldMetadata {
     pub fields: Vec<FieldMetadata>,
 }
 
+/// What only a top-level column has beside its type and its [`FieldMetadata`].
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ColumnSettings {
+    /// The SQL of the default value. What it means depends on the time zone of what writes a row.
+    pub default_value_expression: Option<String>,
+    /// How the column rounds, if it says so itself.
+    pub rounding_mode: Option<RoundingMode>,
+}
+
 labelled_enum! {
     /// How a `NUMERIC` or `BIGNUMERIC` column rounds values written to it, its
     /// `rounding_mode` option.
