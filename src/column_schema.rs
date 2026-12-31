@@ -218,33 +218,27 @@ impl StoredColumn {
     }
 }
 
-/// The properties of a stored field that its type does not carry. `explicit_nullable` is a
-/// `NULLABLE` mode that was written; `collation_name` tells no collation from an empty one.
+/// What a stored field has beside its type and its mode. A field gets the defaults of its table when
+/// it is made, and keeps them.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct FieldMetadata {
-    /// The field's name.
+    /// The name of the field.
     pub name: String,
     /// Whether the schema spelled mode `NULLABLE` rather than leaving it out.
     pub explicit_nullable: bool,
-    /// The field's description, if set.
+    /// The text that describes the field.
     pub description: Option<String>,
     /// The `rangeElementType.type` the schema wrote for the field, if any.
     pub range_element_type: Option<String>,
-    /// The field's collation, which records whether one was written.
+    /// The collation of its strings, which is empty where the schema writes that they have none.
     pub collation_name: Option<Cow<'static, str>>,
-    /// Nested numeric fields inherit this once, when their table or column is created.
+    /// How its NUMERIC or BIGNUMERIC values are rounded.
     pub rounding_mode: Option<RoundingMode>,
+    /// The SQL of the default value, which only a column can have. What it means depends on the time
+    /// zone of what writes a row.
+    pub default_value_expression: Option<String>,
     /// The metadata of a `STRUCT` field's own fields.
     pub fields: Vec<FieldMetadata>,
-}
-
-/// What only a top-level column has beside its type and its [`FieldMetadata`].
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct ColumnSettings {
-    /// The SQL of the default value. What it means depends on the time zone of what writes a row.
-    pub default_value_expression: Option<String>,
-    /// How the column rounds, if it says so itself.
-    pub rounding_mode: Option<RoundingMode>,
 }
 
 labelled_enum! {
