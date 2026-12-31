@@ -3,9 +3,7 @@ use super::*;
 pub(super) fn result(call: Call<'_>) -> Result<Vec<Column>> {
     let name = call.name;
     match name {
-        "AI.EVALUATE" if is_tabular(call) => {
-            return Err(unsupported("AI.EVALUATE of a predicted label"));
-        }
+        _ if tabular::is_tabular(call) => return tabular::result(call),
         "AI.DETECT_ANOMALIES" | "AI.EVALUATE" | "AI.FORECAST" => return time_series::result(call),
         "ML.DESCRIBE_DATA" | "ML.TFDV_DESCRIBE" | "ML.VALIDATE_DATA_DRIFT" => {
             call.reject_duplicate_expanded_columns()?;
@@ -27,13 +25,6 @@ pub(super) fn result(call: Call<'_>) -> Result<Vec<Column>> {
     call.check_settings("settings", "", 0)?;
     call.result("", |_| Vec::new())
         .ok_or_else(|| unsupported(name))
-}
-
-/// Whether an `AI.EVALUATE` predicts a label, not a time series.
-fn is_tabular(call: Call<'_>) -> bool {
-    call.argument("label_col").is_some()
-        && call.argument("timestamp_col").is_none()
-        && call.argument("data_col").is_none()
 }
 
 fn check_features_at_time(call: Call<'_>) -> Result<()> {
@@ -62,6 +53,7 @@ fn check_features_at_time(call: Call<'_>) -> Result<()> {
 
 pub(super) fn check_planned(call: Call<'_>) -> Result<()> {
     match call.name {
+        _ if tabular::is_tabular(call) => tabular::check_planned(call),
         "AI.DETECT_ANOMALIES" | "AI.EVALUATE" | "AI.FORECAST" => time_series::check_planned(call),
         "ML.DESCRIBE_DATA" => check_described(call),
         "ML.VALIDATE_DATA_SKEW" => {

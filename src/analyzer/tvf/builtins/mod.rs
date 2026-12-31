@@ -16,6 +16,7 @@ mod object_list;
 mod range_sessionize;
 mod settings;
 mod table;
+mod tabular;
 mod time_series;
 mod vector_search;
 

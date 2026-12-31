@@ -95,3 +95,21 @@ pub(crate) fn result(sql: &str, catalog: &SimpleCatalog) -> bigquerysql::Result<
         .collect();
     Ok(columns.join(", "))
 }
+
+#[test]
+fn a_label_is_predicted_from_at_most_128_columns() {
+    let predict = |count: usize| {
+        let features = (0..count).map(|index| format!("1 AS f{index}"));
+        let features = features.collect::<Vec<_>>().join(", ");
+        let sql = format!(
+            "SELECT predicted_v FROM AI.PREDICT((SELECT {features}, 2 AS v), (SELECT {features}), \
+             label_col => 'v')"
+        );
+        result(&sql, &SimpleCatalog::new())
+    };
+    assert_eq!(predict(128).unwrap(), "predicted_v FLOAT64");
+    assert_eq!(
+        predict(129).unwrap_err().to_string(),
+        "The number of features 129 exceeds the maximum allowed number of features 128."
+    );
+}

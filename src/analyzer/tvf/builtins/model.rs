@@ -273,7 +273,10 @@ fn part_columns(part: &str, model: &Model, input: Option<&[Column]>) -> Vec<Colu
         ))],
         "$ids" => model.time_series_id_columns.clone(),
         "$predicted" => labels.clone(),
-        "$probabilities" => labels.iter().map(probabilities).collect(),
+        "$probabilities" => labels
+            .iter()
+            .map(|label| probabilities(&label.name, label.ty.clone()))
+            .collect(),
         "$time_and_data" => vec![
             Column::new(&*model.time_series_timestamp_column, Type::Timestamp),
             float(model.time_series_data_column.clone()),
@@ -473,14 +476,15 @@ fn check_features(call: Call<'_>, model: &Model, input: &[Column]) -> Result<()>
     Ok(())
 }
 
-fn probabilities(label: &Column) -> Column {
+/// The column with the probability of each label, beside the one called `predicted`.
+pub(super) fn probabilities(predicted: &str, label: Type) -> Column {
     let fields = vec![
-        StructField::named("label", label.ty.clone()),
+        StructField::named("label", label),
         StructField::named("prob", Type::Float64),
     ];
     let probability = Type::Struct(fields.into());
     Column::new(
-        format!("{}_probs", label.name),
+        format!("{predicted}_probs"),
         Type::Array(probability.into()),
     )
 }

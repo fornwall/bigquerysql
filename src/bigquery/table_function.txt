@@ -6,6 +6,8 @@ AI.DETECT_ANOMALIES(TABLE, [TABLE], [timestamp_col => STRING], [data_col => STRI
   *: $ids; time_series_timestamp TIMESTAMP, time_series_data FLOAT64, is_anomaly BOOL, lower_bound FLOAT64, upper_bound FLOAT64, anomaly_probability FLOAT64, ai_detect_anomalies_status STRING
 
 AI.EVALUATE(TABLE, TABLE, [timestamp_col => STRING], [data_col => STRING], [id_cols => ARRAY<STRING>], [model => STRING], [context_window => INT64], [horizon => INT64], [label_col => STRING], [n_ensembles => INT64])
+  number: mean_absolute_error FLOAT64, mean_squared_error FLOAT64, mean_squared_log_error FLOAT64, median_absolute_error FLOAT64, r2_score FLOAT64, explained_variance FLOAT64
+  class: precision FLOAT64, recall FLOAT64, accuracy FLOAT64, f1_score FLOAT64
   *: $ids; mean_absolute_error FLOAT64, mean_squared_error FLOAT64, root_mean_squared_error FLOAT64, mean_absolute_percentage_error FLOAT64, symmetric_mean_absolute_percentage_error FLOAT64, mean_absolute_scaled_error FLOAT64, ai_evaluate_status STRING
 
 AI.FORECAST(TABLE, timestamp_col => STRING, [data_col => STRING], [id_cols => ARRAY<STRING>], [output_historical_time_series => BOOL], [model => STRING], [context_window => INT64], [horizon => INT64], [confidence_level => FLOAT64], [forecast_end_timestamp => TIMESTAMP], [target_cols => ARRAY<STRING>], [past_covariate_cols => ARRAY<STRING>], [future_covariate_cols => ARRAY<STRING>])
@@ -21,6 +23,8 @@ AI.GENERATE_TEXT(MODEL, TABLE, [STRUCT])
 AI.KEY_DRIVERS(TABLE, metric_col => STRING, interest_label_col => STRING, [dimension_cols => ARRAY<STRING>], [min_apriori_support => FLOAT64], [top_k => INT64], [enable_pruning => BOOL])
 
 AI.PREDICT(TABLE, TABLE, [label_col => STRING], [model => STRING], [n_ensembles => INT64])
+  number: $rows; $predicted
+  class: $rows; $predicted; $probabilities
 
 AI.RANK(TABLE, STRING, STRING, [model => STRING], [top_n => INT64])
 

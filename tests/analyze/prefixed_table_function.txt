@@ -475,15 +475,74 @@ SELECT * FROM ML.WEIGHTS(MODEL ds.multiclass)
 SELECT * FROM ML.WEIGHTS(MODEL ds.pca)
   Invalid table-valued function ML.WEIGHTS⏎Model type PCA is not supported in ml.weights. at [1:15]
 
+# Over a label, from what TabFM learns in the first table
+
+# The second table, whatever its columns, and then what is predicted, called as the call writes it
+SELECT * FROM AI.PREDICT((SELECT NUMERIC '1' AS f, BIGNUMERIC '2' AS v), (SELECT DATE '2020-01-01' AS d, NUMERIC '1' AS F, 'x' AS v, 1 AS predicted_v_probs), label_col => 'V')
+  tree: d DATE, F NUMERIC, v STRING, predicted_v_probs INT64, predicted_V FLOAT64
+SELECT * FROM AI.PREDICT((SELECT 1 AS f, TRUE AS Label), (SELECT 1 AS f), label_col => NULL, model => 'tabfm 1.0')
+  tree: f INT64, predicted_label BOOL, predicted_label_probs ARRAY<STRUCT<label STRING, prob FLOAT64>>
+SELECT * FROM AI.EVALUATE((SELECT 1.5 AS f, 2 AS v), (SELECT 1.5 AS F, 2 AS V, [1] AS a), label_col => 'v', context_window => 5, n_ensembles => 32)
+  tree: mean_absolute_error FLOAT64, mean_squared_error FLOAT64, mean_squared_log_error FLOAT64, median_absolute_error FLOAT64, r2_score FLOAT64, explained_variance FLOAT64
+SELECT * FROM AI.EVALUATE((SELECT TRUE, 'a' AS v), (SELECT TRUE, 'a' AS v), label_col => 'V', timestamp_col => NULL)
+  tree: precision FLOAT64, recall FLOAT64, accuracy FLOAT64, f1_score FLOAT64
+
+# What BigQuery refuses first of two
+SELECT * FROM AI.EVALUATE((SELECT 1 AS f, 2 AS v), (SELECT 1 AS f, 2 AS v), label_col => LOWER('v'), timestamp_col => 'f')
+  Invalid table-valued function AI.EVALUATE⏎AI.EVALUATE expects either timestamp_col and data_col to be provided for TimesFM forecasting tasks, or label_col for tabular classification/regression tasks. at [1:15]
+SELECT * FROM AI.EVALUATE((SELECT 1 AS f, 2 AS v), (SELECT 1 AS f, 2 AS v), label_col => LOWER('v'), horizon => 1)
+  Invalid table-valued function AI.EVALUATE⏎AI.EVALUATE expects the label_col to be a STRING literal value but STRING was passed. at [1:15]
+SELECT * FROM AI.EVALUATE((SELECT 1 AS f, 2 AS v), (SELECT 1 AS f, 2 AS v), label_col => 'v', id_cols => ['f'], horizon => 1)
+  Invalid table-valued function AI.EVALUATE⏎AI.EVALUATE doesn't support horizon as an argument for TabularFM. at [1:15]
+SELECT * FROM AI.EVALUATE((SELECT 1 AS f, 2 AS v), (SELECT 1 AS f, 2 AS v), label_col => 'v', id_cols => ['f'], model => 'zz')
+  Invalid table-valued function AI.EVALUATE⏎AI.EVALUATE doesn't support id_cols as an argument for TabularFM. at [1:15]
+SELECT * FROM AI.EVALUATE((SELECT 1 AS f, 2 AS f, 2 AS v), (SELECT 1 AS f, 2 AS v), label_col => 'v', model => 'zz')
+  Invalid table-valued function AI.EVALUATE⏎model of AI.EVALUATE is expected to be a STRING literal with value 'TabFM 1.0' or 'TabFM 1.1', but value 'zz' was passed. at [1:15]
+SELECT * FROM AI.EVALUATE((SELECT 1 AS f, 2 AS f, 2 AS v), (SELECT 1 AS f, 2 AS v), label_col => 'zz')
+  Invalid table-valued function AI.EVALUATE⏎Duplicate columns are not allowed in the input data to AI.EVALUATE: f at [1:15]
+SELECT * FROM AI.EVALUATE((SELECT 1 AS f, 2 AS v), (SELECT 1 AS f), label_col => 'v', n_ensembles => 0)
+  Invalid table-valued function AI.EVALUATE⏎Incompatible table schemas for AI.EVALUATE: Column(s) in training table not found in inference table: v; Label column "v" not found in inference table. at [1:15]
+SELECT * FROM AI.EVALUATE((SELECT 1 AS f, 2 AS v), (SELECT 1 AS f, 2 AS v), label_col => 'v', n_ensembles => 0)
+  Invalid table-valued function AI.EVALUATE⏎n_ensembles for AI.EVALUATE must be greater than or equal to 1, but got 0. at [1:15]
+SELECT * FROM AI.PREDICT((SELECT 1 AS f, 2 AS v), (SELECT 1 AS f), label_col => LOWER('v'), model => LOWER('zz'))
+  Invalid table-valued function AI.PREDICT⏎AI.PREDICT expects the third argument to be a string literal but STRING was passed. at [1:15]
+SELECT * FROM AI.PREDICT((SELECT 1 AS f, 2 AS v), (SELECT 1 AS f), model => LOWER('zz'), n_ensembles => ABS(1))
+  Invalid table-valued function AI.PREDICT⏎model of AI.PREDICT is expected to be a STRING literal, but STRING was passed. at [1:15]
+SELECT * FROM AI.PREDICT((SELECT 1 AS f, 2 AS f, 2 AS v), (SELECT 1 AS f), label_col => 'v', n_ensembles => ABS(1))
+  Invalid table-valued function AI.PREDICT⏎AI.PREDICT expects the argument 'n_ensembles' to be an integer literal. at [1:15]
+SELECT * FROM AI.PREDICT((SELECT 1 AS f, 2 AS f, 2 AS v), (SELECT 1 AS f), label_col => 'v', n_ensembles => 0)
+  Invalid table-valued function AI.PREDICT⏎n_ensembles for AI.PREDICT must be greater than or equal to 1, but got 0. at [1:15]
+SELECT * FROM AI.PREDICT((SELECT 1 AS f, 2 AS v), (SELECT 1 AS g, 1 AS predicted_v), label_col => 'v')
+  Invalid table-valued function AI.PREDICT⏎Incompatible table schemas for AI.PREDICT: Column(s) in training table not found in inference table: f. at [1:15]
+SELECT * FROM AI.PREDICT((SELECT 1 AS f, 'a' AS v), (SELECT 1 AS f, 1 AS predicted_v, 1 AS PREDICTED_v_probs), label_col => 'v')
+  Invalid table-valued function AI.PREDICT⏎predicted_v is a reserved column name for the output of AI.PREDICT. at [1:15]
+SELECT * FROM AI.PREDICT((SELECT 1 AS f, 'a' AS v), (SELECT 1 AS f, 1 AS PREDICTED_v_probs, 1 AS predicted_v), label_col => 'v')
+  Invalid table-valued function AI.PREDICT⏎predicted_v_probs is a reserved column name for classification tasks of the output of AI.PREDICT. at [1:15]
+SELECT * FROM AI.PREDICT((SELECT 2 AS v), (SELECT 1 AS predicted_v), label_col => 'v', n_ensembles => 33)
+  Invalid table-valued function AI.PREDICT⏎predicted_v is a reserved column name for the output of AI.PREDICT. at [1:15]
+SELECT nope FROM AI.PREDICT((SELECT 2 AS v), (SELECT 1 AS f), label_col => 'v', n_ensembles => 33)
+  Unrecognized name: nope at [1:8]
+SELECT * FROM AI.PREDICT((SELECT 2 AS v), (SELECT 1 AS f), label_col => 'v', n_ensembles => 33)
+  n_ensembles for TabFM 1.1 must be less than or equal to 32, but got 33.
+SELECT * FROM AI.PREDICT((SELECT 2 AS v), (SELECT 1 AS f), label_col => 'v', n_ensembles => 1, model => 'tabfm 1.0')
+  Ensemble is not supported for model tabfm 1.0.
+SELECT * FROM AI.PREDICT((SELECT 2 AS v), (SELECT 1 AS f), label_col => 'v')
+  Training table must contain at least one feature column.
+
+# All that is wrong with the columns
+SELECT * FROM AI.EVALUATE((SELECT 1.5 AS f, DATE '2020-01-01' AS d, TRUE AS b, 1 AS m, 2 AS v), (SELECT 'a' AS f, DATE '2020-01-01' AS d, [1.5] AS b), label_col => 'zz')
+  Invalid table-valued function AI.EVALUATE⏎Incompatible table schemas for AI.EVALUATE: Column(s) in training table not found in inference table: m, v; Column(s) with type mismatches: f (DOUBLE vs STRING), b (BOOL vs ARRAY<DOUBLE>); Column(s) with unsupported types: d; Label column "zz" not found in training table; Label column "zz" not found in inference table. at [1:15]
+SELECT * FROM AI.PREDICT((SELECT 1 AS f, DATE '2020-01-01' AS v), (SELECT 1 AS f, 1 AS v), label_col => 'v')
+  Invalid table-valued function AI.PREDICT⏎Incompatible table schemas for AI.PREDICT: Column(s) with unsupported types: v. at [1:15]
+SELECT * FROM AI.PREDICT((SELECT 1 AS f, 2 AS v), (SELECT 1 AS f))
+  Invalid table-valued function AI.PREDICT⏎Incompatible table schemas for AI.PREDICT: Column(s) in training table not found in inference table: v; Label column "label" not found in training table. at [1:15]
+
 # Known to BigQuery, and not yet to analysis
 SELECT * FROM AI.FORECAST((SELECT DATE '2020-01-01' AS ts, 1 AS v, 2 AS w), timestamp_col => 'ts', target_cols => ['v'], model => 'TimesFM 3.0')
   unsupported: table function AI.FORECAST with more than one target or covariate
   BigQuery: accepted
 SELECT * FROM ML.TREND((SELECT DATE '2020-01-01' AS ts, 1 AS v), timestamp_col => 'ts', data_col => 'v')
   unsupported: table function ML.TREND
-  BigQuery: accepted
-SELECT * FROM AI.EVALUATE((SELECT 1 AS a, 2 AS b), (SELECT 1 AS a, 2 AS b), label_col => 'b')
-  unsupported: table function AI.EVALUATE of a predicted label
   BigQuery: accepted
 
 # The input of a function over a model, with what BigQuery refuses first of two
