@@ -80,8 +80,7 @@ impl TemporaryObjects {
     }
 }
 
-/// Refuses a body that names temporary objects. One with an `ANY TYPE` argument is not in the tree,
-/// and the analyzer defers its error.
+/// Refuses a body that names temporary objects. The analyzer defers the error if one is templated.
 pub(super) fn temporary_objects(stmt: &r::Statement) -> Result<()> {
     let object = match stmt {
         S::CreateView(view) if !view.base.is_temp => "view",

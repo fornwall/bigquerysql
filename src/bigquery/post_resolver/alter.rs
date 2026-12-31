@@ -4,11 +4,9 @@ use crate::ascii::NameSet;
 use crate::bigquery::table_schema::schema_type_name;
 use std::mem::discriminant;
 
-/// Checks that every `SET DATA TYPE` is the only one of its column, which no action drops, and keeps
-/// its values.
-///
-/// BigQuery names a renamed field before a collation or a type parameter that an earlier action
-/// changes, but not before an earlier change of a column with fields that it does not allow.
+/// Checks that every `SET DATA TYPE` is the only one of its column, which no action drops, and
+/// keeps its values. A renamed field precedes a collation or type parameter that an earlier action
+/// changes, but not an earlier change of fields that is not allowed.
 pub(super) fn data_type_compatibility(alter: &r::AlterObjectStmt) -> Result<()> {
     let mut first_failure = Ok(());
     let mut retyped = NameSet::default();
@@ -75,8 +73,7 @@ fn column_compatibility(
     Err(problem.with_object_path(alter.name_path.iter().map(String::as_str)))
 }
 
-/// The error for the first field of a `STRUCT` that has another name in a type with as many
-/// fields.
+/// The error for the first field with another name in a type with as many fields.
 fn renamed_field(path: &str, updated_path: &str, from: &Type, to: &Type) -> Option<String> {
     let (Type::Struct(from), Type::Struct(to)) = (from, to) else {
         return None;
@@ -161,8 +158,7 @@ fn type_change_allowed(from: &Type, to: &Type) -> bool {
     }
 }
 
-/// Whether a type with parameters `to` holds every value of one with `from`, where
-/// [`type_change_allowed`] allows the change of the type itself.
+/// Whether a type with parameters `to` holds every value of the same type with `from`.
 fn parameters_widen(from: &TypeParameterTree, to: &TypeParameterTree) -> bool {
     let mut children = to.children.iter().enumerate();
     from.parameters.widen_to(to.parameters)
@@ -198,8 +194,7 @@ pub(super) fn mixed_actions(alter: &r::AlterObjectStmt) -> Result<()> {
     )
 }
 
-/// The error for the action at `at` where an earlier one does the same to the same column, but for
-/// [`SET DATA TYPE`](data_type_compatibility).
+/// The error where an action before `at` does the same to the same column, but for `SET DATA TYPE`.
 pub(super) fn repeated_column_action(alter: &r::AlterObjectStmt, at: usize) -> Result<()> {
     let action = &alter.alter_action_list[at];
     let r::AlterAction::AlterColumn(altered) = action else {

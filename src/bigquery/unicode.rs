@@ -1,7 +1,5 @@
-//! BigQuery's character classes and case mappings follow Unicode 17, while
-//! `char`'s follow the toolchain's newer data. Every `char` predicate that moved
-//! with Unicode 18 moved only on scalars that Unicode 17 left unassigned, so
-//! excluding those keeps the toolchain's predicates at Unicode 17.
+//! BigQuery's character classes and case mappings follow Unicode 17, those of `char` the toolchain.
+//! The predicates that moved with Unicode 18 did so only on scalars that 17 left unassigned.
 
 use crate::ascii::has_identifier_spelling;
 
@@ -15,8 +13,7 @@ pub(crate) fn flexible_field_characters(name: &str) -> bool {
     name.chars().all(valid_flexible_field_char)
 }
 
-/// Whether a query may return a column or field of this name: unlike that of a table, it may hold
-/// a slash.
+/// Whether a query may return a column or field of this name, which may hold a slash.
 pub(crate) fn result_field_characters(name: &str) -> bool {
     has_identifier_spelling(name)
         || (name.chars()).all(|ch| ch == '/' || valid_flexible_field_char(ch))
@@ -53,8 +50,7 @@ pub(crate) fn is_lowercase_or_other_letter(ch: char) -> bool {
         && !in_ranges(ALPHABETIC_NEITHER_LL_NOR_LO, ch)
 }
 
-/// The marks, dashes and connectors. A range may run over letters and numbers, which a name may hold
-/// too.
+/// The marks, dashes and connectors. A range may run over letters and numbers.
 #[rustfmt::skip]
 const FLEXIBLE_EXTRA_RANGES: &[(u32, u32)] = &[
     (0x300, 0x362), (0x483, 0x489), (0x58A, 0x58A), (0x591, 0x5BE), (0x658, 0x658), (0x6DF, 0x6E0),
@@ -145,8 +141,7 @@ const ALPHABETIC_NEITHER_LL_NOR_LO: &[(u32, u32)] = &[
     (0x1E947, 0x1E94B),
 ];
 
-/// The letters and numbers that are unassigned in Unicode 17.0.0 and assigned in 18.0.0, from the two
-/// versions' UnicodeData.txt. A range may run over scalars that are neither.
+/// The letters and numbers new in Unicode 18.0.0. A range may run over other scalars.
 #[rustfmt::skip]
 const ASSIGNED_AFTER_UNICODE_17: &[(u32, u32)] = &[
     (0x558, 0x558), (0x58B, 0x58C), (0x5C8, 0x5C9), (0x208F, 0x208F), (0x209D, 0x209F),

@@ -1,9 +1,7 @@
 use crate::ast::{self, StatementKind as S};
 use crate::bigquery::statement_type::StatementType;
 
-/// How BigQuery's check of a script treats one of its statements. A dry run of the script, and the
-/// creation of a strict-mode procedure with it as its body, check statement by statement until
-/// one ends the check.
+/// How the check of a script, or of the body of a procedure in strict mode, treats a statement.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum StatementCheck {
     /// The check ends before this statement.
@@ -14,8 +12,7 @@ pub(crate) enum StatementCheck {
     Stop,
 }
 
-/// How the check of a script treats `statement`: it ends at one that may change what the later
-/// statements read.
+/// It ends at a statement that may change what the later ones read.
 pub(crate) fn statement_check(statement: &ast::Statement) -> StatementCheck {
     use StatementCheck::{Continue, Skip, Stop};
     match &statement.kind {

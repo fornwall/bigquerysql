@@ -26,8 +26,8 @@ impl Parser<'_> {
         Query::bare(graph_query_body(graph, block, span), span)
     }
 
-    /// Parses the `{ ... }` of an `EXISTS` at `start`: a graph pattern, linear operators
-    /// without a `RETURN`, or a graph query.
+    /// Parses the `{ ... }` of an `EXISTS`: a graph pattern, operators without a `RETURN`, or a
+    /// query.
     pub(crate) fn parse_exists_graph_subquery(
         &mut self,
         start: Span,

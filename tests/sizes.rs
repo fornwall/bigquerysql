@@ -1,8 +1,6 @@
-//! Limits on the sizes of types that results, lists and stack frames hold by value.
-//!
-//! An unoptimized build gives every temporary its own stack slot, so a byte added to a type the
-//! recursive functions return is paid tens of times per nesting level. Box a rare variant or
-//! field instead of raising a limit.
+//! Limits on the sizes of types held by value. An unoptimized build gives every temporary its own
+//! stack slot, tens of times per nesting level: box a rare variant or field instead of raising a
+//! limit.
 
 use bigquerysql::{Error, ast, resolved};
 

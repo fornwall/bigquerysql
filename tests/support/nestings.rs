@@ -5,8 +5,7 @@ use bigquerysql::{Error, ast, parse, parse_expression, parse_script, parse_type}
 mod nest;
 pub(crate) use nest::nest;
 
-/// Productions that nest in themselves: a name, the most levels the parser accepts, the start
-/// symbol, and SQL for [`nest`].
+/// Productions that nest in themselves: a name, the most levels, the start symbol, and SQL.
 const NESTINGS: &str = "\
 paren 126 statement SELECT «(»1«)»
 function_hint 126 statement SELECT «ABS(1) @{h=»1«}»

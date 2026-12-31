@@ -216,8 +216,7 @@ impl Parser<'_> {
         }))
     }
 
-    /// The error for `ALTER COLUMN name <column schema>`, which reads as one only if the
-    /// schema is valid.
+    /// The error for `ALTER COLUMN name <column schema>`, which reads as one only if that is valid.
     fn fail_alter_column_type(&mut self) {
         let schema = self.parse_column_schema_inner();
         self.eat_all(&[kw::NOT, kw::NULL]);

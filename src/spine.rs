@@ -1,8 +1,5 @@
-//! Links of the chains a statement can repeat without bound, such as `a + b + c`.
-//!
-//! A node's derived `Clone` and `Debug` recurse into its link, which would
-//! overflow the stack on a long chain. A [`Spine`] instead visits the chain's nodes in a loop,
-//! running each node's derived implementation with the node's own link skipped.
+//! Links of the chains a statement can repeat without bound, such as `a + b + c`. The `Clone` and
+//! `Debug` of a [`Spine`] visit the chain in a loop, where derived ones would recurse.
 
 use std::any::Any;
 use std::cell::Cell;
@@ -36,10 +33,7 @@ fn skipping<T, R>(child: &T, visit: impl FnOnce() -> R) -> R {
     visit()
 }
 
-/// A boxed child on a chain of nested nodes, such as the left operand of a long `a + b + c ...`.
-///
-/// It dereferences to the node. Its `Clone`, `Debug` and `Drop` walk the chain iteratively, so they
-/// do not overflow the stack however long the chain grows.
+/// A boxed child on a chain of nested nodes, which it dereferences to.
 pub struct Spine<T: SpineNode>(Box<T>);
 
 impl<T: SpineNode> Spine<T> {

@@ -1,5 +1,4 @@
-//! The paths by which a statement names tables and other objects, and the errors BigQuery
-//! reports for a name that no object can have, before it looks any object up.
+//! The paths by which a statement names objects, and the errors for names that no object can have.
 
 use super::clauses::{clause_error, missing_connection};
 use super::path::{
@@ -72,9 +71,7 @@ pub struct ObjectPath<'a> {
     pub role: PathRole,
 }
 
-/// The paths that `node` itself writes, not those in its children: the object a statement works
-/// on, and each table that a clause or a `FROM` item names. Statements that BigQuery does not
-/// support name none.
+/// The paths that `node` itself writes. Statements that BigQuery does not support name none.
 pub fn object_paths(node: Node<'_>) -> impl Iterator<Item = ObjectPath<'_>> {
     let copied = match node {
         Node::Statement(statement) => match &statement.kind {
@@ -92,8 +89,8 @@ pub fn object_paths(node: Node<'_>) -> impl Iterator<Item = ObjectPath<'_>> {
     paths.map(|(path, kind, role)| ObjectPath { path, kind, role })
 }
 
-/// Whether `statement` names a table or a model in `_SESSION` that it does not create. The dry run of
-/// a script neither analyzes such a statement nor ends at it.
+/// Whether `statement` names an object in `_SESSION` that it does not create. The dry run of a
+/// script skips such a statement.
 pub fn reads_session_table(statement: &Statement) -> bool {
     session_paths(statement).any(|(kind, path)| {
         matches!(kind, ObjectKind::Table | ObjectKind::Model)
@@ -101,8 +98,7 @@ pub fn reads_session_table(statement: &Statement) -> bool {
     })
 }
 
-/// The paths in `_SESSION` of what `statement` names and does not create, without those in the body
-/// of a procedure.
+/// What `statement` names in `_SESSION` and does not create, without the body of a procedure.
 fn session_paths(statement: &Statement) -> impl Iterator<Item = (ObjectKind, SessionPath<'_>)> {
     let mut nodes = Node::Statement(statement).descendants();
     std::iter::from_fn(move || {
@@ -227,13 +223,9 @@ fn granted<'a>(
     }
 }
 
-/// The error BigQuery reports for the names in `node` before it looks up the objects they name:
-/// for the object that a statement works on, or else for the first of the paths that it reads,
-/// ordered as written: of its tables, then of its routines and models, then of its graphs.
-///
-/// `None` if BigQuery finds no fault with the names, or finds one with the statement before it
-/// checks them. `None` too for a name that BigQuery checks only once it has analyzed the
-/// statement, as it does for a procedure, which analysis reports.
+/// The error for the names in `node`, before any lookup: for the object that a statement works on,
+/// or else the first of its tables, then of its routines and models, then of its graphs. `None` too
+/// for a name that BigQuery checks later, such as a procedure's, or after another fault.
 pub fn name_error(node: Node<'_>, in_script_or_session: bool) -> Option<Error> {
     if let Node::Statement(statement) = node {
         let is_project_qualified = |(_, path)| path == SessionPath::ProjectQualified;
@@ -258,8 +250,7 @@ pub fn name_error(node: Node<'_>, in_script_or_session: bool) -> Option<Error> {
     };
     for node in node.descendants() {
         for named in object_paths(node).filter(|named| named.role == PathRole::Read) {
-            // Whether BigQuery finds a procedure or a dataset on which it grants a role does not
-            // depend on its name.
+            // Whether BigQuery finds these does not depend on the name.
             if !matches!(named.kind, ObjectKind::Routine | ObjectKind::Dataset) {
                 add(
                     named.path,
@@ -299,8 +290,7 @@ fn is_checked_call(name: &PathExpression) -> bool {
     path_pieces(name).count() <= 3 && !name.names[0].as_str().eq_ignore_case("SAFE")
 }
 
-/// The error that [`name_error`] gives for the object that `statement` works on, which BigQuery
-/// checks first.
+/// The error of [`name_error`] for the object that `statement` works on.
 pub fn target_error(statement: &Statement, in_script_or_session: bool) -> Option<Error> {
     let ObjectPath { path, kind, role } = target_path(statement)?;
     if precedes_names(statement, in_script_or_session) {
@@ -356,8 +346,7 @@ fn precedes_names(statement: &Statement, in_script_or_session: bool) -> bool {
 
 const INFORMATION_SCHEMA: &str = "INFORMATION_SCHEMA";
 
-/// The views that `INFORMATION_SCHEMA` has in each dataset. BigQuery reads the models' names as such
-/// but has no such views.
+/// The views of `INFORMATION_SCHEMA` in a dataset. BigQuery has none of the models' names.
 const DATASET_VIEWS: &[&str] = &[
     "COLUMNS",
     "COLUMN_FIELD_PATHS",
@@ -421,8 +410,7 @@ fn qualifier_error_in(
     })
 }
 
-/// The two parts of the ID of a project in a domain, such as `google.com:project`. The domain is
-/// `.` for a project without one.
+/// The two parts of a project such as `google.com:project`, the domain `.` if it has none.
 fn project_domain_and_id(project: &str) -> (&str, &str) {
     project.split_once(':').unwrap_or((".", project))
 }
@@ -444,8 +432,7 @@ pub fn project_id_error(project: &str) -> Option<String> {
     })
 }
 
-/// Jobs and dataset qualifiers allow dashes. A statement that changes the dataset
-/// checks for dashes separately after resolution.
+/// Allows dashes, which a statement that changes the dataset checks later.
 fn valid_job_or_dataset_id(id: &str) -> bool {
     id.len() <= 1024
         && id
@@ -463,8 +450,7 @@ pub fn job_id_error(job_id: &str) -> Option<String> {
     })
 }
 
-/// BigQuery's error for the path `names` to an object of `kind`: that it is empty, or that its
-/// project or its dataset is one that cannot exist.
+/// The error for a path that is empty or whose project or dataset cannot exist.
 pub fn qualifier_error(kind: ObjectKind, names: &[&str]) -> Option<String> {
     if let [name] = names
         && kind != ObjectKind::Dataset
@@ -492,8 +478,7 @@ pub fn qualifier_error(kind: ObjectKind, names: &[&str]) -> Option<String> {
     })
 }
 
-/// BigQuery's error for the path `names` to an object of `kind` in which it finds no project,
-/// dataset and name: for one that is empty or has a colon in the wrong place.
+/// The error for a path that is empty or has a colon in the wrong place.
 pub(crate) fn undivided_path_error(kind: ObjectKind, names: &[&str]) -> Option<String> {
     let segments = path_segments(names);
     if segments.is_empty() {
@@ -527,8 +512,7 @@ pub(crate) fn routine_project_error(names: &[&str]) -> Option<String> {
     project_id_error(&project.join("."))
 }
 
-/// The error for the name of a table or model that a statement creates or changes, whose
-/// project and dataset are valid.
+/// The error for the last name of a table or model that a statement creates or changes.
 fn changed_table_error(kind: ObjectKind, names: &[&str], role: PathRole) -> Option<String> {
     let segments = path_segments(names);
     if kind == ObjectKind::Table && matches!(&*segments, [.., INFORMATION_SCHEMA, _]) {
@@ -540,8 +524,7 @@ fn changed_table_error(kind: ObjectKind, names: &[&str], role: PathRole) -> Opti
     })
 }
 
-/// BigQuery's error for the ID of a dataset that a statement creates, changes or creates a table
-/// in, whose other characters are valid.
+/// The error for dashes in a dataset that a statement creates, changes or creates a table in.
 fn dashed_dataset_error(id: &str) -> Option<String> {
     id.contains('-').then(|| {
         format!(
@@ -563,14 +546,13 @@ pub(crate) fn created_dataset_error(name_path: &[&str]) -> Option<String> {
     dashed_dataset_error(id)
 }
 
-/// BigQuery's error for the ID of the dataset that the resolved path `name_path` names, which it
-/// reports once the statement that creates or changes the dataset is analyzed.
+/// The error for the dataset `name_path` that a statement creates or changes, after its analysis.
 pub(crate) fn changed_dataset_error(name_path: &[&str]) -> Option<String> {
     dashed_dataset_error(path_segments(name_path).last()?)
 }
 
-/// BigQuery's error for the ID of a table that a statement or a request creates or changes: at
-/// most 1024 bytes of letters, marks, numbers, dashes, underscores and spaces.
+/// The error for a new table ID: at most 1024 bytes of letters, marks, numbers, `-`, `_` and
+/// spaces.
 pub fn table_id_error(id: &str) -> Option<String> {
     if [
         "INFORMATION_SCHEMA",
@@ -601,8 +583,7 @@ pub fn table_id_error(id: &str) -> Option<String> {
     })
 }
 
-/// BigQuery's error for the name of the stored routine that a statement creates at `name_path`,
-/// which it reports once the statement is analyzed.
+/// The error for the name of a routine that a statement creates, after its analysis.
 pub(crate) fn created_routine_error(name_path: &[&str]) -> Option<String> {
     let segments = path_segments(name_path);
     let name = *segments.last()?;

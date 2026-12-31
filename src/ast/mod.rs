@@ -1,28 +1,8 @@
 //! Syntax trees: the output of parsing, before names and types are resolved.
 //!
-//! [`parse`](crate::parse) turns one statement into a [`Statement`] whose
-//! [`kind`](Statement::kind) holds the statement's node, such as a
-//! [`QueryStatement`]. [`parse_expression`](crate::parse_expression),
-//! [`parse_type`](crate::parse_type) and [`parse_script`](crate::parse_script)
-//! produce an [`Expr`], a [`Type`] and a [`Script`]. Parsing needs no catalog
-//! and accepts SQL that analysis may still reject.
-//!
-//! Every node records the [`Span`] of source bytes it was parsed from, so a
-//! tool can point back into the original SQL. Node names follow
-//! GoogleSQL's parse tree without its `AST` prefix: its `ASTQueryStatement` is
-//! [`QueryStatement`] here. [`visit`] walks any tree generically, and
+//! Every node records the [`Span`] of source bytes it was parsed from. Node names follow
+//! GoogleSQL's parse tree without its `AST` prefix. [`visit`] walks any tree, and
 //! [`Visitable::debug_string`](visit::Visitable::debug_string) prints one.
-//!
-//! ```
-//! use bigquerysql::ast::visit::Visitable as _;
-//! use bigquerysql::parse;
-//!
-//! let sql = "SELECT a, b FROM dataset.t WHERE a > 1";
-//! let statement = parse(sql)?;
-//! let tables = statement.as_node().catalog_paths();
-//! assert_eq!(tables[0].span.text(sql), "dataset.t");
-//! # Ok::<(), bigquerysql::Error>(())
-//! ```
 
 mod alter;
 mod assign;
@@ -115,8 +95,8 @@ node! {
     /// One parsed SQL statement.
     Statement { kind: StatementKind } as "",
     /// What GoogleSQL has and BigQuery refuses wherever it stands: a statement such as `EXPLAIN`,
-    /// an expression such as a lambda, or a clause such as `ON CONFLICT`. Its syntax is checked. It
-    /// keeps the `content` that BigQuery looks up tables in before it refuses it.
+    /// an expression such as a lambda, or a clause such as `ON CONFLICT`. Its syntax is checked,
+    /// and its `content` is what BigQuery looks up tables in before it refuses it.
     NotSupported {
         /// GoogleSQL's name for the node, such as `"ExplainStatement"`.
         -name: &'static str,

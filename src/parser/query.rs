@@ -10,17 +10,15 @@ pub(super) enum DepthLookback {
     Plain,
 }
 
-/// The end of a `WITH DEPTH` modifier after which GoogleSQL's parser no longer overrode
-/// the lexer's lookback, and how the lexer then reads a `TABLE` there, which may be a plain
-/// word rather than open a query.
+/// The end of a `WITH DEPTH` modifier without an override of the lexer's lookback, and whether a
+/// `TABLE` there is a plain word.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct DepthModifierWithoutOverride {
     at: usize,
     paren_lookback: ParenLookback,
 }
 
-/// Which `ORDER BY` item syntax applies: graph queries also accept `ASCENDING` and
-/// `DESCENDING`, and index keys take `OPTIONS`.
+/// Graph queries also accept `ASCENDING` and `DESCENDING`, and index keys take `OPTIONS`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum OrderingItemKind {
     Plain,
@@ -97,8 +95,8 @@ impl Parser<'_> {
 
     /// Fails if a clause follows a `FROM` query that only a pipe operator can apply.
     fn reject_clause_after_from_query(&mut self) {
-        // The keyword, the clause and pipe operator it starts, and whether parentheses around
-        // the query would also make it valid.
+        // The clause and pipe operator of the keyword, and whether parentheses around the query
+        // would help.
         const CLAUSES: &[(Keyword, &str, &str, bool)] = &[
             (kw::WHERE, "WHERE", "WHERE", false),
             (kw::SELECT, "SELECT", "SELECT", false),

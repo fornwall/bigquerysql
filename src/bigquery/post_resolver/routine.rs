@@ -9,8 +9,7 @@ use crate::bigquery::routine_language::{
 };
 use crate::catalog::{Column, TableValuedFunctionArgumentKind};
 
-/// What BigQuery rejects of a temporary function before it reads the stored bodies that the
-/// function uses.
+/// What BigQuery rejects of a temporary function before the stored bodies that it uses.
 pub(super) fn temporary_function(function: &r::CreateFunctionStmt) -> Result<()> {
     let options = &function.option_list;
     reject_if(
@@ -61,8 +60,7 @@ pub(super) fn stored_scalar_language(function: &r::CreateFunctionStmt) -> Result
     reject!("{}", unsupported_language(language))
 }
 
-/// A stored SQL function takes no determinism specifier, and a stored JavaScript function only
-/// `DETERMINISTIC` or `NOT DETERMINISTIC`.
+/// Refuses a determinism specifier in SQL, and one but `[NOT] DETERMINISTIC` in JavaScript.
 pub(super) fn stored_function_determinism(function: &r::CreateFunctionStmt) -> Result<()> {
     use ast::DeterminismLevel as D;
     match function.determinism_level {
@@ -91,8 +89,7 @@ pub(super) fn templated_aggregate_argument(function: &r::CreateFunctionStmt) -> 
     reject!("ANY TYPE arguments are not supported for aggregate functions")
 }
 
-/// The options that only a function in a language other than SQL and JavaScript takes, in the
-/// order in which BigQuery reads them.
+/// The options that neither SQL nor JavaScript takes, in the order in which BigQuery reads them.
 const LANGUAGE_OPTIONS: [&str; 6] = [
     "entry_point",
     "runtime_version",
@@ -102,8 +99,7 @@ const LANGUAGE_OPTIONS: [&str; 6] = [
     "container_request_concurrency",
 ];
 
-/// The options that a stored function needs or may not have because of its language, which
-/// BigQuery checks after the value of each option.
+/// The options that a stored function must or may not have in `language`, after all their values.
 pub(super) fn language_options(language: &str, options: &OptionValues<'_>) -> Result<()> {
     let refuse_all = |names: &[&str], language: &str| {
         let refused = names.iter().find(|name| options.is_given(name));
@@ -329,8 +325,7 @@ pub(super) fn table_function_query(function: &r::CreateTableFunctionStmt) -> Res
     Ok(())
 }
 
-/// A `TABLE<...>` that the signature declares needs a name for each of its columns, and distinct
-/// ones when compared with case.
+/// The columns of a declared `TABLE<...>` need names, distinct when compared with case.
 pub(super) fn declared_table_columns(function: &r::CreateTableFunctionStmt) -> Result<()> {
     for argument in &function.signature.arguments {
         if let TableValuedFunctionArgumentKind::RelationWithSchema(columns) = &argument.kind {

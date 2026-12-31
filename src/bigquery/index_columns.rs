@@ -17,8 +17,8 @@ pub fn holds_a_type_to_index(ty: &Type, types: &[Type]) -> bool {
     ty.find_leaf(true, is_indexed).is_some()
 }
 
-/// Why a search index does not take the column `name`, if it does not. The types to index are
-/// those that the column names itself in `own_types` or, if that is empty, those of the index.
+/// Why a search index does not take the column `name`: of its `own_types`, or else the index's
+/// `types`.
 pub fn refused_column(
     name: &str,
     ty: &Type,

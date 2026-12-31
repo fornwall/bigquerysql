@@ -1,11 +1,8 @@
-//! The parser's state, and the primitives through which productions read and consume
-//! tokens.
+//! The parser's state, and the primitives through which productions read and consume tokens.
 //!
-//! GoogleSQL's lexer decides a few tokens from the token before them, its lookback, and
-//! GoogleSQL's parser overrides that lookback where it knows that a statement or clause
-//! begins, so that in `@2select 1` the hint `@2` leaves `select` a keyword. This crate lexes
-//! the whole input before parsing, so [`Parser::override_lookback`] and
-//! [`Parser::override_script_label_lookback`] correct the tokens that follow.
+//! GoogleSQL's lexer decides a few tokens from the one before them, its lookback, which its parser
+//! overrides where a statement or clause begins, so that in `@2select 1` the hint `@2` leaves
+//! `select` a keyword. The `override_*` methods correct those tokens here, after lexing.
 
 use super::query::DepthModifierWithoutOverride;
 use crate::ast::QueryParameter;
@@ -15,17 +12,15 @@ use crate::lexer::keyword::Keyword;
 use crate::lexer::token::{Token, TokenKind};
 use crate::stack::out_of_stack_space_parsing;
 
-/// The deepest nesting of recursive productions the parser accepts on the required stack. The stack
-/// check beside it reports an error, before the stack overflows, for input whose frames need more.
+/// The deepest nesting of recursive productions. The stack check beside it reports input whose
+/// frames need more than the required stack.
 const MAX_RECURSION_DEPTH: usize = 128;
 
-/// One parse in progress: the tokens, the cursor into them and the nesting depth. The
-/// grammar's productions are its methods, grouped into modules by construct.
+/// One parse in progress. The grammar's productions are its methods, in modules by construct.
 pub(super) struct Parser<'a> {
     tokens: Vec<Token>,
     pos: usize,
-    // A copy of the token at `pos`, which well over a thousand tests read. Everything that
-    // moves `pos` or rewrites the tokens from `pos` on calls `refresh_current`.
+    // A copy of the token at `pos`, which over a thousand tests read; `refresh_current` renews it.
     current: Token,
     prev_span: Span,
     src: &'a str,
@@ -33,12 +28,10 @@ pub(super) struct Parser<'a> {
     max_depth: usize,
     stack: crate::stack::StackRoom,
     positional_param_count: u32,
-    /// Why lexing stopped before the end of the input, which is the parser's error too if it
-    /// gets that far.
+    /// Why lexing stopped before the end of the input, for a parser that gets that far.
     pub(super) lex_error: Option<Error>,
-    /// The first error found. From then on the cursor stays at the end of the input, and that
-    /// alone ends every production, so a loop must go on only after consuming a token, and never
-    /// just because some token has not come yet.
+    /// The first error found. From then on the cursor stays at the end of the input, which alone
+    /// ends every production, so a loop must go on only after consuming a token.
     pub(super) failure: Option<Error>,
     /// Where the last list that could have been empty starts, and the token that ends it.
     pub(super) list_start: Option<(usize, TokenKind)>,
@@ -48,13 +41,12 @@ pub(super) struct Parser<'a> {
     pub(super) mode: &'static str,
     /// The token at which a statement starts without GoogleSQL's lexer knowing it.
     pub(super) statement_start_unknown_to_lexer: Option<usize>,
-    /// Where a `WITH DEPTH` modifier ended without the parser overriding GoogleSQL's
-    /// lookback after it, and how GoogleSQL's lexer reads a `TABLE` there.
+    /// Where a `WITH DEPTH` modifier ended without an override of the lookback after it.
     pub(super) depth_modifier_without_override: Option<DepthModifierWithoutOverride>,
 }
 
-/// What a production looks for in the next token: a kind of token, whatever its payload, a
-/// keyword written as a bare word, not in backquotes or after a path's `.`, or any of several.
+/// What a production looks for in the next token: a kind of token, a keyword written as a bare
+/// word, or any of several.
 pub(super) trait Terminal {
     fn matches(&self, kind: TokenKind) -> bool;
     /// The names `Expected ... but got ...` messages give it.
@@ -117,8 +109,7 @@ impl<T: Terminal, const N: usize> Terminal for [T; N] {
 }
 
 impl<'a> Parser<'a> {
-    /// A parser at token `start` of `tokens`, which are those of `src` and end in `Eof`, where
-    /// `lex_error` stopped the lexer if there is one.
+    /// A parser at token `start` of `tokens`, where `lex_error` stopped the lexer if there is one.
     pub(super) fn new(
         (tokens, lex_error): (Vec<Token>, Option<Error>),
         src: &'a str,
@@ -251,8 +242,7 @@ impl Parser<'_> {
         self.bump()
     }
 
-    /// [`Self::expect`], whose error does not name `want`, as where BigQuery finds too many
-    /// tokens valid to name them.
+    /// [`Self::expect`], whose error names only the unexpected token.
     pub(super) fn expect_unnamed(&mut self, want: impl Terminal) -> Span {
         if !self.at(want) {
             self.fail_unexpected();
@@ -308,8 +298,7 @@ impl Parser<'_> {
             .then(|| self.bump().to(self.bump()))
     }
 
-    /// Consumes the current token if it is a keyword of `choices`, and returns what the
-    /// keyword stands for.
+    /// Consumes a keyword of `choices`, and returns what it stands for.
     pub(super) fn eat_choice<T: Copy>(&mut self, choices: &[(Keyword, T)]) -> Option<T> {
         let at = self.kind().keyword()?;
         let &(_, choice) = choices.iter().find(|&&(keyword, _)| keyword == at)?;
@@ -348,8 +337,7 @@ impl Parser<'_> {
         self.tokens[(self.pos + offset).min(self.tokens.len() - 1)].span
     }
 
-    /// Runs the production `f` one nesting level deeper, failing when the input nests
-    /// too deep or the stack runs short.
+    /// Runs `f` one nesting level deeper, or fails if that is too deep.
     pub(super) fn recurse<T>(&mut self, f: impl FnOnce(&mut Self) -> T) -> T {
         self.require_nesting_room(1);
         self.depth += 1;
@@ -358,8 +346,7 @@ impl Parser<'_> {
         parsed
     }
 
-    /// Fails unless `levels` more nesting levels fit, for a production that builds
-    /// nested nodes in a loop instead of by recursing.
+    /// Fails unless `levels` more nesting levels fit, for a production that nests nodes in a loop.
     pub(super) fn require_nesting_room(&mut self, levels: usize) {
         if self.depth + levels > self.max_depth {
             let max_depth = self.max_depth;
@@ -379,9 +366,8 @@ impl Parser<'_> {
         };
         match next.kind {
             TokenKind::AttachedAlias(keyword) => next.kind = TokenKind::word(keyword),
-            // After a path's `.`, a number or keyword lexed as a path component. No statement
-            // or clause starts with a `.` or a number after it, so the parse fails here, after
-            // lexing the rest of the input only once more.
+            // A number or keyword after a path's `.` was lexed as a path component. The parse fails
+            // here, after lexing the rest only once more.
             TokenKind::Dot => {
                 let from = next.span.start;
                 let end = self.tokens[self.tokens.len() - 1].span.end;
@@ -398,8 +384,7 @@ impl Parser<'_> {
         self.override_lookback(self.pos - 1);
     }
 
-    /// Reads a word followed by `:` and a loop or block keyword at the cursor as a script
-    /// label, as GoogleSQL's lexer does where a statement starts.
+    /// Reads a word before `:` and a loop or block keyword as a script label.
     pub(super) fn override_script_label_lookback(&mut self) {
         lexer::mark_script_label(&mut self.tokens, self.pos);
         self.refresh_current();
@@ -409,8 +394,7 @@ impl Parser<'_> {
         self.at([TokenKind::Gt, TokenKind::Shr])
     }
 
-    /// Consumes the `>` that closes a type's `<...>`. The lexer pairs adjacent `>` into
-    /// `>>`, so this splits the first one off the run and pairs up the rest again.
+    /// Consumes the `>` that closes a type's `<...>`, splitting it off a `>>`.
     pub(super) fn expect_template_close(&mut self) -> Span {
         if !self.at(TokenKind::Shr) {
             return self.expect(TokenKind::Gt);

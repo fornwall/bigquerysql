@@ -85,8 +85,7 @@ pub(super) fn aggregate_call(call: &r::AggregateCall) -> Result<()> {
     Ok(())
 }
 
-/// Checks the aggregates of a query with an aggregation threshold, and the privacy unit whose
-/// distinct values BigQuery counts with them.
+/// Checks the aggregates and the privacy unit of a query with an aggregation threshold.
 pub(super) fn with_threshold(scan: &r::PrivacyAggregateScan) -> Result<()> {
     for column in &scan.base.aggregate_list {
         let Some(call) = column.expr.as_aggregate_call() else {
@@ -127,8 +126,7 @@ pub(super) fn with_threshold(scan: &r::PrivacyAggregateScan) -> Result<()> {
     }
 }
 
-/// Refuses NULLS LAST ascending and NULLS FIRST descending, which BigQuery does not support in
-/// `clause`.
+/// Refuses NULLS LAST ascending and NULLS FIRST descending in `clause`.
 pub(super) fn null_order(items: &[r::OrderByItem], clause: &str) -> Result<()> {
     for item in items {
         let (null_order, direction) = match (item.is_descending, item.null_order) {
@@ -142,8 +140,7 @@ pub(super) fn null_order(items: &[r::OrderByItem], clause: &str) -> Result<()> {
     Ok(())
 }
 
-/// BigQuery resolves `BIT_AND(x, mode => 'PAD')` over `BYTES` but computes no mode, not even
-/// the default one spelled out.
+/// BigQuery resolves `BIT_AND(x, mode => 'PAD')` over `BYTES` but computes no mode at all.
 fn bitwise_mode(function: &Function, args: &[r::Expr]) -> Result<()> {
     match function {
         Function::Builtin(builtin @ (B::BitAnd | B::BitOr | B::BitXor)) if args.len() > 1 => {

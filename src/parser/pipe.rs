@@ -18,8 +18,8 @@ impl Parser<'_> {
         use PipeOperatorKind as Kind;
         let start = self.bump();
         let keyword = self.kind().keyword();
-        // A subpipeline recurses into this function, so an operator is parsed by a call from
-        // the end of it: the locals of every operator would otherwise add to each nesting level.
+        // Called from the end of this function, to which a subpipeline recurses, so that the locals
+        // of every operator do not add to each nesting level.
         let parse: fn(&mut Self) -> Kind = match keyword {
             Some(kw::WHERE) => |p| Kind::Where(p.parse_where_clause()),
             Some(kw::SELECT) => |p| {

@@ -1,15 +1,10 @@
-//! A recursive-descent parser that follows GoogleSQL's grammar, down to which error it
-//! reports first and where.
+//! A recursive-descent parser that follows GoogleSQL's grammar, down to which error it reports
+//! first and where. Each production is a method named for what it parses. Recursive ones go through
+//! `Parser::recurse`, which bounds the nesting depth; left-deep chains are built in loops.
 //!
-//! The lexer turns the whole input into tokens before the parser starts. Each production
-//! is a method named for what it parses, in a module per construct. Recursive productions
-//! go through `Parser::recurse`, which bounds the nesting depth and checks the remaining
-//! stack; left-deep chains such as `a + b + c` and joins are built in loops.
-//!
-//! A production fails with one of the `Parser::fail` methods and still returns a node, any
-//! that is at hand: the first failure moves the cursor to the end of the input, where the
-//! productions around it find nothing more to parse, and the caller gets the error instead
-//! of the tree. Code after a failure must thus not rely on what the tokens before it promised.
+//! A production fails with one of the `Parser::fail` methods and still returns any node: the first
+//! failure moves the cursor to the end of the input, so the productions around it end too, and the
+//! caller gets the error. Code after a failure must not rely on what the tokens before it promised.
 
 mod alias;
 mod alter;
@@ -71,9 +66,7 @@ use crate::lexer::keyword::{Keyword, kw};
 use crate::lexer::token::TokenKind;
 use cursor::Parser;
 
-/// Parses exactly one SQL statement, allowing one trailing semicolon.
-///
-/// The calling thread must provide [`crate::REQUIRED_STACK_SIZE`] bytes of stack.
+/// Parses one SQL statement, with or without a semicolon after it.
 pub fn parse(sql: &str) -> Result<Statement> {
     parse_root(sql, "statement", |p| {
         let statement = p.parse_statement();
@@ -82,16 +75,12 @@ pub fn parse(sql: &str) -> Result<Statement> {
     })
 }
 
-/// Parses a complete script, including procedural statements and blocks.
-///
-/// The calling thread must provide [`crate::REQUIRED_STACK_SIZE`] bytes of stack.
+/// Parses a script, with procedural statements and blocks.
 pub fn parse_script(sql: &str) -> Result<Script> {
     parse_root(sql, "script", Parser::parse_script)
 }
 
-/// Parses a complete type expression without resolving named types or validating parameters.
-///
-/// The calling thread must provide [`crate::REQUIRED_STACK_SIZE`] bytes of stack.
+/// Parses a type, without resolving its names or checking its parameters.
 pub fn parse_type(sql: &str) -> Result<Type> {
     parse_root(sql, "type", Parser::parse_type)
 }
@@ -101,9 +90,7 @@ pub(crate) fn parse_column_schema(sql: &str) -> Result<ColumnSchema> {
     parse_root(sql, "column schema", Parser::parse_column_schema_inner)
 }
 
-/// Parses a complete expression without resolving names or checking types.
-///
-/// The calling thread must provide [`crate::REQUIRED_STACK_SIZE`] bytes of stack.
+/// Parses an expression.
 pub fn parse_expression(sql: &str) -> Result<Expr> {
     parse_root(sql, "expression", |p| p.parse_expr(0))
 }

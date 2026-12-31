@@ -23,8 +23,7 @@ impl Parser<'_> {
         .into()
     }
 
-    /// Whether `TYPE` after `PROPERTY GRAPH` makes the statement one about a graph type,
-    /// rather than being the name of the graph.
+    /// Whether `TYPE` after `PROPERTY GRAPH` is about a graph type rather than the graph's name.
     pub(super) fn at_graph_type_keyword(&self) -> bool {
         const END: [TokenKind; 2] = [TokenKind::Eof, TokenKind::Semicolon];
         let is_graph_name = self.at_nth(1, END)
@@ -100,8 +99,8 @@ impl Parser<'_> {
         })
     }
 
-    /// Parses the labels of an element table with their properties. Without a label or a
-    /// properties clause, the default label has the properties `without_clause`.
+    /// Parses the labels of an element table. The default label has the properties
+    /// `without_clause`.
     fn parse_graph_label_and_properties_clause(
         &mut self,
         without_clause: GraphPropertiesKind,

@@ -39,8 +39,7 @@ use crate::function::BuiltinFunction;
 /// The keywords that BigQuery reserves of those that GoogleSQL leaves to each product to reserve.
 pub const RESERVED_KEYWORDS: &[&str] = &["GRAPH_TABLE", "MATCH_RECOGNIZE", "QUALIFY"];
 
-/// The error, without a position, for a call to a builtin function BigQuery names but has not
-/// implemented.
+/// The error for a builtin function that BigQuery names but has not implemented.
 pub(crate) fn unimplemented_function(builtin: BuiltinFunction) -> Option<Error> {
     matches!(
         builtin,
@@ -67,8 +66,7 @@ pub(crate) fn syntax_error_hint(error: &Error) -> &'static str {
     }
 }
 
-/// The error for the expression, pipe operator, clause or statement at `span` that GoogleSQL calls
-/// `name`, which BigQuery refuses wherever it stands.
+/// The error for the syntax `name` at `span`, which BigQuery refuses wherever it stands.
 pub(crate) fn not_supported(name: &str, span: Span) -> Error {
     let message = match name {
         "BracedConstructor"
@@ -115,10 +113,8 @@ pub(crate) fn refuse(clause: Option<&NotSupported>) -> Result<()> {
     })
 }
 
-/// The object types BigQuery accepts in the generic `CREATE`, `ALTER` and `DROP`
-/// statements, such as `RESERVATION`, as written in SQL.
+/// The object types of the generic `CREATE`, `ALTER` and `DROP`, such as `RESERVATION`.
 pub const GENERIC_ENTITY_TYPES: &[&str] = &entity::ENTITY_TYPES;
 
-/// The nested object types BigQuery accepts in the `ADD`, `ALTER` and `DROP` actions
-/// of an `ALTER` statement on a generic object.
+/// The nested object types in the actions of an `ALTER` on a generic object.
 pub const GENERIC_SUB_ENTITY_TYPES: &[&str] = &["REPLICA"];

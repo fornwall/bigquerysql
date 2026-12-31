@@ -10,14 +10,8 @@ pub(crate) mod steps;
 mod temporary_function;
 pub(crate) mod variables;
 
-/// Checks the rules BigQuery applies to a script as a whole before running any of it:
-/// block nesting depth, `DECLARE` only at the start of a block and without
-/// redeclaration, `RAISE` without a message only inside an exception handler, no mix of
-/// named and positional parameters, matching labels, `SET @@location` only as the first
-/// statement, and no statement kind BigQuery does not support.
-///
-/// `session_variables` names the variables that earlier scripts of the same session declared;
-/// only a `DECLARE` at the start of the script may declare one of them again.
+/// Checks the rules on a script as a whole, before any of it runs. Only a `DECLARE` at its start
+/// may declare again one of the `session_variables` of earlier scripts.
 pub fn validate<'a>(
     script: &'a ast::Script,
     sql: &str,
@@ -37,11 +31,8 @@ pub fn validate<'a>(
         .map_err(|e| e.with_source(sql))
 }
 
-/// The type BigQuery reports for a query request that holds `sql`; `None` if the request does
-/// not parse or validate, or its statement has no reported type.
-///
-/// One statement that is not a script step, or temporary function declarations followed by such
-/// a statement, has that statement's type. Any other request is a script.
+/// The type BigQuery reports for a query request: that of its only statement besides temporary
+/// functions if that is no script step; `None` if the request is not valid.
 pub fn request_statement_type(sql: &str) -> Option<StatementType> {
     let script = crate::parse_script(sql).ok()?;
     validate(&script, sql, &[]).ok()?;
@@ -60,8 +51,8 @@ fn is_script_step(statement: &ast::Statement) -> bool {
         )
 }
 
-/// The temporary functions and the statement after them that a request consists of, which BigQuery
-/// runs as that one statement; `None` for a script.
+/// The temporary functions and the one statement after them, as which BigQuery runs the request;
+/// `None` for a script.
 pub fn lone_statement(
     request: &ast::StatementList,
 ) -> Option<(&[ast::Statement], &ast::Statement)> {
@@ -92,8 +83,8 @@ fn check_mixed_parameters(script: &ast::Script) -> Result<()> {
     Ok(())
 }
 
-/// The node name BigQuery reports for a statement kind `EXECUTE IMMEDIATE` may not run,
-/// such as `IfStatement`; `None` for a kind it runs.
+/// BigQuery's node name for a statement that `EXECUTE IMMEDIATE` may not run, such as
+/// `IfStatement`.
 fn unsupported_dynamic_statement(kind: &ast::StatementKind) -> Option<&'static str> {
     match kind {
         S::Hinted(hinted) => unsupported_dynamic_statement(&hinted.statement.kind),

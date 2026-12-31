@@ -27,9 +27,7 @@ labelled_enum! {
     pub enum UnpivotNullFilter {
         /// Neither `INCLUDE NULLS` nor `EXCLUDE NULLS`.
         Unspecified => None,
-        /// `INCLUDE NULLS`
         Include => Some("INCLUDE NULLS"),
-        /// `EXCLUDE NULLS`
         Exclude => Some("EXCLUDE NULLS"),
     }
     pub(super) fn label(self) -> Option<&'static str>;
@@ -56,9 +54,7 @@ node! {
 labelled_enum! {
     /// What a [`SampleSize`] counts.
     pub enum SampleUnit {
-        /// `ROWS`
         Rows => "ROWS",
-        /// `PERCENT`
         Percent => "PERCENT",
     }
     pub fn label(self) -> &'static str;

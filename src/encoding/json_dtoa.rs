@@ -1,16 +1,12 @@
-//! The digits of a double in `JSON` text.
-//!
-//! BigQuery prints them with Grisu2, whose digits always read back as the same
-//! double but are not always the fewest or the nearest: 1e23 prints as
-//! 9.999999999999999e+22. The standard library therefore cannot stand in.
+//! The digits of a double in `JSON` text: those of Grisu2, not always the fewest or nearest. 1e23
+//! prints as 9.999999999999999e+22.
 
 use super::double::decompose;
 
 /// More than the most digits Grisu2 writes, 17.
 pub(super) const DIGIT_CAPACITY: usize = 20;
 
-/// The digits of a positive finite `value` and the position of its decimal point relative to the
-/// first of them.
+/// The digits of a positive finite `value`, and the position of the decimal point after the first.
 pub(super) fn digits(value: f64, buffer: &mut [u8; DIGIT_CAPACITY]) -> (&str, i32) {
     let (mantissa, exponent) = decompose(value);
     // The value and the ends of the interval that rounds to it, with a common exponent.
@@ -60,9 +56,9 @@ struct Interval {
 }
 
 impl Interval {
-    /// Writes the fewest digits of `upper` that leave a number in the interval, then moves the
-    /// last digit towards `value`. Returns their count and how many integer digits they omit,
-    /// or minus how many fraction digits they include.
+    /// Writes the fewest digits of `upper` that leave a number in the interval, then moves the last
+    /// towards `value`. Returns their count and how many integer digits they omit, or minus the
+    /// fraction digits.
     fn digits(&self, buffer: &mut [u8; DIGIT_CAPACITY]) -> (usize, i32) {
         let one = 1 << self.fraction_bits;
         let mut width = self.upper - self.lower;
@@ -100,8 +96,7 @@ impl Interval {
     }
 }
 
-/// Lowers the last digit, worth `unit`, while that brings the number, `rest` below the upper end,
-/// closer to the value, `distance` below it, and stays within `width`.
+/// Lowers the last digit, worth `unit`, while that brings the number closer to the value.
 fn approach(digit: &mut u8, distance: u64, width: u64, mut rest: u64, unit: u64) {
     while rest < distance
         && width - rest >= unit

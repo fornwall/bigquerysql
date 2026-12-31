@@ -5,8 +5,7 @@ use bigquerysql::{Error, ErrorKind, parse};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-/// Each function of `src/parser` that counts a nesting level, once per count, and a nesting that
-/// reaches it.
+/// Each function of `src/parser` that counts a nesting level, and a nesting that reaches it.
 const DEPTH_CHECKS: &str = "\
 column.rs parse_column_schema_inner column_schema
 dml.rs parse_nested_dml_statement nested_dml
@@ -153,8 +152,7 @@ fn joins_whose_conditions_all_follow_them_nest() {
     assert_eq!(error.span().unwrap().start, sql.len());
 }
 
-/// BigQuery accepts all of these, and 500 and 1000 parentheses besides, which this crate does
-/// not: the limit is a stack budget, not a rule of BigQuery's.
+/// BigQuery accepts all of these, and 1000 parentheses too: the limit is ours.
 #[test]
 fn nesting_that_bigquery_accepts_is_accepted_up_to_100_levels() {
     on_the_parser_stack_budget(|| {

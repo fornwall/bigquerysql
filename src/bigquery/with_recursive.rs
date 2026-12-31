@@ -5,8 +5,7 @@ use crate::error::Result;
 pub(crate) const NESTED_WITH_RECURSIVE: &str = "WITH RECURSIVE is only allowed at the top level of the SELECT, CREATE TABLE AS SELECT, CREATE \
      VIEW, INSERT, EXPORT DATA statements.";
 
-/// Checks that `WITH RECURSIVE` is only at the top level of the statements that may have one, and
-/// not in pipe syntax, for the statements whose queries BigQuery checks before it resolves them.
+/// Checks that `WITH RECURSIVE` is at the top level of a statement that may have one, not in pipes.
 pub(crate) fn check_placement(
     stmt: &ast::Statement,
     src: &str,

@@ -61,8 +61,7 @@ fn after<'a>(uri: &'a str, prefix: &str) -> Option<&'a str> {
     start.eq_ignore_case(prefix).then(|| &uri[prefix.len()..])
 }
 
-/// Whether BigQuery reads `name` as a bucket of Cloud Storage, which allows more than the names
-/// that Cloud Storage creates one with.
+/// Whether BigQuery reads `name` as a bucket: more names than Cloud Storage creates one with.
 fn is_bucket(name: &str) -> bool {
     name.len() >= 3 && is_name(&name.to_ascii_lowercase(), b"._-")
 }
@@ -110,11 +109,8 @@ pub(crate) fn load_data_path_error(uri: &str) -> Option<String> {
     (!is_path).then(|| format!("Invalid path: {uri}"))
 }
 
-/// Why `LOAD DATA` cannot read the files at `uris`, whose paths are valid, once the other options
-/// are.
-///
-/// BigQuery says for CSV and JSON files that it cannot parse a table which it makes up a name for,
-/// and gives this error as the reason.
+/// Why `LOAD DATA` cannot read the files at the valid `uris`. For CSV and JSON, BigQuery gives it
+/// as the reason why it cannot parse a table with a made-up name.
 pub(crate) fn load_data_error(uris: &[&str], has_connection: bool) -> Option<String> {
     if has_connection {
         return None;

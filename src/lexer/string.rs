@@ -1,5 +1,4 @@
-//! Decodes string and bytes literals and quoted identifiers into the bytes they denote,
-//! with GoogleSQL's escape rules and error messages.
+//! Decodes string and bytes literals and quoted identifiers with GoogleSQL's escapes and errors.
 
 /// The `r` and `b` letters before a literal's opening quote.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -37,8 +36,7 @@ impl LiteralPrefix {
     }
 }
 
-/// Why a literal fails to decode, and the byte offset into its text where the error
-/// is reported.
+/// Why a literal fails to decode, and the byte offset of the error in its text.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct DecodeError {
     pub offset: usize,

@@ -20,8 +20,7 @@ fn struct_of(name: &str, ty: Type) -> Type {
     Type::Struct(Arc::new(vec![StructField::named(name, ty)]))
 }
 
-/// A graph of `Person` nodes and, if it `is_connected`, `Knows` edges between them, both with
-/// an `id`.
+/// A graph of `Person` nodes and, if it `is_connected`, `Knows` edges between them.
 fn property_graph(graph: &str, is_connected: bool) -> PropertyGraph {
     let id = Arc::new(catalog::GraphPropertyDeclaration {
         name: "id".to_owned(),

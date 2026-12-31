@@ -1,5 +1,4 @@
-//! The options of `ALTER PROJECT` and `ALTER ORGANIZATION`: the defaults of one region, such as
-//! `region-us.default_time_zone`, or of all regions.
+//! The options of `ALTER PROJECT` and `ALTER ORGANIZATION`, such as `region-us.default_time_zone`.
 
 use super::option_values::OptionsClause;
 use super::schema_options::{TIME_TRAVEL_HOURS, TIME_TRAVEL_HOURS_STEP};
@@ -117,9 +116,8 @@ struct Setting<'a> {
     takes: Takes,
 }
 
-/// Checks the options that a statement sets on `entity`: one after another, then their regions, and
-/// last the values that have the form of theirs. A region or a location that does not exist is not
-/// refused, which takes the names of all.
+/// Checks the options of `entity`: one after another, then their regions, and last the values that
+/// have the right form. A region that does not exist is not refused.
 pub(super) fn altered_defaults(
     entity: &Entity,
     options: &[r::ResolvedOption],
@@ -221,8 +219,7 @@ fn named<'a>(entity: &Entity, written: &'a str) -> Result<Setting<'a>> {
     }
 }
 
-/// Checks that `value` is one that the option may be set to at all, which precedes the other
-/// options.
+/// Checks that the option may be set to `value` at all, which precedes the other options.
 fn settable(entity: &Entity, setting: &Setting<'_>, value: &Value) -> Result<()> {
     let name = setting.name;
     let refused = match (setting.takes, value) {

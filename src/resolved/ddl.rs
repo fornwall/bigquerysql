@@ -19,8 +19,8 @@ tree_types! {
         pub generated: Option<GeneratedColumn>,
         /// Whether the column is `HIDDEN`, which BigQuery supports for no column.
         pub is_hidden: bool,
-        /// The error for the type of a generated column or for the sequence that fills the column,
-        /// if BigQuery does not support it.
+        /// The error for the type of a generated column or identity column that BigQuery does not
+        /// support.
         pub generation_error: Option<&'static str>,
     }
 
@@ -31,8 +31,7 @@ tree_types! {
         pub increment_by: i64,
     }
 
-    /// `GENERATED ... AS (...)` of a column. BigQuery supports only a stored call of `AI.EMBED`,
-    /// which it evaluates once a row is written.
+    /// `GENERATED ... AS (...)` of a column. BigQuery supports only a stored call of `AI.EMBED`.
     pub struct GeneratedColumn {
         pub expression: Expr,
         pub generated_mode: GeneratedMode,
@@ -41,16 +40,15 @@ tree_types! {
 
     /// A column's `DEFAULT` expression.
     pub struct ColumnDefaultValue {
-        /// The expression in [`Catalog::request_option_time_zone`](crate::Catalog), in which
-        /// BigQuery checks it when a statement defines the column. It is not what a row gets: that
-        /// is `sql`, analyzed in the time zone of what writes the row.
+        /// The expression as it is checked, in
+        /// [`Catalog::request_option_time_zone`](crate::Catalog). A row gets `sql`, analyzed in the
+        /// time zone of what writes the row.
         pub checked_expression: Expr,
         /// The expression's text as written.
         pub sql: String,
     }
 
-    /// Annotations of a column or, through `child_list`, of its nested fields
-    /// and array elements.
+    /// Annotations of a column or, through `child_list`, of its fields and array elements.
     #[derive(Default)]
     pub struct ColumnAnnotations {
         pub collation_name: Option<Cow<'static, str>>,
@@ -62,8 +60,7 @@ tree_types! {
 
     /// A `PRIMARY KEY` constraint, which is `NOT ENFORCED` and has no name.
     pub struct PrimaryKey {
-        /// The key columns, as indexes into the table's columns; `column_name_list`
-        /// names them as written.
+        /// The key columns as indexes into the table's columns; `column_name_list` has their names.
         pub column_offset_list: Vec<usize>,
         pub column_name_list: Vec<String>,
     }
@@ -93,7 +90,7 @@ tree_types! {
         pub pseudo_column_list: Vec<ResolvedColumn>,
         pub primary_key: Option<PrimaryKey>,
         pub foreign_key_list: Vec<ForeignKey>,
-        /// The connection that `WITH CONNECTION` names: the full name the catalog gives it, or
+        /// The connection that `WITH CONNECTION` names, by its full name or as
         /// `$connection_default`.
         pub connection: Option<String>,
         /// The `LIKE` table whose schema the new table copies.
@@ -123,9 +120,7 @@ tree_types! {
 
     /// Where the rows of a created table come from.
     pub enum CreateTableSource {
-        /// `CLONE`
         Clone(Box<TableScan>),
-        /// `COPY`
         Copy(Box<TableScan>),
         /// `AS SELECT`, whose output columns are in the order of the table's.
         Query(QueryStmt),
@@ -201,7 +196,6 @@ tree_types! {
     /// Where a materialized view gets its rows.
     pub enum MaterializedViewSource {
         Query(ViewBody),
-        /// `REPLICA OF`
         ReplicaOf(TableScan),
     }
 
@@ -233,16 +227,14 @@ tree_types! {
         pub signature: FunctionSignature,
         /// Whether this is `CREATE AGGREGATE FUNCTION`.
         pub is_aggregate: bool,
-        /// `SQL` for a SQL body, `REMOTE` for a remote function, otherwise the written `LANGUAGE`,
-        /// such as `js`.
+        /// `SQL`, `REMOTE`, or the written `LANGUAGE`, such as `js`.
         pub language: String,
         pub connection: Option<String>,
         /// The body text: the SQL expression or the other language's code.
         pub code: String,
         /// The aggregate calls of an aggregate SQL function's body.
         pub aggregate_expression_list: Vec<ComputedColumn>,
-        /// The resolved body of a SQL function; `None` for other languages and
-        /// for templated (`ANY TYPE`) functions.
+        /// The body of a SQL function; `None` for a templated one.
         pub function_expression: Option<Expr>,
         pub option_list: Vec<ResolvedOption>,
         pub sql_security: SqlSecurity,
@@ -257,8 +249,7 @@ tree_types! {
         /// Whether the statement declares `RETURNS TABLE<...>`.
         pub has_explicit_return_schema: bool,
         pub option_list: Vec<ResolvedOption>,
-        /// `SQL` for a query body, otherwise the written `LANGUAGE`, or
-        /// `UNDECLARED` when neither is present.
+        /// `SQL` for a query body, the written `LANGUAGE`, or `UNDECLARED`.
         pub language: String,
         /// The body text: the query or the other language's code.
         pub code: String,
@@ -328,8 +319,7 @@ tree_types! {
         pub argument_types: Option<Vec<Type>>,
     }
 
-    /// A `CREATE` of an object kind without a dedicated statement, such as a
-    /// reservation.
+    /// A `CREATE` of an object kind without a statement of its own, such as a reservation.
     pub struct CreateEntityStmt {
         pub name_path: Vec<String>,
         pub create_mode: CreateMode,
@@ -426,8 +416,7 @@ tree_types! {
         pub option_list: Vec<ResolvedOption>,
     }
 
-    /// An `ALTER` of a table, view, materialized view, schema, external schema,
-    /// connection or model.
+    /// An `ALTER` of a table, view, schema, connection or model.
     pub struct AlterObjectStmt {
         pub object: AlterObject,
         pub name_path: Vec<String>,
@@ -514,8 +503,8 @@ tree_types! {
             updated: Box<ColumnDefinition>,
         },
         SetDefault {
-            /// Those of the table's column of exactly this name, for which alone BigQuery checks
-            /// how long the value is.
+            /// Those of the column of exactly this name, for which alone BigQuery checks the
+            /// length.
             type_parameters: TypeParameterTree,
             default_value: ColumnDefaultValue,
         },
@@ -544,8 +533,7 @@ tree_types! {
     /// The signature of a user-defined function, as `CREATE FUNCTION` declares it.
     pub struct FunctionSignature {
         pub arguments: Vec<FunctionSignatureArgument>,
-        /// The type a call returns; `None` for that of the body each call analyzes, when an
-        /// argument is `ANY TYPE` and the declaration has no `RETURNS`.
+        /// The type a call returns; `None` for that of a templated body without `RETURNS`.
         pub result: Option<Type>,
     }
 
@@ -555,8 +543,7 @@ tree_types! {
         pub name: String,
         /// `None` for `ANY TYPE`.
         pub ty: Option<Type>,
-        /// Whether an aggregate function's parameter was declared `NOT AGGREGATE`, so a call
-        /// passes it a constant rather than a per-row value.
+        /// Whether an aggregate function's parameter is `NOT AGGREGATE`, a constant for each call.
         pub is_not_aggregate: bool,
     }
 
@@ -573,7 +560,6 @@ tree_types! {
 labelled_enum! {
     /// `CREATE`, `CREATE OR REPLACE` or `CREATE ... IF NOT EXISTS`.
     #[derive(Default)]
-    #[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
     pub enum CreateMode {
         #[default]
         CreateDefault => "CREATE_DEFAULT",
@@ -584,10 +570,8 @@ labelled_enum! {
 }
 
 labelled_enum! {
-    /// How a routine's body may use an argument: per row (`SCALAR`), aggregated
-    /// across rows (`AGGREGATE`), or constant across a group (`NOT_AGGREGATE`).
+    /// How a body may use an argument: per row, aggregated, or constant across a group.
     #[derive(Default)]
-    #[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
     pub enum ArgumentKind {
         #[default]
         Scalar => "SCALAR",
@@ -599,7 +583,6 @@ labelled_enum! {
 
 labelled_enum! {
     /// The kind of an index statement.
-    #[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
     pub enum IndexType {
         Search => "SEARCH",
         Vector => "VECTOR",

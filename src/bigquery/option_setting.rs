@@ -22,8 +22,7 @@ pub(crate) enum OptionConstantExpressionSupport {
     RequestStatementOrClause,
     /// Rejected by name in a DDL option; not a constant expression in a request option.
     RejectedOrRequestStatementOrClause,
-    /// Rejected by name; an expression that BigQuery evaluates before analysis does not find the
-    /// function at all.
+    /// Rejected by name; before the analysis BigQuery does not find the function at all.
     Unavailable,
     /// Evaluated only when every argument is a literal, as in an array literal.
     ArrayLiteralOnly,
@@ -147,8 +146,8 @@ pub(crate) fn option_of_unpartitioned_table<'o>(
     )))
 }
 
-/// The error of the first of `options` that only the creation of a table sets, or only a column of
-/// one, where `ALTER TABLE` sets it on `table`. Which of several BigQuery names varies.
+/// The error of the first option that `ALTER TABLE` cannot set, only the creation of `table` or a
+/// column. Which of several BigQuery names varies.
 pub(crate) fn option_of_another_entity(
     options: &[r::ResolvedOption],
     table: &str,

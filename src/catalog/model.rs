@@ -1,13 +1,11 @@
 use super::Column;
 
-/// A BigQuery ML model, as far as the columns of the table functions over it follow from it.
-/// The fields are named after those of the model that BigQuery's API describes.
+/// A BigQuery ML model, its fields named as in BigQuery's API.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Model {
     /// The full name, such as `dataset.model`.
     pub full_name: String,
-    /// The type as the API spells it, such as `LINEAR_REGRESSION`. Calls that need it are not
-    /// supported for a type that analysis does not know.
+    /// The type as the API spells it, such as `LINEAR_REGRESSION`. Unknown ones are unsupported.
     pub model_type: String,
     /// The columns the model was trained on, before its `TRANSFORM` clause.
     pub feature_columns: Vec<Column>,

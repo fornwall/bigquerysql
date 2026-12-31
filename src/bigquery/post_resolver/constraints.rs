@@ -68,8 +68,8 @@ fn references_its_own_table(add: &r::AddConstraintAction) -> bool {
         if Arc::ptr_eq(table, &key.referenced_table))
 }
 
-/// Checks that `ALTER TABLE` can add its keys. Returns whether its actions succeed, `false`
-/// also if that depends on the foreign keys of the table, which the catalog does not name.
+/// Checks that `ALTER TABLE` can add its keys. `false` if an action fails, or if that depends on
+/// the foreign keys of the table, which the catalog does not name.
 fn adds_every_key(alter: &r::AlterObjectStmt) -> Result<bool> {
     for action in &alter.alter_action_list {
         let add = match action {

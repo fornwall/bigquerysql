@@ -48,8 +48,7 @@ fn column_default(
     Ok(())
 }
 
-/// The value of a default of the column named `column`, which must be a constant that a table can
-/// store; `None` where the catalog does not evaluate it.
+/// The value of a default, which must be a constant; `None` where the catalog does not evaluate it.
 fn value_of_default<'v>(
     column: &str,
     default: &'v r::ColumnDefaultValue,
@@ -83,8 +82,7 @@ fn value_of_default<'v>(
     Ok(Some(value))
 }
 
-/// `expr` as BigQuery evaluates it to check a default value, which is for a user of its own
-/// rather than the one who sends the request.
+/// `expr` as BigQuery evaluates it to check a default value, for a user of its own.
 fn for_the_user_of_the_check(expr: &r::Expr) -> r::Expr {
     use r::visit::{NodeMut, VisitableMut as _};
     let mut checked = expr.clone();
@@ -110,8 +108,7 @@ fn has_a_null_array_or_element(value: &r::Value, ty: &Type) -> bool {
     }
 }
 
-/// Says which field a value is too long or too large for. BigQuery names the last one, and an ARRAY
-/// element by its array.
+/// Names the last field whose value is too long or too large, an ARRAY element by its array.
 fn value_outside_the_type(
     path: &str,
     ty: &Type,
@@ -149,8 +146,7 @@ pub(super) fn added_column_default(column: &r::ColumnDefinition) -> Result<()> {
     );
 }
 
-/// Why a default value cannot name what it does: where BigQuery evaluates one, it knows neither
-/// the functions of a request nor its variables.
+/// The error for a function or a variable of the request, which the evaluation does not know.
 fn unknown_name(default: &r::ColumnDefaultValue) -> Option<String> {
     use crate::ast::visit::{Node, Visitable as _};
     let mut variables = Vec::new();
@@ -193,8 +189,8 @@ fn unknown_name(default: &r::ColumnDefaultValue) -> Option<String> {
     })
 }
 
-/// Why the first part of `expr` that a default value may not have is refused. A call and WITH come
-/// before what is in them, a subquery after what is compared with it.
+/// Why the first refused part of `expr` is refused. A call and WITH come before what is in them, a
+/// subquery after what is compared with it.
 fn refused_part(expr: &r::Expr) -> Option<String> {
     match expr {
         r::Expr::Cast { expr, format, .. } => refused_part(expr).or_else(|| {

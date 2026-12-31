@@ -56,9 +56,7 @@ impl Parser<'_> {
             return GqlOperator::List(operators.into());
         }
         if !self.at(kw::RETURN) {
-            // A first linear query may continue with RETURN or a data-modifying operator, too
-            // many to list: BigQuery reports `Unexpected identifier "foo"` after `MATCH (a)`,
-            // where only a set operation's later input names RETURN.
+            // BigQuery names only the unexpected token: too many operators may follow.
             self.fail_unexpected();
         }
         operators.push(self.parse_graph_return_operator());
@@ -104,8 +102,7 @@ impl Parser<'_> {
         }
     }
 
-    /// Parses the operators before a `RETURN` or data-modifying operator, and appends them to
-    /// `operators`.
+    /// Parses the operators before a `RETURN` or data-modifying operator into `operators`.
     pub(super) fn parse_graph_linear_operators(
         &mut self,
         mut operators: Vec<GqlOperator>,

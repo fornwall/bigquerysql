@@ -26,8 +26,7 @@ fn a_statement_of_a_list_may_also_end_in_a_semicolon() {
     );
 }
 
-/// Neither pair is told apart by upstream's tree or by BigQuery's answers, so the tree has no
-/// field for it.
+/// Neither upstream's tree nor BigQuery's answers tell these apart, and so our tree does not.
 #[test]
 fn a_word_without_effect_leaves_no_trace_in_the_tree() {
     for (without, with) in [

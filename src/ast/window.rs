@@ -14,9 +14,7 @@ node! {
 labelled_enum! {
     /// Whether a window frame counts rows or ordering-key values.
     pub enum FrameUnit {
-        /// `ROWS`
         Rows => "ROWS",
-        /// `RANGE`
         Range => "RANGE",
     }
     pub fn label(self) -> &'static str;
@@ -30,15 +28,10 @@ node! {
 labelled_enum! {
     /// The kind of a window frame bound.
     pub enum BoundaryType {
-        /// `UNBOUNDED PRECEDING`
         UnboundedPreceding => "UNBOUNDED PRECEDING",
-        /// `offset PRECEDING`
         OffsetPreceding => "OFFSET PRECEDING",
-        /// `CURRENT ROW`
         CurrentRow => "CURRENT ROW",
-        /// `offset FOLLOWING`
         OffsetFollowing => "OFFSET FOLLOWING",
-        /// `UNBOUNDED FOLLOWING`
         UnboundedFollowing => "UNBOUNDED FOLLOWING",
     }
     pub fn label(self) -> &'static str;

@@ -353,8 +353,8 @@ impl Parser<'_> {
         }
     }
 
-    /// Parses `@name` or `@@name`, of which `at_signs` counts the `@`, and returns the span of
-    /// the first token. The two are one token unless something separates them.
+    /// Parses `@name` or `@@name`, with that many `at_signs`, and returns the span of the first
+    /// token.
     fn parse_name_after_at_signs(&mut self, at_signs: usize) -> (Span, Identifier) {
         let is_one_token = self.at([TokenKind::NamedParameter, TokenKind::SystemVariable]);
         let start = self.bump();
@@ -419,8 +419,7 @@ impl Parser<'_> {
         self.finish_cast(start, operand, is_safe, &[")", "FORMAT"])
     }
 
-    /// Parses a cast from its `AS`. `after_type` is what an error names if neither `)` nor
-    /// `FORMAT` follows the type.
+    /// Parses a cast from its `AS`. An error after the type names `after_type`.
     pub(super) fn finish_cast(
         &mut self,
         start: Span,

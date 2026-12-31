@@ -10,8 +10,7 @@ use crate::types::{Type, TypeParameters};
 
 const CLUSTERING_FIELD_LIMIT: usize = 4;
 
-/// The error for a field named twice in the same case, which `tables.insert` and a query
-/// job, dry run included, both report before any other error about a field.
+/// The error for a field named twice in the same case, before any other error about a field.
 pub fn repeated_clustering_field(fields: &[impl PartialEq + Display]) -> Option<String> {
     let repeated = fields
         .iter()
@@ -33,8 +32,7 @@ pub fn too_many_clustering_fields(count: usize) -> Option<String> {
     })
 }
 
-/// Checks integer-range partitioning from `start` to `end` in steps of `interval`, which may
-/// make 10,000 whole partitions. `Err` holds BigQuery's error message.
+/// Checks integer-range partitioning, which may make 10,000 whole partitions.
 pub fn validate_range_partitions(start: i64, end: i64, interval: i64) -> Result<(), String> {
     const LIMIT: u64 = 10_000;
     if end <= start {
@@ -70,12 +68,10 @@ pub fn clusters_by(ty: &Type) -> bool {
     )
 }
 
-/// A column of a foreign key: the name of the referenced table, the column and the column it
-/// references.
+/// The name of the referenced table, the column of a foreign key, and the one it references.
 pub type ForeignKeyColumn<'a> = (&'a str, &'a Column, &'a Column);
 
-/// Checks that each foreign key column has the type of the column it references, which BigQuery
-/// checks before [`key_columns`]. `Err` holds BigQuery's error message.
+/// Checks the types of foreign keys against the referenced columns, before [`key_columns`].
 pub fn foreign_key_types(columns: &[ForeignKeyColumn<'_>]) -> Result<(), String> {
     let has_another_type = |(_, column, referenced): &&ForeignKeyColumn<'_>| {
         !column.ty.equals(&referenced.ty) || column.type_parameters != referenced.type_parameters
@@ -90,8 +86,7 @@ pub fn foreign_key_types(columns: &[ForeignKeyColumn<'_>]) -> Result<(), String>
     }
 }
 
-/// Checks the columns of a table's primary key, if it has one, then the collation of the
-/// `referencing` columns of its foreign keys. `Err` holds BigQuery's error message.
+/// Checks the columns of a primary key, then the collation of the `referencing` columns.
 pub fn key_columns<'a>(
     primary_key: Option<&[&Column]>,
     referencing: impl IntoIterator<Item = &'a Column>,
@@ -147,8 +142,7 @@ fn identifies_a_row(ty: &Type) -> bool {
     )
 }
 
-/// Checks a primary or foreign key constraint name: at most 300 ASCII letters, digits
-/// and underscores, not starting with a digit. `Err` holds BigQuery's error message.
+/// Checks a constraint name: at most 300 ASCII letters, digits and underscores, no digit first.
 pub fn validate_constraint_name(name: &str) -> Result<(), String> {
     if name.len() <= 300 && has_identifier_spelling(name) {
         Ok(())
@@ -162,8 +156,7 @@ pub fn derived_name_index(name: &str) -> Option<u64> {
     name.strip_prefix("fk$")?.parse().ok()
 }
 
-/// Names each foreign key in `added` that was declared without a name `fk$N`, numbering
-/// on from the highest such name in `existing` and `added`.
+/// Names the unnamed keys in `added` `fk$N`, on from the highest in `existing` and `added`.
 pub fn allocate_derived_names(existing: &[StoredForeignKey], added: &mut [StoredForeignKey]) {
     let first = 1 + existing
         .iter()
@@ -201,14 +194,12 @@ pub(crate) fn outside_type_parameters(
     }
 }
 
-/// The error BigQuery reports for a value of `length` characters or bytes written to a
-/// `STRING(max)` or `BYTES(max)` column or variable; `type_name` is `STRING` or `BYTES`.
+/// The error for a value of `length` in a `STRING(max)` or `BYTES(max)`, as `type_name` says.
 pub fn value_over_maximum_length(type_name: &str, max: i64, length: usize) -> String {
     format!("{type_name}({max}) has maximum length {max} but got a value with length {length}")
 }
 
-/// The error BigQuery reports for a value that a `NUMERIC(precision, scale)` or `BIGNUMERIC` column
-/// or variable does not take, even after rounding; `type_name` is `NUMERIC` or `BIGNUMERIC`.
+/// The error for a value out of `NUMERIC(precision, scale)` or `BIGNUMERIC`, as `type_name` says.
 pub fn value_out_of_precision(type_name: &str, precision: i64, scale: i64) -> String {
     let nines = |digits: i64| "9".repeat(usize::try_from(digits).unwrap_or_default());
     let whole = if precision > scale {

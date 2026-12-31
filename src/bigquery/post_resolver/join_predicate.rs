@@ -22,7 +22,7 @@ pub(super) fn join_condition(node: Node<'_>) -> Option<(&r::Expr, Sides<'_>)> {
 }
 
 /// BigQuery checks the query of the statement and then those in it, each without the queries that
-/// it holds. In each it looks for `EXISTS` and `IN` before it checks the other subqueries.
+/// it holds, and in each `EXISTS` and `IN` before the other subqueries.
 pub(super) fn subquery_in_a_join_predicate(stmt: &r::Statement) -> Result<()> {
     let mut entries = Vec::new();
     let mut queries = vec![Node::Statement(stmt)];
@@ -89,8 +89,8 @@ fn push_children_except_queries<'a>(node: Node<'a>, out: &mut Vec<Node<'a>>) {
     }
 }
 
-/// Checks a subquery in the condition that joins `sides`. BigQuery reads a `WITH` expression as a
-/// subquery, and a call to a SQL function as one of the function's body.
+/// Checks a subquery in the condition that joins `sides`. A `WITH` expression counts as one, and a
+/// call to a SQL function as one of its body.
 fn subquery_of_one_side<'a>(
     node: Node<'a>,
     sides: Sides<'_>,

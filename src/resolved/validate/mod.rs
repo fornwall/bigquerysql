@@ -1,17 +1,4 @@
 //! Structural checks of a resolved tree.
-//!
-//! [`validate`] walks a [`Statement`] and describes each broken invariant: a column read outside
-//! its scope, an expression whose type disagrees with its context, parallel lists of different
-//! lengths, and similar.
-//!
-//! ```
-//! use bigquerysql::resolved::validate::validate;
-//! use bigquerysql::{SimpleCatalog, analyze};
-//!
-//! let analysis = analyze("SELECT 1 AS x", &SimpleCatalog::new())?;
-//! assert!(validate(analysis.statement()).is_empty());
-//! # Ok::<(), bigquerysql::Error>(())
-//! ```
 
 use crate::analyzer::ColumnIdSet;
 use crate::hash::{HashMap, HashSet};
@@ -50,12 +37,8 @@ mod scans;
 mod statements;
 mod traversal;
 
-/// Checks resolved-tree invariants and describes all violations found, each after the kind of
-/// node that has it.
-///
-/// An empty result confirms the checked invariants, not SQL validity or engine support.
-/// The checks do not repeat overload resolution, nor what BigQuery's rules allow a statement
-/// to say.
+/// Describes each broken invariant of the tree, such as a column read outside its scope, after the
+/// kind of its node. Neither overload resolution nor BigQuery's rules are checked again.
 pub fn validate(stmt: &Statement) -> Vec<String> {
     Validator::run(stmt).out
 }
@@ -64,8 +47,7 @@ thread_local! {
     static IS_LEFT_OUT: Cell<bool> = const { Cell::new(false) };
 }
 
-/// Calls `measured` without the validation that a debug build makes after each analysis, for what
-/// measures the analysis.
+/// Calls `measured` without the validation that a debug build makes after each analysis.
 pub fn without_validation<T>(measured: impl FnOnce() -> T) -> T {
     let outer = IS_LEFT_OUT.replace(true);
     let result = measured();

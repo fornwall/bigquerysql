@@ -1,5 +1,4 @@
-//! What BigQuery refuses in the clauses of a statement from their text alone, ahead of the names in
-//! the statement.
+//! What BigQuery refuses in the clauses of a statement from their text, before the names in it.
 
 use super::model;
 use crate::ascii::AsciiCase as _;
@@ -11,9 +10,7 @@ use crate::bigquery::path::is_temporary_table_path;
 use crate::bigquery::routine_language::{PYTHON, is_spark_language};
 use crate::error::Error;
 
-/// The clause of `statement`, unless the analysis reports something else before it: that BigQuery
-/// has no temporary object of the kind, or what is wrong with a table function that is not in
-/// Python.
+/// The clause of `statement`, unless the analysis has an earlier error about its kind of object.
 fn with_connection(statement: &Statement) -> Option<&WithConnectionClause> {
     let clause = match &statement.unhinted().kind {
         StatementKind::CreateTable(create) => &create.with_connection,
@@ -40,8 +37,7 @@ pub(crate) fn is_python(language: Option<&Identifier>) -> bool {
     language.is_some_and(|language| language.as_str().eq_ignore_case(PYTHON))
 }
 
-/// The clause with the connection that BigQuery finds before it analyzes `statement`, unless the
-/// clause has no place there. It finds that of a SQL procedure later.
+/// The clause with the connection that BigQuery finds before the analysis, if it may stand there.
 pub(crate) fn connection_found_before_analysis(
     statement: &Statement,
     in_script_or_session: bool,
@@ -126,8 +122,7 @@ fn is_iceberg_option(entry: &OptionsEntry) -> bool {
         && !matches!(entry.value, Expr::NullLiteral { .. })
 }
 
-/// The error of a `CREATE TABLE` with a storage URI alone, which BigQuery reports once it has
-/// checked the name of the table.
+/// The error of a `CREATE TABLE` with a storage URI alone, which follows those of the table's name.
 pub(crate) fn missing_connection(create: &CreateTableStatement) -> Option<Error> {
     let table = IcebergTable::of(create)?;
     (table.has_storage_uri && !table.has_connection).then(|| {
@@ -138,8 +133,7 @@ pub(crate) fn missing_connection(create: &CreateTableStatement) -> Option<Error>
     })
 }
 
-/// What `CREATE TABLE` says of a table for Apache Iceberg, which has a connection and a storage
-/// URI.
+/// A table for Apache Iceberg, which has a connection and a storage URI.
 struct IcebergTable<'a> {
     has_connection: bool,
     has_storage_uri: bool,

@@ -1,15 +1,9 @@
-//! The rules BigQuery checks once it has simplified the query: the values of some arguments of the
-//! AI and search functions, the arguments that must be constant (the default of LAG and LEAD, and
-//! the point and count of ST_NEAREST_NEIGHBORS), that a FULL JOIN compares its sides for equality,
-//! also the one that a MERGE is, the aggregate calls that BigQuery does not support, and the calls
-//! that do not take a value of a graph.
-//!
-//! Simplifying replaces a column by the expression that an inner query computes it from, a scalar
-//! subquery by the expression that it selects if it surely returns one row, and a conditional by
-//! a branch if its condition is constant. The error about an argument names what is left of it, a
-//! column (`Deref`) or a call (`Function`). BigQuery reports none of the errors if it drops the call or
-//! the join, because nothing reads the result or because the query surely returns no rows. A query
-//! passes unless this module can tell that BigQuery refuses it.
+//! The rules BigQuery checks once it has simplified the query: replaced a column by the expression
+//! that an inner query computes it from, a scalar subquery that surely returns one row by what it
+//! selects, and a conditional by a branch if its condition is constant. The error about an argument
+//! names what is left of it, a column (`Deref`) or a call (`Function`). BigQuery reports none if it
+//! drops the call or the join, because nothing reads the result or because the query surely returns
+//! no rows. A query passes unless this module can tell that BigQuery refuses it.
 
 use super::embedding_column::argument_named;
 use super::join_predicate::{Sides, join_condition};
@@ -52,9 +46,7 @@ pub(super) enum Rule {
     GraphElement,
 }
 
-/// Why BigQuery refuses a call, whatever simplifying leaves of its arguments: a value that an AI
-/// function does not take, an aggregate function that BigQuery supports only as a scalar or
-/// analytic one, or only without DISTINCT, or a value of a graph.
+/// Why BigQuery refuses a call, whatever is left of its arguments.
 pub(super) fn refused_call(expr: &r::Expr) -> Option<(Rule, String)> {
     let (function, signature, args) = match expr {
         r::Expr::AggregateFunctionCall(call) => {
@@ -161,8 +153,8 @@ pub(super) fn refused_call(expr: &r::Expr) -> Option<(Rule, String)> {
     Some((Rule::Categories, error.to_owned()))
 }
 
-/// Why the AI function `function` does not call the model that `endpoint` names, if that is so.
-/// It is not known which other embedding models BigQuery calls, so none is refused.
+/// Why the AI function `function` does not call the model `endpoint`. Which other embedding models
+/// BigQuery calls is not known, so none is refused.
 fn unsupported_endpoint(function: B, endpoint: &str) -> Option<String> {
     if !endpoint.starts_with("gemini-") {
         let may_be_supported = endpoint.contains('/') || endpoint.contains("embedding");
@@ -282,8 +274,8 @@ pub(super) fn validate(stmt: &r::Statement, in_called_bodies: Vec<(Rule, String)
         }
     }
     findings.retain(|finding| {
-        // BigQuery filters the rows of `SELECT 1 UNION ALL SELECT 2`, and may leave constants. A
-        // reader may filter a WITH entry's rows.
+        // BigQuery filters the rows of `SELECT 1 UNION ALL SELECT 2`, as a reader may those of an
+        // entry.
         let filters_constants = query.narrows && query.unites_constant_rows;
         let may_drop_rows = query.row_drops > finding.drops_before;
         let may_be_without_rows = match finding.rule {
@@ -350,8 +342,7 @@ impl<'a> Simplified<'a> {
     }
 }
 
-/// Whether `node` is a FULL JOIN, or a `MERGE` that acts on the rows that only its target has and
-/// on those that only its source has, whatever the conditions of its clauses.
+/// Whether `node` is a FULL JOIN, or a `MERGE` that acts on the rows that only either side has.
 pub(super) fn is_a_full_join(node: Node<'_>) -> bool {
     use crate::ast::MergeMatchType::{NotMatchedBySource, NotMatchedByTarget};
     match node {
@@ -369,8 +360,7 @@ struct Simplifier<'a> {
     computed: Vec<Option<Simplified<'a>>>,
     with_entries: Vec<&'a r::WithEntry>,
     row_counts: RowCounts<'a>,
-    /// The scans that may leave no rows, for which BigQuery may drop a whole input or the calls
-    /// that compute its columns.
+    /// The scans that may leave no rows, for which BigQuery may drop an input or calls.
     row_drops: usize,
     /// Whether BigQuery may drop a branch or an operand of a call.
     may_drop_operands: bool,
@@ -428,8 +418,8 @@ impl<'a> Simplifier<'a> {
                 self.unites_constant_rows |= self.row_counts.may_be_one(&item.scan);
                 false
             }
-            // A branch or an operand that BigQuery drops may hold a query. One in an analytic
-            // call's argument does not hold the call.
+            // A dropped branch or operand may hold a query. One in an analytic call does not hold
+            // the call.
             Node::Expr(r::Expr::FunctionCall {
                 function: Function::Builtin(function),
                 args,
@@ -466,8 +456,7 @@ impl<'a> Simplifier<'a> {
         !condition.varies() && condition.as_bool() != Some(value)
     }
 
-    /// Whether `node` may leave out rows whose columns are NULL, which turns an outer join below it
-    /// into an inner join.
+    /// Whether `node` may drop rows of NULLs, which makes an outer join below it an inner join.
     fn may_reject_nulls(&self, node: Node<'_>) -> bool {
         let condition = match node {
             Node::Scan(r::Scan::Filter(filter)) => Some(&filter.predicate),
@@ -479,8 +468,8 @@ impl<'a> Simplifier<'a> {
         condition.is_some_and(|condition| self.simplify(condition, true).as_bool() != Some(true))
     }
 
-    /// Why AI.SCORE does not take `prompt`, if that is so. It looks for a constant text that says what
-    /// to do with the rest: a field of a STRUCT, or an argument of a call that joins strings.
+    /// Why AI.SCORE does not take `prompt`: it looks for a constant text that says what to do with
+    /// the rest, a field of a STRUCT or an argument of a call that joins strings.
     fn refused_prompt(&self, prompt: &r::Expr) -> Option<String> {
         let varies = |part: &r::Expr| self.simplify(part, true).varies();
         let lacks_an_instruction = match (prompt.ty(), prompt) {
@@ -626,8 +615,8 @@ impl<'a> Simplifier<'a> {
         })
     }
 
-    /// What is left of `expr`. `inside_expression` is whether BigQuery reads `expr` after replacing its
-    /// columns, as it does in a subquery, a `WITH` expression and what an inner query computes.
+    /// What is left of `expr`. `inside_expression`: whether its columns are replaced first, as in a
+    /// subquery, a `WITH` expression and what an inner query computes.
     fn simplify<'e>(&self, expr: &'e r::Expr, inside_expression: bool) -> Simplified<'e>
     where
         'a: 'e,
@@ -853,8 +842,7 @@ fn arguments(expr: &r::Expr, function: B) -> Option<&[r::Expr]> {
     (called == function).then_some(args)
 }
 
-/// Whether `expr` is `a IS NULL AND b IS NULL` for columns that one of `disjuncts` compares, as in
-/// `a = b OR (a IS NULL AND b IS NULL)`, which BigQuery reads as one equality.
+/// Whether `expr` is the second part of `a = b OR (a IS NULL AND b IS NULL)`, read as one equality.
 fn tests_equal_columns_for_null(expr: &r::Expr, disjuncts: &[r::Expr]) -> bool {
     let column = |test| match arguments(test, B::InternalIsNull) {
         Some([column @ r::Expr::ColumnRef { .. }]) => Some(column),
@@ -879,9 +867,8 @@ fn inside_expression(ancestors: &[Node<'_>]) -> bool {
     ancestors.iter().any(|node| matches!(node, Node::Expr(_)))
 }
 
-/// Whether BigQuery replaces `expr` only after it has computed most calls whose arguments are
-/// constant, so that it keeps a call with this argument even if a constant replaces `expr`. Inside
-/// a subquery or a `WITH` expression it replaces columns first.
+/// Whether `expr` is replaced only after most calls with constant arguments are computed, so that a
+/// call with this argument stays. Not so inside a subquery or a `WITH` expression.
 fn is_replaced_late(expr: &r::Expr) -> bool {
     match expr {
         r::Expr::ColumnRef { .. } | r::Expr::WithExpr(_) => true,

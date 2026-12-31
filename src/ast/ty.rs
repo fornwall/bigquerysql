@@ -35,7 +35,6 @@ node! {
     enum TypeParameter {
         /// A literal, such as `10`.
         Literal(Expr),
-        /// `MAX`.
         Max {} as "MaxLiteral()",
     },
     /// `COLLATE collation_name`.

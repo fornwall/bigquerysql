@@ -1,5 +1,4 @@
-//! The `CREATE EXTERNAL TABLE` rules beyond the checks every option list and created column
-//! gets: its collation, its file options, and the schema its format allows.
+//! The rules of `CREATE EXTERNAL TABLE`: its collation, its options, and the schema of its format.
 
 use super::*;
 use crate::bigquery::field_name::reserved_column_name_error;
@@ -49,8 +48,7 @@ pub(super) fn source_uris(
     reject_if(external_table_error(&files.uris(), format, has_connection))
 }
 
-/// Declared columns where the format reads its own schema, then names that differ in case, the
-/// first identity column or collated field, a reserved name, and type parameters or a default value.
+/// Refuses a schema where the format has its own, and columns that an external table cannot have.
 pub(super) fn declared_schema(
     create: &r::CreateExternalTableStmt,
     files: &FileOptions<'_>,

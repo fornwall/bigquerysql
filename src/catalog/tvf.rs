@@ -87,11 +87,7 @@ impl TableValuedFunctionArgument {
         self
     }
 
-    /// Requires a call to pass the argument by name.
-    ///
-    /// # Panics
-    ///
-    /// Panics if the argument has no name.
+    /// Requires a call to pass the argument by its name, which it must have.
     #[must_use]
     pub fn named_only(mut self) -> Self {
         assert!(self.name.is_some(), "a named-only TVF argument has a name");
@@ -116,24 +112,19 @@ pub struct TableValuedFunctionSignature {
     pub result: Option<Vec<Column>>,
 }
 
-/// A table-valued function of a [`Catalog`](super::Catalog), which a `FROM` clause can call, such
-/// as one created with `CREATE TABLE FUNCTION`. Analysis reads its
-/// [`definition`](Self::definition), whose fields a `dyn TableValuedFunction` dereferences to;
-/// anything else that the implementing type holds is the catalog's own.
+/// A table-valued function of a [`Catalog`](super::Catalog), which dereferences to its definition.
 pub trait TableValuedFunction: std::any::Any + Send + Sync {
     /// What analysis reads of the function.
     fn definition(&self) -> &SimpleTableValuedFunction;
 
-    /// The parsed body of a SQL function with an `ANY TYPE` or `ANY TABLE` argument, which
-    /// analysis analyzes again for each call; `None`, the default, for any other function.
+    /// The parsed body of a SQL function with an `ANY TYPE` or `ANY TABLE` argument, analyzed again
+    /// for each call.
     fn templated_body(&self) -> Option<TemplatedFunctionBody<'_, crate::ast::Query>> {
         None
     }
 
-    /// The function that a call to one with a [`templated_body`](Self::templated_body) resolves
-    /// to, once analysis has analyzed the body for the arguments of the call. The returned
-    /// function has `specialized` for its [`definition`](Self::definition). The default fails as
-    /// unsupported.
+    /// The function that a call to one with a [`templated_body`](Self::templated_body) resolves to:
+    /// this one, with the definition `specialized`. The default is unsupported.
     fn specialize_sql_body(
         &self,
         _specialized: SimpleTableValuedFunction,
@@ -150,16 +141,14 @@ pub trait TableValuedFunction: std::any::Any + Send + Sync {
 pub struct SimpleTableValuedFunction {
     /// The function's full identifier path.
     pub name_path: Vec<String>,
-    /// The project of a stored function, which an error about a call in a stored body names ahead
-    /// of the path.
+    /// The project of a stored function, which errors about a call in a stored body name.
     pub project: Option<String>,
     /// The signature that calls are matched against.
     pub signature: TableValuedFunctionSignature,
-    /// The columns of a call. If the signature has no [`result`](TableValuedFunctionSignature), they
-    /// follow those of the call's first argument, a table.
+    /// The columns of a call. Without a `result` in the signature, they follow those of the first
+    /// argument.
     pub output_columns: Vec<Column>,
-    /// The resolved query of a SQL table function, which materialized view checks and
-    /// stored-body nesting limits look through; `None` when there is none to inspect.
+    /// The query of a SQL table function, for the checks of materialized views and nesting limits.
     pub resolved_body: Option<QueryStmt>,
 }
 
@@ -178,8 +167,7 @@ impl SimpleTableValuedFunction {
         }
     }
 
-    /// The columns of a call with `arguments`; `None` when an output column repeats the name of
-    /// one of the table that the call passes.
+    /// The columns of a call; `None` when one repeats the name of a column of the table passed.
     pub(crate) fn resolve(&self, arguments: &[TvfArgument]) -> Option<Vec<Column>> {
         let input = match (&self.signature.result, arguments.first()) {
             (None, Some(TvfArgument::Relation(input))) => &input.schema[..],

@@ -1,5 +1,5 @@
-/// Repeats each `«…»` in `template` once a level. A `#` in it is the number of its level, where
-/// the first `«…»` opens the levels, the outermost first, and a second closes them.
+/// Repeats each `«…»` in `template` once a level, the first outermost first and the second
+/// innermost first. A `#` in it is the number of its level.
 pub(crate) fn nest(template: &str, levels: usize) -> String {
     let mut sql = String::new();
     for (i, part) in template.split(['«', '»']).enumerate() {

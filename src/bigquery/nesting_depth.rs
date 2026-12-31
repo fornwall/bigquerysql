@@ -8,7 +8,7 @@ use crate::types::{StructField, Type};
 const DEEPEST: usize = 15;
 
 /// The error for a column of type `ty` with a `STRUCT` in the last level that a schema has room
-/// for, where the column itself is at the first. `field_name` names a field in its path.
+/// for.
 pub(crate) fn schema_error<'c>(
     column: impl FnOnce() -> Cow<'c, str>,
     ty: &Type,
@@ -21,8 +21,7 @@ pub(crate) fn schema_error<'c>(
     ))
 }
 
-/// The path from a column of type `ty` at `level` to the first `STRUCT` that is `wanted` by its
-/// level and fields.
+/// The path from a column of type `ty` at `level` to the first `STRUCT` that is `wanted`.
 pub(crate) fn path_to_struct(
     ty: &Type,
     level: usize,
@@ -51,17 +50,15 @@ pub(crate) fn variable_type_error(ty: &Type) -> Option<String> {
     })
 }
 
-/// The error for a stored procedure with a parameter whose type nests too deeply. BigQuery reports
-/// it after the errors in the procedure's body, which it checks in strict mode, and after that for
-/// a missing dataset, so analysis leaves it to whoever makes those checks.
+/// The error for a procedure with a parameter that nests too deeply. BigQuery reports it after
+/// those of the body and of a missing dataset, so the caller asks for it.
 pub fn procedure_type_error(parameters: &[ProcedureSignatureArgument]) -> Option<String> {
     parameters
         .iter()
         .find_map(|parameter| routine_error("argument", parameter.ty.as_ref()?))
 }
 
-/// The error for a stored routine whose `part` has the type `ty`. Unlike in a schema, an `ARRAY`
-/// and a `RANGE` count.
+/// The error for the `part` of a routine, where an `ARRAY` and a `RANGE` count, unlike in a schema.
 pub(crate) fn routine_error(part: &str, ty: &Type) -> Option<String> {
     fn exceeds(ty: &Type, levels: usize) -> bool {
         match ty {

@@ -7,20 +7,17 @@ use crate::resolved::{
     visit::{Node, Visitable},
 };
 
-/// The error for a `FOR SYSTEM_TIME AS OF` expression on table `path` that evaluates
-/// to `NULL`.
+/// The error for a `FOR SYSTEM_TIME AS OF` of table `path` that is `NULL`.
 pub fn table_snapshot_is_null(path: &str) -> String {
     format!("'FOR SYSTEM_TIME AS OF' expression for table '{path}' is NULL.")
 }
 
-/// The error for a `FOR SYSTEM_TIME AS OF` expression on table `path` whose
-/// evaluation fails with `failure`.
+/// The error for a `FOR SYSTEM_TIME AS OF` of table `path` that fails with `failure`.
 pub fn table_snapshot_failed_to_evaluate(failure: &str, path: &str) -> String {
     format!("{failure}; failed to evaluate 'FOR SYSTEM_TIME AS OF' expression for table '{path}'")
 }
 
-/// The error for a `FOR SYSTEM_TIME AS OF` expression on table `path` whose value
-/// cannot become a `TIMESTAMP`; `failure` says why.
+/// The error for a `FOR SYSTEM_TIME AS OF` of table `path` that is no `TIMESTAMP`.
 pub fn table_snapshot_invalid_timestamp(failure: &str, path: &str) -> String {
     format!(
         "'FOR SYSTEM_TIME AS OF' expression for table '{path}' cannot be evaluated to a valid \
@@ -28,8 +25,7 @@ pub fn table_snapshot_invalid_timestamp(failure: &str, path: &str) -> String {
     )
 }
 
-/// Checks that BigQuery evaluates `expression` as a constant. `refusal` gives the error its text,
-/// from the reason.
+/// Checks that `expression` is a constant to BigQuery. `refusal` makes the error from the reason.
 pub(crate) fn check_snapshot_expression(
     expression: &r::Expr,
     refusal: impl Fn(&str) -> String,

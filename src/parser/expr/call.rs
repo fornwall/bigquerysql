@@ -82,8 +82,7 @@ impl Parser<'_> {
         }
     }
 
-    /// Parses `WITHIN ()`, `WITHIN (bound)` or `WITHIN (RANGE [FROM bound] [TO bound])`, and
-    /// returns the expressions in the bounds.
+    /// Parses `WITHIN ()`, `WITHIN (bound)` or `WITHIN (RANGE [FROM bound] [TO bound])`.
     fn parse_within_clause(&mut self) -> Vec<Expr> {
         self.expect(kw::WITHIN);
         let mut bounds = Vec::new();
@@ -102,8 +101,7 @@ impl Parser<'_> {
         bounds
     }
 
-    /// Parses `UNBOUNDED direction` or `expression [PERIOD] [direction]`. The direction is
-    /// optional after `PERIOD` only outside `RANGE`.
+    /// Parses `UNBOUNDED direction` or `expression [PERIOD] [direction]`.
     fn parse_within_bound(&mut self, in_range: bool, bounds: &mut Vec<Expr>) {
         const DIRECTION: [Keyword; 2] = [kw::FOLLOWING, kw::PRECEDING];
         let needs_direction = if self.eat(kw::UNBOUNDED) {

@@ -42,8 +42,7 @@ impl TableConstraint {
 node! {
     /// `name column_schema` in a table definition.
     ColumnDefinition { name: Identifier, schema: ColumnSchema },
-    /// A column's type with its parameters, collation, generated or default value,
-    /// attributes and options.
+    /// A column's type with what may follow it.
     ColumnSchema {
         kind: ColumnSchemaKind, parameters: Option<TypeParameterList>,
         collate: Option<Box<Collate>>, info: Option<Box<ColumnInfo>>,
@@ -102,9 +101,7 @@ labelled_enum! {
     pub enum StoredMode {
         /// Neither `STORED` nor `STORED VOLATILE`.
         NonStored => None,
-        /// `STORED`
         Stored => Some("STORED"),
-        /// `STORED VOLATILE`
         StoredVolatile => Some("STORED_VOLATILE"),
     }
     pub fn label(self) -> Option<&'static str>;
@@ -122,9 +119,7 @@ node! {
     list ColumnAttributeList { ColumnAttribute },
     /// One column attribute.
     enum ColumnAttribute {
-        /// `NOT NULL`.
         NotNull {} as "NotNullColumnAttribute",
-        /// `HIDDEN`.
         Hidden {} as "HiddenColumnAttribute",
         /// `PRIMARY KEY [NOT ENFORCED]`.
         PrimaryKey { -enforced: bool } as format!(
@@ -182,11 +177,8 @@ labelled_enum! {
     pub enum ForeignKeyAction {
         /// `NO ACTION`, also the default.
         NoAction => "NO ACTION",
-        /// `RESTRICT`
         Restrict => "RESTRICT",
-        /// `CASCADE`
         Cascade => "CASCADE",
-        /// `SET NULL`
         SetNull => "SET NULL",
     }
     pub fn label(self) -> &'static str;

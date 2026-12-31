@@ -2,10 +2,7 @@ use super::*;
 use crate::bigquery::option_setting::string_pairs;
 use crate::bigquery::resource::validate_labels;
 
-/// The labels a created or altered table, view, materialized view, model or external schema
-/// sets. They are checked after the statement's option values, field names and query, and before
-/// its clustering, keys and partition count. A clone or copy keeps its source's rules, and a
-/// schema's labels are checked at their own place among its option values.
+/// Checks the labels that a created or altered object sets, but not of a clone, a copy or a schema.
 pub(super) fn labels(stmt: &r::Statement, values: &mut OptionValueChecker<'_>) -> Result<()> {
     let (target, options) = match stmt {
         S::CreateTable(create) if create.copied_table().is_some() => return Ok(()),
@@ -34,9 +31,8 @@ pub(super) fn labels(stmt: &r::Statement, values: &mut OptionValueChecker<'_>) -
     }
 }
 
-/// Checks the value of a `labels` option as BigQuery checks a resource's labels. A `NULL` array or
-/// element sets no label, and a `NULL` key or value is empty. BigQuery reports a rejected label as
-/// an invalid value, as it does for labels its API sets.
+/// Checks the value of a `labels` option: a `NULL` array or element sets none, a `NULL` part is
+/// empty.
 pub(super) fn valid_labels(labels: Option<&r::Value>) -> Result<()> {
     let labels = labels.map_or_default(string_pairs);
     validate_labels(labels).or_else(reject_value)

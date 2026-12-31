@@ -1,5 +1,4 @@
-//! The formats of the files BigQuery reads, and its rules for the options of `LOAD DATA ... FROM
-//! FILES` and `CREATE EXTERNAL TABLE`.
+//! The formats of files, and the options of `LOAD DATA FROM FILES` and `CREATE EXTERNAL TABLE`.
 
 use crate::ascii::AsciiCase as _;
 use crate::bigquery::ddl_option::FILE_FORMATS;
@@ -15,8 +14,8 @@ pub(crate) const OBJECT_TABLE_FORMAT: &str = "UNKNOWN_FORMAT";
 /// The formats a table can be defined over but not loaded from.
 const NOT_LOADED: [&str; 3] = ["CLOUD_BIGTABLE", "DATASTORE_BACKUP", "GOOGLE_SHEETS"];
 
-/// The options for how a file writes dates and times, in the order BigQuery checks them. Its error
-/// for a format of files that takes none of them calls each `date_format`.
+/// How a file writes dates and times, in the order of the checks. For a format that takes none of
+/// them the error calls each `date_format`.
 const TIME_FORMATS: [(&str, Type); 4] = [
     ("date_format", Type::Date),
     ("datetime_format", Type::Datetime),
@@ -59,8 +58,7 @@ pub(crate) struct FileOptions<'o> {
 }
 
 impl FileOptions<'_> {
-    /// Checks the options against each other and the clauses of the statement, in the order in which
-    /// BigQuery does.
+    /// Checks the options against each other and the clauses of the statement.
     pub(crate) fn check(
         &self,
         declares_columns: bool,

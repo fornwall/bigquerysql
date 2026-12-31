@@ -9,8 +9,7 @@ node! {
         privileges: Privileges, object_type: Vec<Identifier>, target: PathExpression,
         grantees: GranteeList,
     } as if *is_revoke { "RevokeStatement" } else { "GrantStatement" },
-    /// The privileges of a `GRANT`, `REVOKE` or privilege restriction; empty for
-    /// `ALL [PRIVILEGES]`.
+    /// The privileges of a `GRANT`, `REVOKE` or restriction; empty for `ALL [PRIVILEGES]`.
     Privileges { privileges: Vec<Privilege> },
     /// One privilege, such as `SELECT` or `UPDATE (column, ...)`.
     Privilege { action: Identifier, paths: Option<PathExpressionList> },

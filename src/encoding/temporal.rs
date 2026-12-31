@@ -1,10 +1,5 @@
-//! `DATE`, `TIME`, `DATETIME` and `TIMESTAMP` text: parsing into fields,
-//! conversion to day and sub-day counts, and BigQuery's canonical forms.
-//!
-//! Epoch days count days since 1970-01-01. A `TIME` is a count of microseconds
-//! since midnight, a `DATETIME` one since 1970-01-01 00:00:00 without a time
-//! zone, and a `TIMESTAMP` one since the Unix epoch. Fractions in rendered text
-//! have 3 or 6 digits, as many as their nonzero digits need.
+//! `DATE`, `TIME`, `DATETIME` and `TIMESTAMP` text: its fields, their counts of days or
+//! microseconds, and BigQuery's canonical forms.
 
 use super::civil::{civil_from_days, days_from_civil, days_in_month};
 use super::take_char;
@@ -54,9 +49,7 @@ pub struct TimestampParts<'a> {
     pub date: DateParts,
     /// The time of day; midnight when the text has none.
     pub time: TimeParts,
-    /// The time zone text: `UTC` for a `Z` or ` UTC` suffix, otherwise the
-    /// offset (`+05:30`) or zone name (`America/New_York`) as written; `None`
-    /// when the text has no zone.
+    /// `UTC` for `Z` or ` UTC`, otherwise the offset or zone name as written.
     pub zone: Option<&'a str>,
 }
 
@@ -71,22 +64,19 @@ pub enum ZoneOffsetForm {
     NotAnOffset,
 }
 
-/// Parses `YYYY-M-D` (a four-digit year, one- or two-digit month and day)
-/// naming a real calendar day, without surrounding whitespace.
+/// Parses `YYYY-M-D`, a real calendar day.
 pub fn parse_date(mut text: &str) -> Option<DateParts> {
     let date = scan_date(&mut text, 4)?;
     (text.is_empty() && date_fields_in_range(date)).then_some(date)
 }
 
-/// Parses `H:M:S[.F]` (one- or two-digit fields, up to six fractional digits)
-/// with fields in range, without surrounding whitespace.
+/// Parses `H:M:S[.F]`, with up to six fractional digits.
 pub fn parse_time(mut text: &str) -> Option<TimeParts> {
     let time = scan_time(&mut text)?;
     (text.is_empty() && time_fields_in_range(time)).then_some(time)
 }
 
-/// Parses a [`parse_date`] date, optionally followed by ` `, `T` or `t` and
-/// a [`parse_time`] time; the time defaults to midnight.
+/// Parses a date and, after ` `, `T` or `t`, a time, which defaults to midnight.
 pub fn parse_datetime(mut text: &str) -> Option<(DateParts, TimeParts)> {
     let date = scan_date(&mut text, 4)?;
     let time = if text.is_empty() {
@@ -98,12 +88,7 @@ pub fn parse_datetime(mut text: &str) -> Option<(DateParts, TimeParts)> {
     date_fields_in_range(date).then_some((date, time))
 }
 
-/// Splits timestamp text into fields without range-checking them.
-///
-/// The text is a date (with a four- or five-digit year), optionally followed
-/// by ` `, `T` or `t` and then a time, a zone, or both. A zone is `Z`, ` UTC`,
-/// an offset such as `+05:30`, or a space and a zone name. `None` means the
-/// text has another form.
+/// Splits a date with an optional time and zone into fields, whose ranges are not checked.
 pub fn scan_timestamp(mut text: &str) -> Option<TimestampParts<'_>> {
     let date = scan_date(&mut text, 5)?;
     let mut time = MIDNIGHT;
@@ -122,14 +107,12 @@ pub fn scan_timestamp(mut text: &str) -> Option<TimestampParts<'_>> {
     Some(TimestampParts { date, time, zone })
 }
 
-/// Whether the scanned date names a real calendar day and the time's fields
-/// are in range.
+/// Whether the date is a real calendar day and the fields of the time are in range.
 pub fn timestamp_fields_in_range(parts: TimestampParts<'_>) -> bool {
     date_fields_in_range(parts.date) && time_fields_in_range(parts.time)
 }
 
-/// The epoch day of `date`; `None` when it is not a real calendar day in
-/// years 1 to 9999.
+/// The epoch day of `date`, if it is a real calendar day in years 1 to 9999.
 pub fn epoch_day(date: DateParts) -> Option<i32> {
     if !(1..=9999).contains(&date.year) || !date_fields_in_range(date) {
         return None;
@@ -250,13 +233,11 @@ pub const MICROS_IN_HOUR: i64 = 60 * MICROS_IN_MINUTE;
 /// Microseconds in a day.
 pub const MICROS_IN_DAY: i64 = SECONDS_IN_DAY * MICROS_IN_SECOND;
 
-/// The `DATETIME` and `TIMESTAMP` domains in microseconds since 1970-01-01 00:00:00, from
-/// 0001-01-01 00:00:00 to 9999-12-31 23:59:59.999999.
+/// The `DATETIME` and `TIMESTAMP` domains in microseconds since 1970-01-01: years 1 to 9999.
 pub const MICROS: std::ops::RangeInclusive<i64> =
     MIN_EPOCH_DAY as i64 * MICROS_IN_DAY..=(MAX_EPOCH_DAY as i64 + 1) * MICROS_IN_DAY - 1;
 
-/// Whole seconds since midnight; a leap second counts as the next minute's
-/// first.
+/// Whole seconds since midnight; a leap second counts as the next minute's first.
 fn seconds_of_day(time: TimeParts) -> i64 {
     time.hour * 3600 + time.minute * 60 + time.second
 }
@@ -267,15 +248,14 @@ pub fn civil_seconds(date: DateParts, time: TimeParts) -> i64 {
         + seconds_of_day(time)
 }
 
-/// The microseconds since midnight of `TIME` text that [`parse_time`] accepts. A leap second
-/// is the next minute's first, and BigQuery drops its fraction.
+/// The microseconds since midnight of [`TIME` text](parse_time). BigQuery drops the fraction of a
+/// leap second.
 pub fn time_micros(text: &str) -> Option<i64> {
     let time = parse_time(text)?;
     Some(micros(seconds_of_day(time), time).rem_euclid(MICROS_IN_DAY))
 }
 
-/// The microseconds from 1970-01-01 00:00:00 of `DATETIME` text that [`parse_datetime`]
-/// accepts; `None` when it does not parse or falls outside years 1 to 9999.
+/// The microseconds since 1970-01-01 00:00:00 of [`DATETIME` text](parse_datetime).
 pub fn datetime_micros(text: &str) -> Option<i64> {
     let (date, time) = parse_datetime(text)?;
     Some(micros(civil_seconds(date, time), time)).filter(|micros| MICROS.contains(micros))
@@ -329,8 +309,7 @@ pub fn render_time(micros: i64) -> String {
     out
 }
 
-/// The `YYYY-MM-DD` date, `separator`, then the [`render_time`] text of microseconds since
-/// 1970-01-01 00:00:00.
+/// The date, `separator`, then the time of microseconds since 1970-01-01 00:00:00.
 pub fn render_datetime(micros: i64, separator: char) -> String {
     let mut out = String::with_capacity(32);
     push_date(&mut out, micros.div_euclid(MICROS_IN_DAY));
@@ -339,29 +318,13 @@ pub fn render_datetime(micros: i64, separator: char) -> String {
     out
 }
 
-/// The offset with its seconds dropped, as BigQuery applies an offset to a
-/// timestamp.
+/// The offset without its seconds, which BigQuery drops wherever it applies one.
 pub(crate) fn normalized_zone_offset(offset_seconds: i32) -> i32 {
     offset_seconds - offset_seconds % 60
 }
 
-/// The text `CAST(ts AS STRING)` returns for `micros` since the Unix epoch at
-/// a UTC offset: `YYYY-MM-DD HH:MM:SS[.F]±HH[:MM]`, the minutes omitted when
-/// zero. An offset's seconds are dropped, as BigQuery drops them when it
-/// applies an offset to a timestamp.
-///
-/// ```
-/// use bigquerysql::encoding::temporal::render_timestamp;
-///
-/// let noon = 43_200 * 1_000_000;
-/// assert_eq!(render_timestamp(noon, 0), "1970-01-01 12:00:00+00");
-/// assert_eq!(render_timestamp(noon, 19_800), "1970-01-01 17:30:00+05:30");
-/// assert_eq!(render_timestamp(noon, 19_859), "1970-01-01 17:30:00+05:30");
-/// ```
+/// The text of `CAST(ts AS STRING)` at a UTC offset, such as `1970-01-01 17:30:00+05:30`.
 pub fn render_timestamp(micros: i64, offset_seconds: i32) -> String {
-    // GoogleSQL normalizes the zone to a whole minute before reading the civil fields
-    // (GetNormalizedTimeZone, date_time_util.cc); shifting the instant by the exact offset
-    // while rendering the truncated one would put the civil seconds off.
     let offset = i64::from(normalized_zone_offset(offset_seconds));
     let mut out = render_datetime(micros + offset * MICROS_IN_SECOND, ' ');
     let sign = if offset < 0 { '-' } else { '+' };

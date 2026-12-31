@@ -7,16 +7,14 @@ pub(crate) const PYTHON: &str = "python";
 pub(crate) const REMOTE: &str = "REMOTE";
 pub(crate) const UNDECLARED: &str = "UNDECLARED";
 
-/// Whether a procedure in `language` runs on the engine its options name: BigQuery's
-/// Spark procedures take Python, Java or Scala, and it rejects every other non-SQL language.
+/// Whether a procedure in `language` runs on Spark; BigQuery rejects every other one but SQL.
 pub(crate) fn is_spark_language(language: &str) -> bool {
     ["python", "java", "scala"]
         .iter()
         .any(|engine_language| language.eq_ignore_case(engine_language))
 }
 
-/// The error for setting procedure option `name`, in any case, to `NULL`; `None` if it may be
-/// `NULL`.
+/// The error for a procedure option that is `NULL`; `None` if `name` may be.
 pub(crate) fn null_procedure_option_error(name: &str) -> Option<String> {
     let option = ["strict_mode", "runtime_version"]
         .into_iter()
@@ -26,8 +24,7 @@ pub(crate) fn null_procedure_option_error(name: &str) -> Option<String> {
     ))
 }
 
-/// The Spark options a SQL procedure may not set, in the order BigQuery reports them, whatever
-/// their order in the statement.
+/// The Spark options that a SQL procedure may not set, in the order of BigQuery's reports.
 const SPARK_OPTIONS: [&str; 10] = [
     "runtime_version",
     "container_image",
@@ -48,8 +45,7 @@ pub(crate) fn spark_option_of_sql_procedure_error(options: &OptionValues<'_>) ->
     Some(format!("Invalid {option} option for language SQL"))
 }
 
-/// The error for a Spark procedure in `language`, with a non-empty definition body when
-/// `has_body`. An option value that the catalog did not evaluate is taken for a valid one.
+/// The error for a Spark procedure. An option value that is not evaluated is taken for a valid one.
 pub(crate) fn spark_procedure_error(
     language: &str,
     has_body: bool,

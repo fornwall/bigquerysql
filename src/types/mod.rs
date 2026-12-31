@@ -1,22 +1,7 @@
-//! The GoogleSQL type system as BigQuery uses it.
-//!
-//! [`Type`] is a resolved SQL type, one variant per BigQuery type: [`Type::Int64`],
-//! [`Type::String`], [`Type::Array`] with its element type, [`Type::Struct`] with its
-//! [`StructField`]s in order, and so on. Nested types are shared behind [`Arc`]s, so cloning
-//! a type is cheap. [`Type::array_element`] and [`Type::struct_fields`] read a container's
-//! contents without a `match`.
-//!
-//! A type prints as BigQuery spells it, such as `ARRAY<STRUCT<a INT64>>`, through
-//! [`Display`](fmt::Display) or [`Type::type_name`]; [`Type::short_type_name`] abbreviates long
-//! `STRUCT`s as BigQuery's error messages do. `==` compares types exactly, field names
-//! included; [`Type::equals`] ignores the case of field names and [`Type::equivalent`] ignores
-//! them altogether. [`type_is_assignable`] tells whether a value of one type may be stored in
-//! a column, variable or parameter of another.
-//!
-//! What a column or parameter declares beyond its type lives beside it: written length,
-//! precision and scale parameters in a [`TypeParameterTree`], and collations in a
-//! [`Collation`]; [`AnalyzedType`] holds all three. The module also defines the enum, graph
-//! and measure types that [`Type`] refers to.
+//! BigQuery's types. A [`Type`] prints as BigQuery spells it, and as its error messages do through
+//! [`Type::short_type_name`]. `==` compares exactly, [`Type::equals`] ignores the case of field
+//! names and [`Type::equivalent`] the names. An [`AnalyzedType`] adds [`TypeParameterTree`] and
+//! [`Collation`].
 
 use crate::ascii::AsciiCase as _;
 use crate::lexer::keyword::to_identifier_literal;
@@ -37,10 +22,8 @@ pub use crate::analyzer::types::type_is_assignable;
 pub use graph::{GraphElementKind, GraphElementType, GraphPathType, GraphPropertyType};
 pub use measure::{MeasureDefinition, MeasureType};
 
-/// Length or precision and scale parameters attached to a SQL type.
-///
-/// BigQuery has no column or variable with a `MAX` parameter, so only
-/// [`analyze_type`](crate::analyze_type) returns one.
+/// The length, or precision and scale, of a type. Only [`analyze_type`](crate::analyze_type)
+/// returns a `MAX`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum TypeParameters {
     /// No parameters were written.
@@ -75,9 +58,7 @@ pub struct AnalyzedType {
     pub collation: Collation,
 }
 
-/// Type parameters arranged like the corresponding ARRAY or STRUCT type.
-///
-/// Nonempty children contain one ARRAY element entry or one entry per STRUCT field.
+/// Type parameters arranged like the type: a child for the element or each field, or none at all.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct TypeParameterTree {
     /// Parameters of this level of the type.
@@ -129,8 +110,7 @@ impl TypeParameters {
         }
     }
 
-    /// Whether `ty` takes these parameters: a length for `STRING` and `BYTES`, a precision and
-    /// scale within the limits of `NUMERIC` or `BIGNUMERIC`.
+    /// Whether `ty` takes these parameters.
     pub fn is_compatible_with(self, ty: &Type) -> bool {
         let has_length = matches!(ty, Type::String | Type::Bytes);
         match self {
@@ -150,8 +130,7 @@ impl TypeParameters {
         }
     }
 
-    /// The parameters as SQL, such as `(10, 2)`: empty when unspecified, and without a scale
-    /// of 0.
+    /// The parameters as SQL, such as `(10, 2)`, without a scale of 0.
     pub fn to_sql(self) -> String {
         match self {
             Self::Unspecified => String::new(),
@@ -212,15 +191,14 @@ impl CollationNameTree {
     }
 }
 
-/// Resolved collation metadata for a scalar or nested type. Each collation has one spelling, which
-/// [`named`](Self::named) and [`nested`](Self::nested) build.
+/// The collation of a type, in the one spelling that [`named`](Self::named) and
+/// [`nested`](Self::nested) build.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub enum Collation {
     /// No collation.
     #[default]
     Unspecified,
-    /// A collation BigQuery does not support, kept for the error that names it. `und:ci` is
-    /// always [`Collation::UndCi`].
+    /// A collation that BigQuery does not support, for the error that names it.
     Named(Arc<str>),
     /// `und:ci`, BigQuery's case-insensitive collation.
     UndCi,
@@ -301,22 +279,15 @@ impl Collation {
     }
 }
 
-/// A resolved SQL type, independent of execution-engine representations.
-///
-/// Length, precision, and collation annotations are represented separately.
+/// A resolved SQL type, without lengths, precisions and collations.
 #[derive(Clone)]
+#[allow(missing_docs, reason = "named as in SQL")]
 pub enum Type {
-    /// `INT64`.
     Int64,
-    /// `BOOL`.
     Bool,
-    /// `FLOAT64`.
     Float64,
-    /// `STRING`.
     String,
-    /// `BYTES`.
     Bytes,
-    /// `DATE`.
     Date,
     /// The date part argument of functions like `DATE_TRUNC`, such as `YEAR`.
     DatePart,
@@ -326,21 +297,13 @@ pub enum Type {
     Array(Arc<Type>),
     /// `STRUCT<...>`, with fields in order.
     Struct(Arc<Vec<StructField>>),
-    /// `TIMESTAMP`.
     Timestamp,
-    /// `TIME`.
     Time,
-    /// `DATETIME`.
     Datetime,
-    /// `GEOGRAPHY`.
     Geography,
-    /// `NUMERIC`.
     Numeric,
-    /// `BIGNUMERIC`.
     BigNumeric,
-    /// `JSON`.
     Json,
-    /// `INTERVAL`.
     Interval,
     /// `RANGE<T>`.
     Range(Arc<Type>),
@@ -367,8 +330,7 @@ impl PartialEq for Type {
 
 impl Eq for Type {}
 
-/// The type of a function argument or option that SQL writes as the name of one of a few values,
-/// such as `ROUNDING_MODE`.
+/// The type of an argument or option that takes one of a few names, such as `ROUNDING_MODE`.
 #[derive(Debug)]
 pub struct EnumType {
     /// The type's name in BigQuery's messages.
@@ -593,8 +555,7 @@ impl Type {
         )
     }
 
-    /// The most digits before and after the decimal point of a `NUMERIC(P, S)` or
-    /// `BIGNUMERIC(P, S)`.
+    /// The most digits before and after the decimal point of a `NUMERIC` or `BIGNUMERIC`.
     pub(crate) fn decimal_limits(&self) -> Option<(i64, i64)> {
         match self {
             Type::Numeric => Some((29, 9)),
@@ -652,8 +613,7 @@ impl Type {
         self.name_in(NameStyle::Sql).into_owned()
     }
 
-    /// The full type name in GoogleSQL's internal spelling, which writes `FLOAT64` as `DOUBLE`, as
-    /// some messages of BigQuery do.
+    /// The full name in GoogleSQL's spelling, with `DOUBLE`, as in some messages of BigQuery.
     pub fn debug_string(&self) -> String {
         self.name_in(NameStyle::Debug).into_owned()
     }
@@ -721,14 +681,12 @@ impl NameStyle {
     }
 }
 
-/// Spells a `STRUCT` type from field names and already spelled field types, quoting names
-/// that need it.
+/// Spells a `STRUCT` type from field names and already spelled field types.
 pub fn struct_type_name<'a>(fields: impl IntoIterator<Item = (Option<&'a str>, String)>) -> String {
     name_with_fields("STRUCT<".to_string(), fields, usize::MAX, |ty| ty)
 }
 
-/// `out`, which ends in `<`, completed with the names and types of `fields`, or of the first
-/// `limit` of them.
+/// `out`, which ends in `<`, completed with the first `limit` of `fields`, or all.
 fn name_with_fields<'a, T, N: AsRef<str>>(
     mut out: String,
     fields: impl IntoIterator<Item = (Option<&'a str>, T)>,

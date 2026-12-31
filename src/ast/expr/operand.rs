@@ -5,15 +5,13 @@ node! {
     kind PredicateRhs {
         /// `(value, ...)`.
         List(Box<InList>),
-        /// `(subquery)`.
         Subquery(Box<Query>),
         /// `UNNEST(array)`.
         Unnest(Box<UnnestExpression>),
     },
     /// The values of a [`PredicateRhs`].
     list InList { Expr },
-    /// `UNNEST(array [AS alias], ... [, mode => value])`; `array_zip_mode` holds the named
-    /// `mode` argument.
+    /// `UNNEST(array [AS alias], ... [, mode => array_zip_mode])`.
     UnnestExpression { args: Vec<AliasedExpr>, array_zip_mode: Option<Box<Expr>> },
     /// An `expression [AS alias]`: an argument of `UNNEST` or `STRUCT`, an aggregate or a value of
     /// a `PIVOT`, or a value of `EXECUTE IMMEDIATE ... USING`.
@@ -45,11 +43,8 @@ pub enum QuantifiedOp {
 labelled_enum! {
     /// The quantifier of a quantified comparison.
     pub enum AnySomeAll {
-        /// `ANY`
         Any => "ANY",
-        /// `SOME`
         Some => "SOME",
-        /// `ALL`
         All => "ALL",
     }
     /// The keyword in upper case, such as `"ANY"`.
@@ -77,19 +72,12 @@ pub enum SubqueryModifier {
 labelled_enum! {
     /// The type keyword of a typed literal such as `DATE '2024-01-01'` or `JSON '{}'`.
     pub enum TypedLiteralKind {
-        /// `DATE`
         Date => "DateOrTimeLiteral(TYPE_DATE)",
-        /// `DATETIME`
         Datetime => "DateOrTimeLiteral(TYPE_DATETIME)",
-        /// `TIME`
         Time => "DateOrTimeLiteral(TYPE_TIME)",
-        /// `TIMESTAMP`
         Timestamp => "DateOrTimeLiteral(TYPE_TIMESTAMP)",
-        /// `NUMERIC`
         Numeric => "NumericLiteral",
-        /// `BIGNUMERIC`
         BigNumeric => "BigNumericLiteral",
-        /// `JSON`
         Json => "JSONLiteral",
     }
     pub(super) fn label(self) -> &'static str;
@@ -99,8 +87,7 @@ labelled_enum! {
 pub type LiteralComponents = (LiteralComponent, Vec<LiteralComponent>);
 
 node! {
-    /// One quoted piece of a string or bytes literal; adjacent pieces, as in `'a' 'b'`,
-    /// concatenate.
+    /// One quoted piece of a literal; adjacent ones, as in `'a' 'b'`, concatenate.
     LiteralComponent {} as |sql: &str, span: Span| {
         let text = span.text(sql);
         let prefix = text.split(['\'', '"']).next().unwrap_or_default();

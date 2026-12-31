@@ -40,8 +40,8 @@ impl<'c> OptionValueChecker<'c> {
         self.evaluated(&option.value, || list.error_suffix(&option.name))
     }
 
-    /// Checks the options of `list` one after the other, and returns the values of those that it
-    /// declares. BigQuery takes any library of a temporary SQL function, which it does not read.
+    /// Checks the options of `list` in order, and returns the values of those that it declares. The
+    /// libraries of a temporary SQL function are not read.
     pub(super) fn check_options<'o>(
         &mut self,
         options: &'o [r::ResolvedOption],
@@ -186,8 +186,7 @@ pub(super) fn table_option_values(
     positive_partition_expiration(&options)
 }
 
-/// Checks the form of the key that is to encrypt a created table or materialized view, which BigQuery
-/// does after the labels.
+/// Checks the form of the key of a created table or materialized view, after the labels.
 pub(super) fn kms_key_name(stmt: &r::Statement, values: &mut OptionValueChecker<'_>) -> Result<()> {
     let options = match stmt {
         S::CreateTable(create) if create.copied_table().is_none() => &create.base.option_list,
@@ -296,8 +295,8 @@ impl OptionsClause<'_> {
         }
     }
 
-    /// Whether BigQuery refuses the option `name` for so many of its values, or a function in SQL for
-    /// all of them, that a value which the catalog does not evaluate settles nothing.
+    /// Whether so many values of the option `name` are refused that an unevaluated one settles
+    /// nothing.
     fn refuses_by_value(&self, name: &str) -> bool {
         match self.target {
             OptionTarget::Schema => matches!(
@@ -342,8 +341,7 @@ impl OptionsClause<'_> {
     }
 }
 
-/// The options of each action up to the first `SET OPTIONS`, after which
-/// `alter::action_after_set_options` allows no other.
+/// The options of each action up to the first `SET OPTIONS`, after which no other is allowed.
 pub(super) fn altered_option_values(
     alter: &r::AlterObjectStmt,
     values: &mut OptionValueChecker<'_>,

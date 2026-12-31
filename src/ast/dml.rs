@@ -1,9 +1,9 @@
 use super::*;
 
 node! {
-    /// `INSERT [OR mode] [INTO] target [(column, ...)] {VALUES ... | query}`; `target` is a
-    /// path, or a nested array path inside an `UPDATE`. A `version` is `AT (...)` or
-    /// `WITH TIMESTAMP`, and `returning` is `THEN RETURN`.
+    /// `INSERT [OR mode] [INTO] target [(column, ...)] {VALUES ... | query}`; `target` is a nested
+    /// array path inside an `UPDATE`, `version` is `AT (...)` or `WITH TIMESTAMP`, and `returning`
+    /// is `THEN RETURN`.
     InsertStatement {
         target: Expr, hint: Option<Hint>, +insert_mode: InsertMode,
         version: Option<NotSupported>, columns: Option<InsertColumnList>, source: InsertSource,

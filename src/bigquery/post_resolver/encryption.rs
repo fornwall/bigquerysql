@@ -73,8 +73,8 @@ pub(super) fn keyset_argument(builtin: BuiltinFunction, args: &[r::Expr]) -> Opt
     }
 }
 
-/// Checks the key arguments of a call that wraps a keyset, and returns the name of the key that
-/// KEYS.REWRAP_KEYSET encrypts it with if that name is malformed.
+/// Checks the key arguments of a call that wraps a keyset. Returns a malformed name of the key that
+/// KEYS.REWRAP_KEYSET encrypts it with.
 fn malformed_destination(
     builtin: BuiltinFunction,
     args: &[r::Expr],

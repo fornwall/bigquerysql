@@ -20,8 +20,7 @@ impl Parser<'_> {
         .into()
     }
 
-    /// Parses the object of a `GRANT` or `REVOKE` and the keyword after it: up to two words
-    /// that name its type, and its path.
+    /// Parses the object of a `GRANT` or `REVOKE` and the keyword after it.
     fn parse_grant_object(
         &mut self,
         before_grantees: Keyword,

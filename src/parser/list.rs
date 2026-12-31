@@ -15,8 +15,7 @@ impl Parser<'_> {
         (items, open.to(close))
     }
 
-    /// Parses items up to one that no comma follows, or whose comma nothing that `starts` an
-    /// item follows. The span is that comma's.
+    /// Parses items separated by commas, and returns the span of a comma that no item follows.
     pub(super) fn comma_separated_with_trailing_comma<T>(
         &mut self,
         mut item: impl FnMut(&mut Self) -> T,
@@ -49,8 +48,7 @@ impl Parser<'_> {
         self.comma_separated(item)
     }
 
-    /// [`Self::comma_separated_until`], whose error for a token that starts no item names
-    /// `closer`.
+    /// [`Self::comma_separated_until`], whose error where no item starts names `closer`.
     pub(super) fn comma_separated_until_naming_closer<T>(
         &mut self,
         closer: TokenKind,

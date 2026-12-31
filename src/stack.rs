@@ -5,23 +5,16 @@ use crate::error::{AnalysisKind, Error};
 
 const RESERVE_PAST_THE_LAST_CHARGE: usize = 256 * 1024;
 
-/// The stack, in bytes, that each thread parsing or analyzing SQL must have left when it
-/// calls this crate: 2 MiB.
-///
-/// SQL nested too deeply is rejected with an error before it exhausts this much stack, but
-/// that check cannot enlarge the stack or see how much of it is left, so start parsing and
-/// analysis on a thread with at least this much room, for example one created with
-/// [`std::thread::Builder::stack_size`]. Tests check that it covers the deepest nesting
-/// the parser and analyzer accept, in unoptimized builds too, on Linux x86-64. Add room for
-/// your own code, including a [`Catalog`](crate::Catalog) that analyzes SQL itself.
+/// The stack that a thread must have left when it calls this crate: 2 MiB. SQL that nests too
+/// deeply is refused before it uses up as much. Add room for your own code, also in a
+/// [`Catalog`](crate::Catalog).
 pub const REQUIRED_STACK_SIZE: usize = 2 * 1024 * 1024;
 
 thread_local! {
     static STACK_SIZE: Cell<usize> = const { Cell::new(REQUIRED_STACK_SIZE) };
 }
 
-/// How much stack a call of this crate on this thread takes at most: [`REQUIRED_STACK_SIZE`], or
-/// what [`with_stack_size`] sets.
+/// How much stack a call of this crate on this thread takes at most.
 pub fn stack_size() -> usize {
     STACK_SIZE.get()
 }

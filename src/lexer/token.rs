@@ -9,8 +9,8 @@ pub(crate) struct Token {
 
 macro_rules! punctuation_tokens {
     ($($variant:ident => $symbol:literal,)+) => {
-        // A tag of its own puts the keyword of both kinds of word in one place, for the many tests
-        // of `keyword()`.
+        // The tag puts the keyword of both kinds of word in one place, for the many calls of
+        // `keyword()`.
         #[derive(Debug, Clone, Copy, PartialEq)]
         #[repr(u8)]
         pub(crate) enum TokenKind {
@@ -18,8 +18,7 @@ macro_rules! punctuation_tokens {
             Keyword(Keyword),
             Identifier {
                 quoted: bool,
-                /// The non-reserved keyword an unquoted identifier spells, unless it
-                /// follows a path's `.`.
+                /// The non-reserved keyword that it spells, unless it follows a path's `.`.
                 keyword: Option<Keyword>,
             },
             IntLiteral,
@@ -28,13 +27,11 @@ macro_rules! punctuation_tokens {
             BytesLiteral,
             /// `$name`, `$$name` or `$123`.
             MacroToken,
-            /// A word followed by `:` and a loop or block keyword at the start of a script
-            /// statement.
+            /// A word before `:` and a loop or block keyword at the start of a script statement.
             ScriptLabel,
             /// A reserved keyword where a script label would be.
             ScriptLabelIsReservedKeyword,
-            /// A word directly after a number with no space between, as in `1d`, and the
-            /// keyword it spells.
+            /// A word directly after a number, as in `1d`, and the keyword it spells.
             AttachedAlias(Option<Keyword>),
             Eof,
             $($variant,)+
@@ -98,8 +95,7 @@ impl TokenKind {
         }
     }
 
-    /// The keyword this token is, reserved or not: a word in backquotes or after a path's
-    /// `.` is none.
+    /// The keyword this token is, reserved or not; not in backquotes or after a path's `.`.
     pub(crate) fn keyword(self) -> Option<Keyword> {
         match self {
             TokenKind::Keyword(keyword) => Some(keyword),
@@ -109,8 +105,8 @@ impl TokenKind {
     }
 }
 
-/// The literal `source` on one line and at most about 50 bytes long, as messages quote it.
-/// GoogleSQL may cut a bytes literal in the middle of a character.
+/// The literal on one line, at most about 50 bytes long. GoogleSQL may cut a bytes literal within a
+/// character.
 fn shorten_literal(source: &str, keep_chars_whole: bool) -> String {
     const MAX_LEN: usize = 50;
     const MAX_UNCUT_LEN: usize = MAX_LEN + 3;

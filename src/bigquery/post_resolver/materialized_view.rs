@@ -65,8 +65,7 @@ pub(super) fn refresh_options(
     Ok(())
 }
 
-/// The rules on the query of a materialized view. BigQuery refreshes a view incrementally, from the
-/// changes to its tables, unless the view allows that it does not.
+/// The rules on the query of a view that BigQuery refreshes from the changes to its tables.
 pub(super) fn query(
     view: &r::CreateMaterializedViewStmt,
     catalog: &dyn crate::Catalog,
@@ -119,8 +118,7 @@ pub(super) fn query(
     }) || (plan.exprs.iter()).any(|expr| matches!(expr, r::Expr::SubqueryExpr(_)));
     let exprs = (plan.exprs.iter()).filter_map(|expr| unsupported_expression(expr, aggregates));
     let scans = plan.steps.iter().filter_map(unsupported_scan);
-    // Of the refusals of one place the first counts: a transformed aggregation, before a sample below
-    // it and before the lack of a table.
+    // The first refusal of one place counts: a transformed aggregation, a sample, no table.
     let no_table = tables.is_empty().then(|| (5, NO_BASE_TABLE.into()));
     let tables = no_table.or_else(|| repeated_table(tables));
     first_refusal(&mut exprs.chain(scans).chain(tables))?;
@@ -143,8 +141,7 @@ fn first_refusal(refusals: &mut dyn Iterator<Item = Refusal>) -> Result<()> {
     reject_if(first.map(|(_, message)| message))
 }
 
-/// Refuses a table that is read twice, the first that BigQuery meets again as it reads the scans
-/// level by level (dry runs of 2026-12-22).
+/// Refuses the first table that BigQuery meets again as it reads the scans level by level.
 fn repeated_table(mut tables: Vec<(usize, String)>) -> Option<Refusal> {
     stable_sort::sort_by_key(&mut tables, |(level, _)| *level);
     let is_repeated = |at: usize| tables[..at].iter().any(|(_, name)| *name == tables[at].1);
@@ -254,8 +251,8 @@ fn refused_in_any_view(function: BuiltinFunction, aggregates: bool) -> Option<Re
     Some((place, message.into()))
 }
 
-/// `aggregates` is whether the query may compute something of several rows, for which BigQuery
-/// checks the functions first.
+/// `aggregates`: whether the query may compute something of several rows, which checks functions
+/// first.
 fn unsupported_expression(expr: &r::Expr, aggregates: bool) -> Option<Refusal> {
     let (place, message) = match expr {
         r::Expr::SubqueryExpr(subquery) => match subquery.subquery_type {

@@ -2,8 +2,7 @@ use super::*;
 use crate::ascii::AsciiCase as _;
 use crate::bigquery::entity::{AlterActions, Entity};
 
-/// The rules of the generic `CREATE`, `ALTER` and `DROP` statements, such as `CREATE
-/// RESERVATION`.
+/// The rules of the generic `CREATE`, `ALTER` and `DROP`, such as `CREATE RESERVATION`.
 pub(super) fn generic_statement(
     stmt: &r::Statement,
     context: Context<'_>,

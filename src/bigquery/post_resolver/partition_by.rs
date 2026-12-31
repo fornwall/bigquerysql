@@ -59,8 +59,7 @@ pub(super) enum PartitionBy<'a> {
 }
 
 impl PartitionBy<'_> {
-    /// Whether this divides a table by `column` as `kind` does, or `None` where the catalog does
-    /// not evaluate the bounds of a range.
+    /// Whether this divides a table by `column` as `kind` does; `None` if a bound is not evaluated.
     pub(super) fn is(
         &self,
         column: &str,
@@ -115,8 +114,8 @@ pub(super) fn range_of(
     Ok(Some(range))
 }
 
-/// The column that `expr` partitions by, and how, where `names` tells whether a column may stand for
-/// the pseudo-column of the given name. `None` if BigQuery does not partition by such an expression.
+/// The column that `expr` partitions by, and how; `None` if BigQuery does not partition by it.
+/// `names` tells whether a column may stand for the pseudo-column of the given name.
 pub(super) fn partition_by(
     expr: &r::Expr,
     names: impl Fn(&r::ResolvedColumn, &str) -> bool,
@@ -147,8 +146,7 @@ pub(super) fn partition_by(
     Some((column, by))
 }
 
-/// The clause of `LOAD DATA` that names the one partition to load, and the column that divides the
-/// table: by `PARTITION BY`, or as the table exists.
+/// Checks the clause of `LOAD DATA` that names one partition against the column of the partitions.
 pub(super) fn loaded_partitions(load: &r::LoadDataStmt, catalog: &dyn Catalog) -> Result<()> {
     let Some(partitions) = &load.partitions else {
         return Ok(());

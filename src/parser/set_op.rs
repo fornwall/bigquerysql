@@ -219,8 +219,7 @@ impl Parser<'_> {
         }
     }
 
-    /// Whether the token at `offset` is an `EXCEPT` followed by `ALL`, `DISTINCT` or a hint,
-    /// and so a set operator.
+    /// Whether an `EXCEPT` with `ALL`, `DISTINCT` or a hint, and so a set operator, is at `offset`.
     pub(super) fn except_operator_at(&self, offset: usize) -> bool {
         self.at_nth(offset, kw::EXCEPT)
             && (self.at_nth(offset + 1, [kw::ALL, kw::DISTINCT]) || self.at_hint_at(offset + 1))

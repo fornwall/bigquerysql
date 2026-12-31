@@ -1,8 +1,7 @@
 use super::*;
 
 impl Parser<'_> {
-    /// Parses a constraint from its `PRIMARY`, `CHECK` or `FOREIGN` on. `start` is where its
-    /// span starts, which is before its name if it has one.
+    /// Parses a constraint from its `PRIMARY`, `CHECK` or `FOREIGN` on; `start` may be its name.
     pub(super) fn parse_constraint_spec(
         &mut self,
         start: Span,

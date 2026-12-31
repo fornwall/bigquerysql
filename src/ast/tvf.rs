@@ -25,8 +25,7 @@ node! {
         source: TableClauseSource, partition_by: Option<Box<PartitionBy>>,
         order_by: Option<Box<OrderBy>>,
     },
-    /// The table a [`TableClause`] reads. BigQuery supports only a named table without a version
-    /// and a nested function call.
+    /// The table a [`TableClause`] reads. BigQuery supports only a named one and a nested call.
     enum TableClauseSource {
         Path(PathExpression),
         PathWithVersion(Box<PathExpressionWithVersion>),

@@ -26,13 +26,9 @@ pub struct QueryParameter {
 labelled_enum! {
     /// The keyword of a [`JumpStatement`].
     pub enum JumpKeyword {
-        /// `BREAK`
         Break => "BREAK",
-        /// `LEAVE`
         Leave => "LEAVE",
-        /// `CONTINUE`
         Continue => "CONTINUE",
-        /// `ITERATE`
         Iterate => "ITERATE",
     }
     pub(crate) fn keyword(self) -> &'static str;

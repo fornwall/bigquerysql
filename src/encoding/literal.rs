@@ -1,8 +1,4 @@
-//! SQL string and bytes literals and identifiers that read back as the given value.
-//!
-//! Strings escape `\n`, `\r`, `\t`, `\\` and the enclosing quote with a
-//! backslash, write other ASCII control characters as `\xHH`, and keep
-//! characters outside ASCII as themselves.
+//! SQL literals of strings and bytes, and identifiers, that read back as the given value.
 
 use std::fmt::Write as _;
 
@@ -12,8 +8,8 @@ fn push_hex_escape(out: &mut String, b: u8) {
     let _ = write!(out, "\\x{b:02x}");
 }
 
-/// `bytes` as Abseil's `CEscape` writes them, with an octal escape for each byte that is not
-/// printable ASCII. BigQuery quotes a text that it cannot cast in this way.
+/// `bytes` as Abseil's `CEscape` writes them. BigQuery quotes a text that it cannot cast in this
+/// way.
 pub fn c_escaped(bytes: &[u8]) -> String {
     let mut out = String::with_capacity(bytes.len());
     for b in bytes {
@@ -87,15 +83,7 @@ fn quoted(s: &str, quote: u8) -> String {
     out
 }
 
-/// `s` as a quoted string literal: in double quotes, or in single quotes when
-/// `s` contains a `"` but no `'`.
-///
-/// ```
-/// use bigquerysql::encoding::literal::to_string_literal;
-///
-/// assert_eq!(to_string_literal("it's\n"), r#""it's\n""#);
-/// assert_eq!(to_string_literal(r#"say "hi""#), r#"'say "hi"'"#);
-/// ```
+/// `s` as a string literal, in double quotes unless only those need an escape.
 pub fn to_string_literal(s: &str) -> String {
     quoted(s, preferred_quote(s.as_bytes()))
 }
@@ -109,11 +97,7 @@ pub fn to_double_quoted_string_literal(s: &str) -> String {
     quoted(s, b'"')
 }
 
-/// Appends `bytes` escaped for the body of a bytes literal enclosed in
-/// `quote`, or with all of `'`, `"` and `` ` `` escaped when `quote` is
-/// `None`.
-///
-/// Every byte outside printable ASCII, newlines included, becomes `\xHH`.
+/// Appends `bytes` for a literal in `quote`, or with every kind of quote escaped if `None`.
 pub fn escape_bytes(out: &mut String, bytes: &[u8], quote: Option<u8>) {
     out.reserve(bytes.len());
     for &c in bytes {
@@ -134,8 +118,7 @@ pub fn escape_bytes(out: &mut String, bytes: &[u8], quote: Option<u8>) {
     }
 }
 
-/// `bytes` as a `b"..."` bytes literal, choosing the quote as
-/// [`to_string_literal`] does.
+/// `bytes` as a `b"..."` literal, in the quotes that [`to_string_literal`] chooses.
 pub fn to_bytes_literal(bytes: &[u8]) -> String {
     let quote = preferred_quote(bytes);
     let mut out = String::with_capacity(bytes.len() + 3);
@@ -153,8 +136,7 @@ mod tests {
         to_double_quoted_string_literal, to_string_literal,
     };
 
-    // INFORMATION_SCHEMA.TABLE_OPTIONS writes a description this way (bigquerytest-503519,
-    // 2026-08-19); the description had no hexadecimal digit after a control character.
+    // As in INFORMATION_SCHEMA.TABLE_OPTIONS (2026-08-19).
     #[test]
     fn the_double_quoted_rendering_never_switches_quote_character() {
         assert_eq!(to_string_literal("a\"b"), "'a\"b'");

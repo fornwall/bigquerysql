@@ -17,8 +17,7 @@ pub(super) fn distinct_modifier(call: &r::AnalyticCall) -> Result<()> {
     )
 }
 
-/// IGNORE NULLS or RESPECT NULLS over a window on ARRAY_AGG or APPROX_QUANTILES, the
-/// aggregates the resolver allows the modifier on for their aggregate form.
+/// Refuses IGNORE and RESPECT NULLS on ARRAY_AGG and APPROX_QUANTILES over a window.
 pub(super) fn null_handling_modifier(call: &r::AnalyticCall) -> Result<()> {
     if call.null_handling == r::NullHandlingModifier::DefaultNullHandling
         || !matches!(
@@ -64,8 +63,7 @@ pub(super) fn range_null_order(
     }
 }
 
-/// Whether the count of an IS_FIRST call is valid, neither NULL nor negative; `None` if its
-/// value is not known.
+/// Whether the count of an IS_FIRST call is neither NULL nor negative; `None` if it is not known.
 pub(super) fn is_first_count_is_valid(
     call: &r::AnalyticCall,
     options: &crate::AnalyzeOptions,
@@ -80,8 +78,7 @@ pub(super) fn is_first_count_is_valid(
     }
 }
 
-/// Checks the counts of the IS_FIRST calls whose result `stmt` reads, also those in the bodies of
-/// the functions that it calls.
+/// Checks the counts of the IS_FIRST calls whose result is read, also in called functions.
 pub(super) fn is_first_count(stmt: &r::Statement, options: &crate::AnalyzeOptions) -> Result<()> {
     let mut functions = CalledFunctions::new();
     let mut unread = vec![vec![Node::Statement(stmt)]];

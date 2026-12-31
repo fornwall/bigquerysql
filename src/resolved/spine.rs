@@ -46,8 +46,7 @@ macro_rules! link {
 }
 
 impl Scan {
-    /// The input that continues this scan's chain, such as a filter's input or
-    /// a join's left input; `None` for a scan that ends one.
+    /// The input that continues this scan's chain, such as a join's left one.
     pub fn spine_child(&self) -> Option<&Scan> {
         link!(self).map(|link| &**link)
     }

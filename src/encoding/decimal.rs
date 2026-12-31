@@ -1,12 +1,6 @@
-//! `NUMERIC` and `BIGNUMERIC` values.
-//!
-//! A value's canonical text is an optional `-`, the integer
-//! digits without leading zeros, then `.` and the fractional digits only if
-//! any is nonzero, without trailing zeros (`0`, `-1.5`, `0.001`). A
-//! *coefficient* is the value times 10 to the power of its type's scale: an
-//! `i128` for `NUMERIC` (scale 9) and [`BIGNUMERIC_COEFFICIENT_BYTES`]
-//! big-endian two's complement bytes for `BIGNUMERIC` (scale 38). Conversions
-//! that drop digits round half away from zero, as BigQuery does.
+//! `NUMERIC` and `BIGNUMERIC` values. Their canonical text has no needless zero and no exponent. A
+//! *coefficient* is the value times 10 to the power of the scale: an `i128` for `NUMERIC` (scale
+//! 9), [`BIGNUMERIC_COEFFICIENT_BYTES`] of big-endian two's complement for `BIGNUMERIC` (scale 38).
 
 use super::double::decompose;
 use super::{split_exponent, split_sign, trim_ascii_space};
@@ -21,8 +15,7 @@ pub enum DecimalKind {
     BigNumeric,
 }
 
-/// The width of a packed `BIGNUMERIC` coefficient: the value times 10^38 as a
-/// big-endian two's complement 256-bit integer.
+/// The bytes of a `BIGNUMERIC` coefficient.
 pub const BIGNUMERIC_COEFFICIENT_BYTES: usize = 32;
 
 /// The most decimal digits that always fit a `u64`.
@@ -174,10 +167,8 @@ pub(crate) fn compare_to_integer(text: &str, integer: i64) -> Ordering {
     }
 }
 
-/// Whether the value with this canonical text has at most `precision - scale` digits before the point
-/// once it is rounded to `scale` digits after it.
-///
-/// The way that a half is rounded does not matter, since the largest such value ends in an odd digit.
+/// Whether the value, rounded to `scale` digits after the point, has at most `precision - scale`
+/// before it. How a half is rounded does not matter: the largest such value ends in an odd digit.
 pub(crate) fn rounds_within(text: &str, precision: i64, scale: i64) -> bool {
     let (whole, fraction) = text.split_once('.').unwrap_or((text, ""));
     let whole = whole.trim_start_matches(['-', '0']);
@@ -192,8 +183,7 @@ pub(crate) fn rounds_within(text: &str, precision: i64, scale: i64) -> bool {
     whole.len() <= room && !(is_largest && fraction.next().is_some_and(|digit| digit >= b'5'))
 }
 
-/// The value with this canonical text rounded half away from zero to `scale` digits after the point,
-/// which it [has room for](rounds_within).
+/// The value rounded half away from zero to `scale` digits, which it [has room for](rounds_within).
 pub(crate) fn rounded(text: &str, scale: i64) -> String {
     let scaled = |text: &str, exponent: i64| {
         from_string(&format!("{text}e{exponent}"), DecimalKind::BigNumeric)
@@ -204,22 +194,13 @@ pub(crate) fn rounded(text: &str, scale: i64) -> String {
         .expect("the rounded value is in range")
 }
 
-/// The text of a `NUMERIC` or `BIGNUMERIC` literal's value, rejecting digits
-/// past the type's scale unless they are zeros.
-///
-/// Accepts what [`from_string`] accepts. `None` means the text is not a
-/// number, is out of range, or has nonzero digits past the scale.
+/// The canonical text of a literal, which has no nonzero digit past the scale.
 pub fn from_string_strict(text: &str, kind: DecimalKind) -> Option<String> {
     let (negative, magnitude) = parse(text, kind, ExcessDigits::MustBeZero)?;
     Some(render(negative, magnitude, kind))
 }
 
-/// The text of `CAST(text AS NUMERIC)` or `CAST(text AS BIGNUMERIC)`,
-/// rounding digits past the scale half away from zero.
-///
-/// Accepts ASCII whitespace around an optional sign, digits with an optional
-/// `.`, and an optional `e` or `E` exponent (`" -1.5e3 "`). `None` means the
-/// text is not such a number or its rounded value is out of range.
+/// The canonical text of `CAST(text AS ...)`, rounded half away from zero.
 pub fn from_string(text: &str, kind: DecimalKind) -> Option<String> {
     let (negative, magnitude) = parse(text, kind, ExcessDigits::Round)?;
     Some(render(negative, magnitude, kind))
@@ -269,8 +250,8 @@ fn parse(text: &str, kind: DecimalKind, excess: ExcessDigits) -> Option<(bool, U
     kind.in_range(negative, magnitude)
 }
 
-/// The exponent `text` plus `scale`. An exponent too large for an `i64` still multiplies a zero,
-/// except after a `+`.
+/// The exponent `text` plus `scale`. One too large for an `i64` still scales a zero, but not after
+/// `+`.
 fn parse_exponent(text: &str, scale: i64) -> Option<i64> {
     let (is_negative, _) = split_exponent(text)?;
     match text.parse::<i64>() {
@@ -319,20 +300,13 @@ fn double_coefficient(value: f64, kind: DecimalKind) -> Option<(bool, U256)> {
     kind.in_range(value.is_sign_negative(), magnitude)
 }
 
-/// The text of `CAST(value AS NUMERIC)` or `CAST(value AS BIGNUMERIC)`:
-/// the double's exact binary value rounded half away from zero to the scale.
-///
-/// `None` means `value` is NaN, infinite or out of range.
+/// The canonical text of a double's exact binary value, rounded half away from zero.
 pub fn from_double(value: f64, kind: DecimalKind) -> Option<String> {
     let (negative, magnitude) = double_coefficient(value, kind)?;
     Some(render(negative, magnitude, kind))
 }
 
-/// The packed coefficient of a `BIGNUMERIC` decimal string: an optional `-`,
-/// digits, and at most 38 digits after an optional `.`.
-///
-/// Leading and trailing zeros are allowed. `None` means the text is malformed
-/// or out of range.
+/// The coefficient of `-`, digits, and at most 38 digits after a `.`.
 pub fn parse_bignumeric_coefficient(text: &str) -> Option<[u8; BIGNUMERIC_COEFFICIENT_BYTES]> {
     let (negative, magnitude) = parse_plain(text, DecimalKind::BigNumeric)?;
     Some(magnitude.to_coefficient(negative))
@@ -346,8 +320,7 @@ pub fn bignumeric_coefficient_to_string(
     render(negative, magnitude, DecimalKind::BigNumeric)
 }
 
-/// A packed `BIGNUMERIC` coefficient rounded half away from zero to an
-/// integer; `None` when that is outside `INT64`.
+/// The coefficient rounded half away from zero to an integer.
 pub fn bignumeric_coefficient_to_int64(
     coefficient: &[u8; BIGNUMERIC_COEFFICIENT_BYTES],
 ) -> Option<i64> {
@@ -357,8 +330,7 @@ pub fn bignumeric_coefficient_to_int64(
     magnitude.to_i128(negative)?.try_into().ok()
 }
 
-/// A packed `BIGNUMERIC` coefficient rescaled to a `NUMERIC` coefficient,
-/// rounding half away from zero; `None` when that is outside `NUMERIC`.
+/// The coefficient as one of `NUMERIC`, rounded half away from zero.
 pub fn bignumeric_coefficient_to_numeric_coefficient(
     coefficient: &[u8; BIGNUMERIC_COEFFICIENT_BYTES],
 ) -> Option<i128> {
@@ -368,38 +340,26 @@ pub fn bignumeric_coefficient_to_numeric_coefficient(
     numeric_coefficient(negative, magnitude)
 }
 
-/// `CAST(text AS NUMERIC)` for the `BIGNUMERIC` decimal string `text`; `None`
-/// when `text` is malformed or the result is out of range.
+/// `CAST(text AS NUMERIC)` of the text of a `BIGNUMERIC`.
 pub fn bignumeric_to_numeric(text: &str) -> Option<String> {
     let coefficient = parse_bignumeric_coefficient(text)?;
     bignumeric_coefficient_to_numeric_coefficient(&coefficient).map(numeric_coefficient_to_string)
 }
 
-/// The `NUMERIC` coefficient of a decimal string: an optional `-`, digits,
-/// and at most 9 digits after an optional `.`.
-///
-/// `None` means the text is malformed or out of range.
+/// The coefficient of `-`, digits, and at most 9 digits after a `.`.
 pub fn parse_numeric_coefficient(text: &str) -> Option<i128> {
     let (negative, magnitude) = parse_plain(text, DecimalKind::Numeric)?;
     numeric_coefficient(negative, magnitude)
 }
 
-/// The text of a `NUMERIC` coefficient, for any `i128` including those past
-/// `NUMERIC`'s range.
-///
-/// ```
-/// use bigquerysql::encoding::decimal::numeric_coefficient_to_string;
-///
-/// assert_eq!(numeric_coefficient_to_string(-1_500_000_000), "-1.5");
-/// ```
+/// The canonical text of a `NUMERIC` coefficient, or of one past its range.
 pub fn numeric_coefficient_to_string(coefficient: i128) -> String {
     let magnitude = coefficient.unsigned_abs();
     let magnitude = U256([magnitude as u64, (magnitude >> 64) as u64, 0, 0]);
     render(coefficient < 0, magnitude, DecimalKind::Numeric)
 }
 
-/// The coefficient of `CAST(text AS NUMERIC)`, accepting and rounding as
-/// [`from_string`] does.
+/// The coefficient of `CAST(text AS NUMERIC)`; see [`from_string`].
 pub fn numeric_coefficient_from_string(text: &str) -> Option<i128> {
     let (negative, magnitude) = parse(text, DecimalKind::Numeric, ExcessDigits::Round)?;
     numeric_coefficient(negative, magnitude)
@@ -411,16 +371,14 @@ pub fn numeric_coefficient_from_double(value: f64) -> Option<i128> {
     numeric_coefficient(negative, magnitude)
 }
 
-/// A `NUMERIC` coefficient rounded half away from zero to an integer; `None`
-/// when that is outside `INT64`.
+/// The coefficient rounded half away from zero to an integer.
 pub fn numeric_coefficient_to_int64(coefficient: i128) -> Option<i64> {
     let half = NUMERIC_SCALING_FACTOR / 2;
     let rounded = ((coefficient.unsigned_abs() + half) / NUMERIC_SCALING_FACTOR) as i128;
     i64::try_from(if coefficient < 0 { -rounded } else { rounded }).ok()
 }
 
-/// `text`, a decimal string of `kind`, rounded half away from zero to an
-/// integer; `None` when it cannot be read or the result is outside `INT64`.
+/// The decimal `text` rounded half away from zero to an integer.
 pub fn to_int64(text: &str, kind: DecimalKind) -> Option<i64> {
     match kind {
         DecimalKind::Numeric => numeric_coefficient_to_int64(parse_numeric_coefficient(text)?),

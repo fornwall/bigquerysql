@@ -118,8 +118,7 @@ fn indexed_types(names: &[&str]) -> Result<Vec<Type>> {
     types.or_else(|problem| reject!("{problem}; failed to set 'data_types' in {list}."))
 }
 
-/// The type that `name`, one that `data_types` takes, stands for, or why a search index does not
-/// take it.
+/// The type that `name` in `data_types` stands for, or why a search index does not take it.
 fn indexed_type(name: &str) -> std::result::Result<Type, String> {
     let name = name.to_ascii_uppercase();
     match name.as_str() {
@@ -133,8 +132,7 @@ fn indexed_type(name: &str) -> std::result::Result<Type, String> {
     }
 }
 
-/// Checks that each column holds a type that it names itself or, if it names none, one of the
-/// index's `types`.
+/// Checks that each column holds a type that it names or, if it names none, one of `types`.
 fn search_index_columns(
     create: &r::CreateIndexStmt,
     own_types: Vec<Option<Vec<Type>>>,

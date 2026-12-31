@@ -1,18 +1,14 @@
-//! How BigQuery divides the paths that a statement writes, and which of them name a temporary
-//! table.
+//! How BigQuery divides the paths in a statement, and which of them name a temporary table.
 
 use crate::ast;
 use std::borrow::Cow;
 
 pub(crate) const SESSION_DATASET: &str = "_SESSION";
 
-/// The error for a `_SESSION`-qualified name where BigQuery does not allow one, such
-/// as a permanent table created in `_SESSION` or a project-qualified
-/// `project._SESSION.table`.
+/// The error for a `_SESSION`-qualified name where BigQuery does not allow one.
 pub const SESSION_NOT_ALLOWED: &str = "Use of _SESSION is not allowed here";
 
-/// The pieces between the dots of a path's written identifiers, empty ones
-/// included.
+/// The pieces between the dots of a path's identifiers, also empty ones.
 pub(crate) fn dotted_pieces<'a>(
     names: impl IntoIterator<Item = &'a str>,
 ) -> impl Iterator<Item = &'a str> {
@@ -24,8 +20,7 @@ pub(crate) fn path_pieces(path: &ast::PathExpression) -> impl Iterator<Item = &s
     dotted_pieces(path.names.iter().map(ast::Identifier::as_str))
 }
 
-/// The segments of a catalog object's path, whose identifiers may hold several between dots:
-/// `` `a.b`.c `` has three. Empty ones are dropped.
+/// The segments of a catalog object's path without empty ones: `` `a.b`.c `` has three.
 pub fn path_segments<'p, 'a>(path: &'p [&'a str]) -> Cow<'p, [&'a str]> {
     if path.iter().any(|name| name.contains('.')) {
         Cow::Owned(
@@ -47,8 +42,7 @@ pub enum SessionPath<'a> {
     ProjectQualified,
 }
 
-/// Reads a table path, split into its dotted segments, as one that names `_SESSION`, which
-/// is matched case-sensitively; `None` for any other path.
+/// Reads the segments of a table path as one in `_SESSION`, which is case-sensitive.
 pub fn session_path<'a>(segments: &[&'a str]) -> Option<SessionPath<'a>> {
     match segments {
         [SESSION_DATASET, name] => Some(SessionPath::Table(name)),
@@ -57,8 +51,7 @@ pub fn session_path<'a>(segments: &[&'a str]) -> Option<SessionPath<'a>> {
     }
 }
 
-/// The temporary table a path could name: a single segment, or the table of
-/// `_SESSION.name`; `None` for any other path.
+/// The temporary table that a path could name: a single segment, or `_SESSION.name`.
 pub fn temporary_table_name<'a>(segments: &[&'a str]) -> Option<&'a str> {
     match segments {
         [name] | [SESSION_DATASET, name] => Some(name),

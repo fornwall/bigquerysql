@@ -1,16 +1,14 @@
 use super::*;
 
-/// How GoogleSQL's lexer reads a `TABLE` behind one or more `(`, which depends on the token
-/// before the parentheses: as opening a `TABLE name` query, or as a plain word no query
-/// starts with.
+/// How GoogleSQL's lexer reads a `TABLE` behind `(`, by the token before them: as opening a `TABLE
+/// name` query, or as a plain word.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum ParenLookback {
     /// `TABLE` opens a query.
     OpensQuery,
     /// The tokens after `TABLE` decide.
     Lookahead,
-    /// `TABLE` directly after a single `(` is a plain word; behind more, the tokens after
-    /// it decide.
+    /// A plain word directly after a single `(`; behind more, the tokens after it decide.
     ForcesPlain,
 }
 
@@ -42,8 +40,8 @@ impl Parser<'_> {
         }
     }
 
-    /// A nested query stays a query only if the tokens after each inner `)` allow it.
-    /// In `FROM` the alternative is a join, and in an expression it is a scalar subquery.
+    /// A nested query stays a query only if the tokens after each inner `)` allow it: otherwise it
+    /// is a join in `FROM`, and a scalar subquery in an expression.
     pub(super) fn paren_opens_query_if(
         &self,
         offset: usize,
@@ -85,9 +83,7 @@ impl Parser<'_> {
             || (self.at_nth(offset, kw::WITH) && !self.peek_with_expression(offset))
     }
 
-    /// Whether `WITH ( name AS` at `offset` opens a WITH expression. GoogleSQL's lookahead
-    /// reads that WITH as the expression's own keyword everywhere, so it never opens a query,
-    /// not even directly inside a parenthesis.
+    /// Whether `WITH ( name AS` at `offset` opens a WITH expression, and so never a query.
     pub(super) fn peek_with_expression(&self, offset: usize) -> bool {
         self.at_nth(offset, kw::WITH)
             && self.at_nth(offset + 1, TokenKind::LParen)
@@ -129,8 +125,8 @@ impl Parser<'_> {
         }
     }
 
-    /// The number of `(` before a `TABLE` at the cursor that GoogleSQL's lexer reads as a
-    /// plain word, which no query can start with.
+    /// The number of `(` before a `TABLE` at the cursor that is a plain word, so no query starts
+    /// there.
     pub(super) fn plain_table_behind_parens(&self, lookback: ParenLookback) -> Option<usize> {
         let parens = self.leading_lparens_at(0);
         if parens == 0 || !self.at_nth(parens, kw::TABLE) {

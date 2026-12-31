@@ -23,15 +23,10 @@ labelled_enum! {
     pub enum DeterminismLevel {
         /// No determinism clause.
         Unspecified => None,
-        /// `DETERMINISTIC`
         Deterministic => Some("DETERMINISTIC"),
-        /// `NOT DETERMINISTIC`
         NotDeterministic => Some("NOT DETERMINISTIC"),
-        /// `IMMUTABLE`
         Immutable => Some("IMMUTABLE"),
-        /// `STABLE`
         Stable => Some("STABLE"),
-        /// `VOLATILE`
         Volatile => Some("VOLATILE"),
     }
     pub fn label(self) -> Option<&'static str>;
@@ -58,8 +53,7 @@ node! {
         with_modifiers("CreateProcedureStatement", &[head.text("").as_deref()]),
         &[external_security.label().map(|security| security.replace("SQL", "EXTERNAL")).as_deref()],
     ),
-    /// The body of a function: a query for a table function, a SQL expression, or a code
-    /// string for a function in another language.
+    /// The body of a function: a query, a SQL expression, or code in another language.
     enum FunctionBody {
         Query(Box<Query>),
         Sql(SqlFunctionBody),
@@ -69,7 +63,6 @@ node! {
     FunctionDeclaration { name: PathExpression, parameters: FunctionParameters },
     /// The parenthesized parameters of a function or procedure.
     FunctionParameters { parameters: Vec<FunctionParameter> },
-    /// One function or procedure parameter,
     /// `[IN | OUT | INOUT] [name] type [AS alias] [DEFAULT value] [NOT AGGREGATE]`; `name` is
     /// `None` when only a type is written.
     FunctionParameter {
@@ -109,11 +102,8 @@ labelled_enum! {
         /// No mode keyword.
         #[default]
         NotSet => None,
-        /// `IN`
         In => Some("IN"),
-        /// `OUT`
         Out => Some("OUT"),
-        /// `INOUT`
         InOut => Some("INOUT"),
     }
     pub fn label(self) -> Option<&'static str>;
@@ -132,20 +122,14 @@ node! {
 
 /// Which values a [`TemplatedParameterType`] accepts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[allow(missing_docs, reason = "named as in SQL")]
 pub enum TemplatedTypeKind {
-    /// `ANY TYPE`
     AnyType,
-    /// `ANY PROTO`
     AnyProto,
-    /// `ANY ENUM`
     AnyEnum,
-    /// `ANY STRUCT`
     AnyStruct,
-    /// `ANY ARRAY`
     AnyArray,
-    /// `ANY TABLE`
     AnyTable,
-    /// `ANY STRING`
     AnyString,
 }
 

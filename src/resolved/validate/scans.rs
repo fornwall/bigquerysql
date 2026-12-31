@@ -9,8 +9,7 @@ use crate::stable_sort;
 use crate::types::GraphElementKind;
 
 impl MatchRecognizeScan {
-    /// The columns the scan defines for `MATCH_NUMBER()`, `MATCH_ROW_NUMBER()` and
-    /// `CLASSIFIER()`.
+    /// The columns of `MATCH_NUMBER()`, `MATCH_ROW_NUMBER()` and `CLASSIFIER()`.
     pub(super) fn function_columns(&self) -> [&ResolvedColumn; 3] {
         [
             &self.match_number_column,

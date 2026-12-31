@@ -7,16 +7,13 @@ labelled_enum! {
         Default => None,
         /// `TEMP` or `TEMPORARY`
         Temporary => Some("is_temp"),
-        /// `PUBLIC`
         Public => Some("is_public"),
-        /// `PRIVATE`
         Private => Some("is_private"),
     }
     pub(super) fn label(self) -> Option<&'static str>;
 }
 
-/// The words of a `CREATE` statement around the kind of its object: `CREATE [OR REPLACE] [TEMP]
-/// kind [IF NOT EXISTS]`.
+/// The words around the kind of its object: `CREATE [OR REPLACE] [TEMP] kind [IF NOT EXISTS]`.
 #[derive(Debug, Clone, Copy)]
 pub struct CreateHead {
     /// `CREATE`
@@ -41,9 +38,7 @@ labelled_enum! {
     pub enum SqlSecurity {
         /// No security clause.
         Unspecified => None,
-        /// `INVOKER`
         Invoker => Some("SQL SECURITY INVOKER"),
-        /// `DEFINER`
         Definer => Some("SQL SECURITY DEFINER"),
     }
     pub fn label(self) -> Option<&'static str>;
@@ -74,8 +69,7 @@ impl ConnectionClause {
 }
 
 node! {
-    /// What a [`ConnectionClause`] names: a connection path or `DEFAULT`, or inline
-    /// properties.
+    /// What a [`ConnectionClause`] names: a path, `DEFAULT`, or inline properties.
     enum ConnectionClauseValue {
         Name(Expr),
         Properties(ConnectionKeyValuePairList),

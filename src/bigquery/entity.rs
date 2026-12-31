@@ -11,8 +11,7 @@ pub(crate) struct Entity {
     allows_if_not_exists: bool,
     pub(crate) alter_actions: AlterActions,
     name: NameFormat,
-    /// The options that `CREATE` and `ALTER` set, which nothing reads where BigQuery supports
-    /// neither statement.
+    /// Of `CREATE` and `ALTER`; not read where BigQuery supports neither.
     pub(crate) create_options: OptionTarget,
     pub(crate) alter_options: OptionTarget,
 }
@@ -23,15 +22,13 @@ pub(crate) enum AlterActions {
     SetOptionsOrSetAs,
     ExactlyOneSetOptions,
     OnlySetAs,
-    /// One `SET OPTIONS` and one `SET CONDITION` of `ALTER DATA_POLICY`, which has a grammar of
-    /// its own.
+    /// One `SET OPTIONS` and one `SET CONDITION`, in a grammar of its own.
     DataPolicy,
 }
 
 #[derive(Debug, Clone, Copy)]
 enum NameFormat {
-    /// `[<project_id>.]region-<location>.` and then these ids; an id without angle brackets
-    /// is literal.
+    /// `[<project_id>.]region-<location>.` and then these ids, literal without angle brackets.
     InRegion {
         noun: &'static str,
         ids: &'static str,

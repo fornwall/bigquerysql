@@ -3,8 +3,7 @@ use std::time::Duration;
 
 use bigquerysql::REQUIRED_STACK_SIZE;
 
-/// Every recorded statement, cut before each of its words, with and without a token there
-/// that rarely fits.
+/// Every recorded statement, cut before each word, with and without a token that rarely fits.
 fn cut_statements() -> Vec<String> {
     let mut cut = Vec::new();
     for entry in std::fs::read_dir("tests/parse").expect("the directory exists") {

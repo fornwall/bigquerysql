@@ -17,8 +17,8 @@ const LINEAR: ModelTypes = "LINEAR_REG LOGISTIC_REG";
 const SUPERVISED: ModelTypes = "LINEAR_REG LOGISTIC_REG BOOSTED_TREE* RANDOM_FOREST* DNN* AUTOML*";
 const TIME_SERIES: ModelTypes = "ARIMA*";
 
-/// The options that not every type of model takes, before the types that do, in the order in which
-/// BigQuery lists those that a model does not take. Remote models take those without a type.
+/// The options that not every type of model takes, each before the types that do, in BigQuery's
+/// order. Remote models take those without a type.
 const OPTIONS: &str = "\
 learn_rate: LINEAR_REG LOGISTIC_REG BOOSTED_TREE* DNN* AUTOENCODER
 l1_reg: LINEAR_REG LOGISTIC_REG BOOSTED_TREE* RANDOM_FOREST* DNN*
@@ -93,13 +93,13 @@ contribution_metric min_apriori_support top_k_insights_by_apriori_support prunin
 hugging_face_token endpoint_idle_ttl deploy_model machine_type min_replica_count max_replica_count reservation_affinity_type reservation_affinity_key reservation_affinity_values:
 objective tweedie_variance_power: BOOSTED_TREE_REGRESSOR RANDOM_FOREST_REGRESSOR";
 
-/// What BigQuery requires of the values of options, in its order. A line has the types of models, the
-/// options that it is about, what holds if one of those is set, and the error.
+/// What BigQuery requires of the values of options, in its order. A line has the types of models,
+/// the options that it is about, what holds if one of those is set, and the error.
 ///
-/// `name` says that an option is set, `name=A|B` that it has one of these values, and `!` that it is
-/// not so. Bounds are for the value itself, and for each element of an array; they say the error if
-/// the line has none. In an error, `{}` is the value of the option, `{upper}` that in upper case, and
-/// `{split}` the method that splits the data.
+/// `name` says that an option is set, `name=A|B` that it has one of these values, and `!` that it
+/// is not so. Bounds are for the value itself, and for each element of an array; they say the error
+/// if the line has none. In an error, `{}` is the value of the option, `{upper}` that in upper
+/// case, and `{split}` the method that splits the data.
 const REQUIREMENTS: &str = "\
 * ; vertex_ai_model_id vertex_ai_model_version_aliases ; model_registry=VERTEX_AI ; vertex_ai_model_id or vertex_ai_model_version_aliases can only be set when model_registry is set to 'vertex_ai'.
 * ; max_iterations ; > 0 ;
@@ -228,8 +228,7 @@ impl<'a> Training<'a> {
         }
     }
 
-    /// Whether the options are as a [requirement](REQUIREMENTS) says, or `None` if that depends on a
-    /// value that is no literal.
+    /// Whether the options meet a [requirement](REQUIREMENTS); `None` if no literal tells.
     fn meets(&self, requirement: &str) -> Option<bool> {
         if let Some(refused) = requirement.strip_prefix('!') {
             return self.meets(refused).map(|is_met| !is_met);
@@ -321,8 +320,7 @@ impl<'a> Training<'a> {
         Ok(())
     }
 
-    /// Checks the options, as BigQuery does once the tables and the connection are found and before
-    /// it reads the query.
+    /// Checks the options, after the tables and the connection are found and before the query.
     pub(crate) fn check_options(&self, stmt: &ast::CreateModelStatement) -> Result<()> {
         let model_type = &self.model_type;
         if stmt
@@ -798,8 +796,7 @@ fn known_name(option: &r::ResolvedOption) -> String {
     name + suffix
 }
 
-/// Whether an option that takes no such type has it, as `HPARAM_RANGE` or `HPARAM_CANDIDATES`
-/// gives it the values that hyperparameter tuning tries.
+/// Whether the option gives the values that tuning tries, which is no type that it takes.
 fn is_search_space((name, value): &(String, &r::Expr)) -> bool {
     match (Hyperparameter::of_option(name), value.ty()) {
         (Some(Hyperparameter::Layers), Type::Array(element)) => {

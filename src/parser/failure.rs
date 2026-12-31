@@ -4,8 +4,7 @@ use crate::error::{Error, ErrorKind};
 use crate::stable_sort;
 use std::fmt::Display;
 
-/// Renders one alternative of an `Expected ... but got ...` message: a keyword in upper case,
-/// a token's text, or a description such as `end of input` as it is.
+/// One alternative of an `Expected ... but got ...` message, a keyword in upper case.
 fn render_expected(name: &str) -> String {
     let is_keyword = name.bytes().all(|b| b.is_ascii_uppercase());
     if is_keyword {
@@ -28,8 +27,7 @@ impl Parser<'_> {
         }
     }
 
-    /// `parsed`, or the first error on the way to it. Every parse ends here, so that no node of
-    /// a production that failed leaves the parser.
+    /// `parsed`, or the first error on the way to it. Every parse ends here.
     pub(super) fn finish<T>(&mut self, parsed: T) -> Result<T> {
         if self.at_eof()
             && let Some(error) = self.lex_error.take()
@@ -79,10 +77,8 @@ impl Parser<'_> {
         self.fail_expected(&[]);
     }
 
-    /// Fails at a token other than the `alternatives`, which are rendered as
-    /// [`render_expected`] does. Like GoogleSQL, it names at most four tokens and otherwise
-    /// only the unexpected one, and leaves out alternatives that would confuse more than they
-    /// help or be offered almost everywhere.
+    /// Fails at a token other than the `alternatives`. Like GoogleSQL, it names at most four, and
+    /// leaves out those that would confuse or could stand almost everywhere.
     #[cold]
     pub(super) fn fail_expected(&mut self, alternatives: &[&'static str]) {
         const HINT: &str = "@ for hint";
@@ -111,8 +107,8 @@ impl Parser<'_> {
         self.fail(self.cursor_error_span(), message);
     }
 
-    /// Fails at a token after some of the optional `clauses`, each given with whether it was there,
-    /// where one of `required` must follow unless a later clause does.
+    /// Fails after some of the optional `clauses`, each given with whether it was there, where one
+    /// of `required` must follow unless a later clause does.
     #[cold]
     pub(super) fn fail_after_clauses(
         &mut self,

@@ -115,8 +115,7 @@ impl Parser<'_> {
             .then(|| self.parse_statement_list(&[kw::END], HeadLookback::Known))
     }
 
-    /// Parses the statements of a loop after `DO`, `LOOP` or `REPEAT`, and the `END` or
-    /// `UNTIL` after them.
+    /// Parses the statements after `DO`, `LOOP` or `REPEAT`, and the `END` or `UNTIL` after them.
     fn parse_loop_body(&mut self, end: Keyword) -> StatementList {
         self.override_lookback_behind_cursor();
         let statements = self.parse_statement_list(&[end], HeadLookback::Known);

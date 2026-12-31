@@ -1,10 +1,4 @@
 //! The stored schema of a table, as a catalog or storage layer keeps it.
-//!
-//! A [`StoredColumn`] has a [`ColumnType`] built from [`ScalarType`]s, a mode,
-//! and written type parameters; [`FieldMetadata`] keeps what the type
-//! does not, such as descriptions and collation. [`Partitioning`] and
-//! [`StoredForeignKey`] describe the table. These types hold data only;
-//! [`ColumnType::to_type`] produces the [`Type`] a catalog hands to analysis.
 
 use crate::ascii::AsciiCase as _;
 use crate::catalog::Column;
@@ -26,8 +20,7 @@ macro_rules! scalar_types {
         }
 
         impl ScalarType {
-            /// The REST `TableFieldSchema.type` spelling, `INTEGER` for `INT64` and `FLOAT`
-            /// for `FLOAT64`.
+            /// The REST `TableFieldSchema.type`, `INTEGER` for `INT64` and `FLOAT` for `FLOAT64`.
             pub fn legacy_type_name(self) -> &'static str {
                 match self {
                     $(Self::$scalar => $rest_name,)+
@@ -120,8 +113,7 @@ pub enum ColumnType {
 }
 
 impl ColumnType {
-    /// The type name BigQuery's schema-change errors use: a scalar's REST
-    /// spelling, `RECORD` for a STRUCT and `ARRAY` for an ARRAY of any element.
+    /// The type in errors of schema changes: as in REST, `RECORD` for a STRUCT, and `ARRAY`.
     pub fn schema_type_name(&self) -> &'static str {
         match self {
             ColumnType::Scalar(s) => s.legacy_type_name(),
@@ -130,8 +122,7 @@ impl ColumnType {
         }
     }
 
-    /// The [`Type`] of this column type, whose name is the spelling BigQuery's
-    /// error messages use: `INT64`, not the REST schema's `INTEGER`.
+    /// The [`Type`] of this column type.
     pub fn to_type(&self) -> Type {
         match self {
             ColumnType::Scalar(scalar) => scalar.to_type(),
@@ -148,8 +139,7 @@ impl ColumnType {
         }
     }
 
-    /// The column type of `ty`, with every STRUCT field nullable; `None` when
-    /// no column can hold `ty`.
+    /// The column type of `ty`, with every STRUCT field nullable, if a column can hold it.
     pub fn from_type(ty: &Type) -> Option<ColumnType> {
         Some(match ty {
             Type::Array(element) => ColumnType::Array(Box::new(ColumnType::from_type(element)?)),
@@ -169,8 +159,7 @@ impl ColumnType {
         })
     }
 
-    /// The element of an ARRAY, which a REST schema spells as a `REPEATED`
-    /// field of the element's type.
+    /// The element of an ARRAY.
     pub fn array_element(&self) -> Option<&ColumnType> {
         match self {
             ColumnType::Array(element) => Some(element),
@@ -178,9 +167,7 @@ impl ColumnType {
         }
     }
 
-    /// The REST `TableFieldSchema.type` spelling of a field of this type: a
-    /// scalar's REST spelling, `RECORD` for a STRUCT, and an ARRAY named by its
-    /// element, whose repetition the field's mode carries.
+    /// The type in the REST API: that of the element for an ARRAY, and `RECORD` for a STRUCT.
     pub fn legacy_field_type_name(&self) -> &'static str {
         match self {
             ColumnType::Array(element) => element.legacy_field_type_name(),
@@ -223,8 +210,7 @@ impl StoredColumn {
     /// The column a [`Table`](crate::catalog::Table) of this schema has, without a collation.
     pub fn to_column(&self) -> Column {
         let mut column = Column::new(Arc::clone(&self.name), self.ty.to_type());
-        // The tree of an ARRAY or a STRUCT without parameters may have empty children, which
-        // would make it differ from the default and allocate.
+        // Empty children would make it differ from the default and allocate.
         if !self.type_params.is_unparameterized() {
             column.type_parameters = self.type_params.clone();
         }
@@ -232,10 +218,8 @@ impl StoredColumn {
     }
 }
 
-/// The properties of a stored field that its type does not carry, keyed by
-/// name. `explicit_nullable` records a `NULLABLE` mode that was spelled rather
-/// than defaulted; `collation_name` distinguishes a collation never written
-/// from one written empty.
+/// The properties of a stored field that its type does not carry. `explicit_nullable` is a
+/// `NULLABLE` mode that was written; `collation_name` tells no collation from an empty one.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct FieldMetadata {
     /// The field's name.
@@ -248,8 +232,7 @@ pub struct FieldMetadata {
     pub range_element_type: Option<String>,
     /// The field's collation, which records whether one was written.
     pub collation_name: Option<Cow<'static, str>>,
-    /// Nested numeric fields inherit this once, when their table or column is
-    /// created; a table stores its top-level columns' modes beside its columns.
+    /// Nested numeric fields inherit this once, when their table or column is created.
     pub rounding_mode: Option<RoundingMode>,
     /// The metadata of a `STRUCT` field's own fields.
     pub fields: Vec<FieldMetadata>,
@@ -265,14 +248,12 @@ pub struct ColumnSettings {
 }
 
 labelled_enum! {
-    /// How a `NUMERIC` or `BIGNUMERIC` column rounds values written to it, its
-    /// `rounding_mode` option.
+    /// How a `NUMERIC` or `BIGNUMERIC` column rounds the values written to it.
     #[derive(Default)]
     pub enum RoundingMode {
         /// `ROUND_HALF_AWAY_FROM_ZERO`, the default.
         #[default]
         HalfAwayFromZero => "ROUND_HALF_AWAY_FROM_ZERO",
-        /// `ROUND_HALF_EVEN`.
         HalfEven => "ROUND_HALF_EVEN",
     }
     #[must_use]
@@ -293,8 +274,7 @@ impl RoundingMode {
 }
 
 labelled_enum! {
-    /// The unit of time partitioning, declared from finest to coarsest, which is
-    /// the order `Ord` compares.
+    /// The unit of time partitioning, ordered from finest to coarsest.
     #[derive(PartialOrd, Ord)]
     pub enum TimeGranularity {
         /// One partition per hour.
@@ -325,8 +305,7 @@ pub enum PartitionKind {
         /// The partition width.
         granularity: TimeGranularity,
     },
-    /// By an `INT64` column, in buckets of `interval` from `start` up to
-    /// `end`, as `RANGE_BUCKET` assigns them.
+    /// By an `INT64` column, in buckets of `interval` from `start` up to `end`.
     IntegerRange {
         /// The partitioning column.
         column: String,
@@ -350,8 +329,7 @@ pub struct Partitioning {
     pub expiration_ms: Option<i64>,
 }
 
-/// A `FOREIGN KEY ... NOT ENFORCED` constraint. `declared` distinguishes a
-/// name the request wrote from a derived `fk$N` one.
+/// A foreign key. `declared` tells a name that the request wrote from a derived `fk$N`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StoredForeignKey {
     /// The constraint's name.
@@ -385,8 +363,7 @@ impl<'a> DatasetRef<'a> {
 }
 
 impl std::fmt::Display for DatasetRef<'_> {
-    /// `project:dataset`, as BigQuery's messages spell it, or just `dataset`
-    /// when the project is empty.
+    /// `project:dataset`, or `dataset` when the project is empty.
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         if self.project.is_empty() {
             return f.write_str(self.dataset);

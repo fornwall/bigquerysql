@@ -10,8 +10,7 @@ use crate::resolved::{
 };
 use std::sync::Arc;
 
-/// Which of the constructs few statements hold a statement does, so that a rule about one can
-/// skip the statements without it. What only an option or a hint holds counts too.
+/// Which rare constructs a statement holds, also in options and hints, to skip rules about them.
 #[derive(Clone, Copy, Default)]
 pub(crate) struct Contents {
     pub(super) option_or_hint: bool,
@@ -88,8 +87,7 @@ pub(super) fn nodes_except_options(root: Node<'_>) -> Descendants<Node<'_>> {
     Descendants::new(root, push_children_except_options)
 }
 
-/// The nodes of `root` and of the user-defined function bodies it calls, each with whether it
-/// belongs to a called body.
+/// The nodes of `root` and of the function bodies it calls, each with whether it is in such a body.
 pub(super) fn nodes_through_called_bodies(
     root: Node<'_>,
 ) -> impl Iterator<Item = (Node<'_>, bool)> {

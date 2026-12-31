@@ -1,5 +1,4 @@
-//! The rules of the statements about connections and what is granted to them, external schemas and
-//! `UNDROP SCHEMA`.
+//! The rules of connections, external schemas and `UNDROP SCHEMA`.
 
 use super::*;
 use crate::ascii::AsciiCase as _;

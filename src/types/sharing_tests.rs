@@ -5,8 +5,7 @@ use super::{
     Type,
 };
 
-/// A type holding `leaf` at `2^depth` paths. At [`DEEP`], a walk that repeats shared parts does
-/// not finish.
+/// A type with `leaf` at `2^depth` paths: at [`DEEP`], repeating shared parts does not finish.
 pub(crate) fn dag(depth: usize, mut leaf: Type) -> Type {
     for _ in 0..depth {
         leaf = Type::Struct(Arc::new(vec![

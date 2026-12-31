@@ -1,18 +1,10 @@
-//! The unpositioned rules BigQuery checks while it walks the query, reporting the first
-//! violation in its order.
+//! The unpositioned rules that BigQuery checks while it walks the query, the first violation first.
 //!
-//! BigQuery reads a node's inputs before the node itself: a scan's input before its own
-//! expressions, a WITH query's entries before its body, a join's sides before its condition,
-//! and a call's arguments before the call. So an inner query block's violation wins over an
-//! outer one's, and among siblings the one written first wins. Each rule below is a check of
-//! one node, made either before its children (SAFE and collation on a call, INTERSECT or EXCEPT
-//! ALL on a set operation, the clauses of a TABLESAMPLE, the options of a differential privacy
-//! query and a STRUCT made in a grouping key) or after them (the rest).
-//!
-//! A called SQL function's body is read at its first call, after the call's arguments, and is
-//! checked by every rule here but the IS_FIRST count and encryption; creating a function, like
-//! creating a view, checks none of them. Multi-level rewrite errors, then the IS_FIRST count, are
-//! reported after the whole walk.
+//! BigQuery reads a node's inputs before the node itself: a WITH query's entries before its body, a
+//! join's sides before its condition, and a call's arguments before the call. Each rule checks one
+//! node, in `enter` before its children or in `leave` after them. It reads the body of a called SQL
+//! function at its first call, after the arguments, for every rule but the IS_FIRST count and
+//! encryption.
 
 use super::walk::{CalledFunctions, called_body};
 use super::*;
@@ -106,8 +98,8 @@ struct Walk<'a, 'o> {
     children: Vec<Node<'a>>,
     groups: Vec<&'a r::AnalyticFunctionGroup>,
     rewrites: multilevel::Rewrites,
-    /// The first form of multi-level aggregation that BigQuery lacks, among the calls of the scan
-    /// being read. It says so once it has checked the modifiers of all of them.
+    /// The first unsupported multi-level aggregation of the scan, reported after the modifiers of
+    /// all.
     multilevel_form: Option<Error>,
     is_first_count: bool,
     later: LaterChecks,
@@ -186,9 +178,8 @@ impl<'a> Walk<'a, '_> {
             visit.node,
             Node::CreateTableStmt(_) | Node::CreateMaterializedViewStmt(_)
         );
-        // No rule reads an option or hint, or another operand without inputs of its own. BigQuery
-        // evaluates the default of a column and the key of a table that it creates as constants,
-        // which are no part of a query.
+        // Not an option, a hint, or what BigQuery evaluates outside of the query: a default or a
+        // key.
         let is_read = |child: Node<'_>| match child {
             Node::ResolvedOption(_) | Node::ColumnDefaultValue(_) | Node::OutputColumn(_) => false,
             Node::Expr(_) if creates_a_table => false,
@@ -324,8 +315,7 @@ impl<'a> Walk<'a, '_> {
     }
 }
 
-/// INTERSECT ALL or EXCEPT ALL, in a query or a graph query, which BigQuery rejects once the
-/// whole statement resolves, when its query walk reaches the operation.
+/// Refuses INTERSECT ALL and EXCEPT ALL, also in a graph query.
 fn all_quantifier(scan: &r::SetOperationScan) -> Result<()> {
     let (all, distinct) = match scan.op_type {
         r::SetOperationType::IntersectAll => ("INTERSECT ALL", "INTERSECT DISTINCT"),
@@ -338,8 +328,7 @@ fn all_quantifier(scan: &r::SetOperationScan) -> Result<()> {
     reject!("{all} is not supported. Only {distinct} is supported.")
 }
 
-/// Checks the options of one of the statement's differential privacy queries that BigQuery reads
-/// only to run it.
+/// Checks the options of a differential privacy query that BigQuery reads only to run it.
 fn privacy_options(stmt: &r::Statement, scan: &r::PrivacyAggregateScan) -> Result<()> {
     let options = &scan.option_list;
     reject_if(options.iter().find_map(option_value_error))?;

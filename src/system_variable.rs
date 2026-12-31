@@ -52,12 +52,9 @@ impl SystemVariable {
         ))
     }
 
-    /// The text `SET variable = value` stores in this variable, where `text` is what `value`
-    /// evaluated to: a location in its canonical case, query labels normalized, and any other
-    /// text unchanged. `None` is SQL `NULL`.
-    ///
-    /// Returns the error BigQuery reports for a value the variable does not allow.
-    /// `is_time_zone` is whether a text names a time zone.
+    /// The text that `SET` stores in this variable for `text`: a location in its canonical case,
+    /// query labels normalized, and any other unchanged; or BigQuery's error for a value the
+    /// variable does not allow. `is_time_zone` is whether a text names a time zone.
     pub fn assigned_text(
         &self,
         variable: &ast::Expr,
@@ -176,9 +173,7 @@ fn name_path(variable: &ast::Expr) -> Vec<&str> {
     }
 }
 
-/// The system variable a `SET @@name = ...` assigns, or the `System variable not found`
-/// error at the variable. It can be read-only; see
-/// [`SystemVariable::check_writable`].
+/// The system variable that `SET @@name = ...` assigns, which may be read-only.
 pub fn assignment_target(variable: &ast::Expr, sql: &str) -> Result<&'static SystemVariable> {
     let names = name_path(variable);
     match lookup(&names) {
@@ -226,9 +221,8 @@ pub fn canonical_location(text: &str) -> Option<&'static str> {
 const QUERY_LABEL_LIST_RULE: &str = "Query labels must be lowercase alphanumeric (plus underscores and dashes) key:value pairs and \
      can be separated by a comma. Label keys must start with a letter";
 
-/// Normalizes a `@@query_label` value, a comma-separated list of `key:value` pairs, to
-/// the form BigQuery reports (`key: value` pairs joined by `, `), or returns the error
-/// BigQuery reports, without a position, for an invalid list.
+/// A `@@query_label` value, `key:value` pairs with commas, as BigQuery reports it: `key: value`,
+/// joined by `, `.
 fn normalized_query_labels(text: &str) -> Result<String> {
     query_label_pairs(text).map_err(|why| invalid!("Invalid query label list '{text}'. {why}"))
 }

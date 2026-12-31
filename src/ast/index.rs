@@ -40,7 +40,6 @@ node! {
         Ordering(Box<OrderingExpression>),
         /// `ALL COLUMNS [WITH COLUMN OPTIONS (...)]`.
         AllColumns { columns: IndexAllColumns } as "OrderingExpression(ASC)",
-        /// `AUTO COLUMNS`.
         AutoColumns { columns: IndexAutoColumns } as "OrderingExpression(ASC)",
     },
     /// `ALL COLUMNS [WITH COLUMN OPTIONS (...)]` of an index.

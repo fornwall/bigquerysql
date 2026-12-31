@@ -10,11 +10,8 @@ node! {
 labelled_enum! {
     /// The operator of an [`OptionsEntry`].
     pub enum AssignmentOp {
-        /// `=`
         Assign => "=",
-        /// `+=`
         AddAssign => "+=",
-        /// `-=`
         SubAssign => "-=",
     }
     pub fn label(self) -> &'static str;

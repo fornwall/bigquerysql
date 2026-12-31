@@ -10,7 +10,6 @@ node! {
     } as kind.node_name(),
     /// Where a view gets its rows.
     kind ViewSource {
-        /// `query`
         Query(Query),
         /// `REPLICA OF view`, of a materialized view only.
         ReplicaOf(PathExpression),

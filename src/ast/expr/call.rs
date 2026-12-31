@@ -21,8 +21,7 @@ node! {
     ),
 }
 
-/// The clauses a function call may carry inside its parentheses after the arguments, such as
-/// `IGNORE NULLS`, `ORDER BY` and `LIMIT`.
+/// The clauses after the arguments of a function call, such as `IGNORE NULLS` and `LIMIT`.
 #[derive(Debug, Default)]
 #[allow(missing_docs, reason = "named after GoogleSQL's parse tree")]
 pub struct CallModifiers {

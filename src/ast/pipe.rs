@@ -11,23 +11,18 @@ node! {
     kind PipeOperatorKind {
         /// `|> WHERE condition`.
         Where(WhereClause),
-        /// `|> SELECT ...`.
         Select(Box<Select>),
         /// `|> EXTEND expression [AS alias], ...`.
         Extend(Box<Select>),
-        /// `|> WINDOW ...`.
         Window(Box<Select>),
-        /// `|> AGGREGATE ... [GROUP BY ...]`, held as a `Select` with its select list and
-        /// grouping.
+        /// `|> AGGREGATE ... [GROUP BY ...]`, held as a `Select`.
         Aggregate {
             with_modifier: Option<Box<WithModifier>>,
             select: Box<Select>,
         },
         /// `|> LIMIT count [OFFSET skip]`.
         LimitOffset(LimitOffset),
-        /// `|> ORDER BY ...`.
         OrderBy(OrderBy),
-        /// `|> DISTINCT`.
         Distinct,
         /// `|> AS alias`.
         As(Alias),
@@ -46,13 +41,9 @@ node! {
             partition_by: Option<Box<PartitionBy>>,
             order_by: Option<Box<OrderBy>>,
         },
-        /// `|> TABLESAMPLE ...`.
         Tablesample(Box<SampleClause>),
-        /// `|> PIVOT (...)`.
         Pivot(Box<PivotClause>),
-        /// `|> UNPIVOT (...)`.
         Unpivot(Box<UnpivotClause>),
-        /// `|> MATCH_RECOGNIZE (...)`.
         MatchRecognize(Box<MatchRecognizeClause>),
         /// `|> WITH name AS (query), ...`.
         With(Box<WithClause>),
@@ -61,9 +52,8 @@ node! {
             metadata: Box<SetOperationMetadata>,
             inputs: Vec<PipeSetInput>,
         },
-        /// An operator that BigQuery refuses wherever it stands, such as `|> FORK`, as
-        /// [`NotSupported`] describes it. A subpipeline in it is a query of its input, except in
-        /// `|> IF`, which keeps the operators of its branches.
+        /// An operator that BigQuery refuses, as [`NotSupported`]. A subpipeline in it is a query
+        /// of its input, except in `|> IF`, which keeps the operators of its branches.
         NotSupported {
             -name: &'static str,
             content: Content,

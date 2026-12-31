@@ -1,5 +1,4 @@
-//! Renders a syntax tree as the indented text of
-//! [`Visitable::debug_string`](super::visit::Visitable::debug_string).
+//! Renders a syntax tree as indented text.
 
 use super::visit::Node;
 use crate::ascii::is_space_char;
@@ -34,8 +33,7 @@ const ELLIPSIS: &str = "...";
 /// How much of either end a shortened snippet keeps at least, however long the words there are.
 const MIN_SIDE_CHARS: usize = 10;
 
-/// The text with each line break or other space as a blank, and an ellipsis for the middle of a
-/// long one.
+/// The text with each space as a blank, and an ellipsis for the middle of a long one.
 fn summary_string(text: &str) -> String {
     let text = text.trim_matches(is_space_char).replace("\r\n", " ");
     let blank_space = |c| if is_space_char(c) { ' ' } else { c };

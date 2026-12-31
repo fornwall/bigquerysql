@@ -9,9 +9,7 @@ use super::*;
 use crate::error::{Error, Span};
 use predicate::Predicate;
 
-/// How tightly each operator holds its operands: an operand extends over every operator
-/// of higher binding power. `IS`, `BETWEEN`, `IN`, `LIKE` and their `NOT` forms bind like
-/// the comparisons.
+/// How tightly each operator binds. `IS`, `BETWEEN`, `IN` and `LIKE` bind like the comparisons.
 pub(crate) mod binding_power {
     pub(crate) const OR: u8 = 10;
     pub(crate) const AND: u8 = 20;
@@ -41,16 +39,15 @@ pub(super) enum ExprContext {
     BracedFieldStart,
 }
 
-/// What the left operand of a comparison-level predicate allows, as GoogleSQL's grammar
-/// makes these predicates nonassociative.
+/// What the left operand of a predicate allows, as these are nonassociative.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum NonassocLeft {
     /// The left operand is no predicate.
     None,
     /// A predicate ending in an operand, such as `a = b`: another predicate is unexpected.
     Open,
-    /// A predicate ending in a keyword or parentheses, such as `a IS NULL` or `a IN (...)`:
-    /// another predicate needs it parenthesized, and a postfix operator may follow it.
+    /// A predicate such as `a IS NULL` or `a IN (...)`: another one needs it parenthesized, and a
+    /// postfix operator may follow.
     Closed,
     /// A predicate GoogleSQL has already reduced to an expression, such as `a IS UNKNOWN`.
     Reduced,
@@ -81,8 +78,7 @@ fn binary(op: BinaryOp, left: Expr, shift_loc: Option<Location>, right: Expr) ->
     }
 }
 
-/// Applies `op` to `left` and `right`, or adds `right` to the operands of `left` if that is
-/// an unparenthesized `op`.
+/// Applies `op`, or adds `right` to the operands of `left` if that is an unparenthesized `op`.
 fn variadic(op: BinaryOp, mut left: Expr, right: Expr) -> Expr {
     let joined = left
         .span_with_parentheses()
@@ -221,8 +217,7 @@ impl Parser<'_> {
         }
     }
 
-    /// Fails with an error held back until the rest of a construct had parsed, so that a syntax
-    /// error in it comes first.
+    /// Fails with an error held back until the rest of a construct had parsed.
     pub(super) fn raise_deferred(&mut self, deferred: Option<Error>) {
         if let Some(error) = deferred {
             self.fail_with(error);

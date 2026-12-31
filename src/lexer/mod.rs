@@ -1,10 +1,8 @@
-//! Splits SQL into tokens as GoogleSQL's lexer does, with its error messages.
-//!
-//! The parser lexes the whole input before parsing. A few tokens depend on their
-//! neighbours: a `.` after a name separates path components, where elsewhere `.5` is a
-//! number; a word directly after a number, as in `1d`, is an alias attached to it; and
-//! `name:` opens a script label only where a statement starts. The parser corrects those
-//! tokens where it knows better than the lexer that a statement or clause begins.
+//! Splits SQL into tokens as GoogleSQL's lexer does, with its error messages. A few tokens depend
+//! on their neighbours: a `.` after a name separates path components, where elsewhere `.5` is a
+//! number; a word directly after a number, as in `1d`, is an alias; and `name:` opens a script
+//! label only where a statement starts. The parser corrects those where it knows that a statement
+//! or clause begins.
 
 pub(crate) mod keyword;
 pub(crate) mod string;
@@ -18,8 +16,8 @@ use crate::lexer::string::LiteralPrefix;
 use std::fmt;
 use token::{Token, TokenKind};
 
-/// The tokens of `sql` from byte `from` on, ending in [`TokenKind::Eof`]. Lexing stops at the
-/// first error, returned beside the tokens before it: the parser may fail on those first.
+/// The tokens of `sql` from byte `from` on, up to [`TokenKind::Eof`] or the first error, returned
+/// beside them: the parser may fail on those first.
 pub(crate) fn lex(sql: &str, from: usize) -> (Vec<Token>, Option<Error>) {
     const MAX_RESERVED_TOKENS: usize = 1 << 16;
     let lexer = Lexer {
@@ -96,8 +94,7 @@ impl Lexer<'_> {
         self.tokens.last().map(|token| token.kind)
     }
 
-    /// Whether the last token is a word naming a parameter or system variable, split from
-    /// its `@` or `@@`.
+    /// Whether the last token is a word split from its `@` or `@@`.
     fn last_word_follows_at_sign(&self) -> bool {
         matches!(
             self.tokens.iter().nth_back(1).map(|token| token.kind),
@@ -264,8 +261,8 @@ impl Lexer<'_> {
         self.push(TokenKind::word(None), start);
     }
 
-    /// Skips the text of a literal or quoted identifier up to `quote` and returns whether
-    /// the quote is there; without `multiline`, a line break ends the text too early.
+    /// Skips the text up to `quote`, and returns whether that is there before any line break or, if
+    /// `multiline`, at all.
     fn skip_quoted_text(&mut self, quote: &[u8], multiline: bool) -> bool {
         while let Some(b) = self.peek() {
             self.pos += match b {
@@ -344,8 +341,8 @@ impl Lexer<'_> {
         self.push(kind, start);
     }
 
-    /// The end of the exponent at the current position, if there is one: in `1e5x` the `e5x`
-    /// is an alias.
+    /// The end of the exponent at the current position, if there is one: in `1e5x` the `e5x` is an
+    /// alias.
     fn exponent_end(&self) -> Option<usize> {
         if !matches!(self.peek()?, b'e' | b'E') {
             return None;

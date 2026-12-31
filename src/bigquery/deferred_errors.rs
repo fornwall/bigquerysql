@@ -13,8 +13,7 @@ pub(crate) enum Before {
     Names,
 }
 
-/// The errors that BigQuery reports only after those that stop the resolver, the first of each
-/// place.
+/// The errors that BigQuery reports only after those of the resolver, the first of each place.
 #[derive(Default)]
 pub(crate) struct DeferredErrors([Option<Error>; 4]);
 

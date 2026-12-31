@@ -1,8 +1,4 @@
-//! Stand-in project numbers for project IDs.
-//!
-//! BigQuery shows project numbers, not project IDs, in some messages and
-//! metadata; these functions derive a stable number from the ID instead of
-//! looking one up.
+//! Stand-ins, derived from the project ID, for the project numbers in some messages.
 
 const FIRST: u64 = 100_000_000_000;
 const TWELVE_DIGIT_NUMBERS: u64 = 900_000_000_000;

@@ -162,8 +162,7 @@ fn function(
     SimpleTableValuedFunction::new([name], signature)
 }
 
-/// The graph `ds.g` of one node table, table functions, and a graph for each shape
-/// `GRAPH_EXPAND` tells apart.
+/// The graph `ds.g`, table functions, and a graph for each shape `GRAPH_EXPAND` tells apart.
 pub(crate) fn functions() -> SimpleCatalog {
     let scalar = || vec![TableValuedFunctionArgument::scalar("input", Int64)];
     let whole_table = || {
@@ -215,8 +214,7 @@ pub(crate) fn functions() -> SimpleCatalog {
     .with_property_graph(linked("entangled", &["ab"; 11]))
 }
 
-/// The graph `ds.<name>` of node tables with names of one letter and the edges `e0`, `e1` and so
-/// on, each from its first letter to its second.
+/// The graph `ds.<name>` of node tables with names of one letter, and an edge for each two of them.
 fn linked(name: &str, edges: &[&str]) -> PropertyGraph {
     let graph = ["ds", name];
     let (id, s) = (property("id", Int64), property("s", Int64));
@@ -249,10 +247,9 @@ fn linked(name: &str, edges: &[&str]) -> PropertyGraph {
     }
 }
 
-/// The graph `ds.<name>` of one or two node tables and an edge between them that is keyed by the
-/// column at `edge_key`: 0 is a column of its own and 1 the source node. The edge's property has
-/// the type `renamed` and the name of the column holding the source node if that is not `INT64`.
-/// The property `id` renames the key of the node table of `g`.
+/// The graph `ds.<name>` of one or two node tables and an edge that is keyed by the column at
+/// `edge_key`: 0 is its own and 1 the source node. Its property has the type `renamed`, and the
+/// name of the column holding the source node if that is not `INT64`.
 fn expandable(
     name: &str,
     node_tables: usize,
@@ -335,8 +332,7 @@ fn one_table(name: &str, properties: &[&str]) -> PropertyGraph {
     }
 }
 
-/// The graph `ds.measured`, whose node table has the properties `id` and `score` and measures of
-/// them.
+/// The graph `ds.measured` with the properties `id` and `score` and measures of them.
 fn measured() -> PropertyGraph {
     let mut graph = one_table("measured", &["id", "score"]);
     let sql = "CREATE PROPERTY GRAPH g NODE TABLES (nodes KEY(id) PROPERTIES(id, score, \

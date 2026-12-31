@@ -6,8 +6,7 @@ tree_types! {
     pub struct QueryStmt {
         /// The result columns, in order, with their output names.
         pub output_columns: Vec<OutputColumn>,
-        /// Whether the result is a value table, as `SELECT AS STRUCT` and
-        /// `SELECT AS VALUE` produce: one unnamed column whose values are the rows.
+        /// Whether the rows are the values of one unnamed column, as of `SELECT AS STRUCT`.
         pub is_value_table: bool,
         pub query: Scan,
     }
@@ -116,23 +115,18 @@ tree_types! {
 
     /// One argument of a `CALL`.
     pub struct CallArgument {
-        /// The value of an `IN` or `INOUT` parameter, coerced to the type of the parameter. For an
-        /// `OUT` parameter the variable itself, with its own type.
-        ///
-        /// Whoever runs the call has to coerce what the procedure leaves in an `OUT` or `INOUT`
-        /// parameter from the type of the parameter to that of the variable when it assigns it;
-        /// nothing in the tree says so.
+        /// The value of an `IN` or `INOUT` parameter, coerced to its type, and for `OUT` the
+        /// variable itself. Whoever runs the call has to coerce what the procedure leaves to the
+        /// type of the variable.
         pub expr: Expr,
         pub mode: ProcedureParameterMode,
-        /// The script variable the argument names, which an `OUT` or `INOUT`
-        /// argument writes back to.
+        /// The script variable that an `OUT` or `INOUT` argument writes back to.
         pub variable: Option<String>,
     }
 
     /// A `CALL` of a stored or system procedure.
     pub struct CallStmt {
-        /// The system procedure called, such as `BQ.ABORT_SESSION`; `None` for a
-        /// catalog procedure.
+        /// The system procedure called, such as `BQ.ABORT_SESSION`.
         pub system_procedure: Option<SystemProcedure>,
         /// What the procedure declares, one parameter for each argument.
         pub parameter_list: Vec<ProcedureSignatureArgument>,
@@ -201,8 +195,8 @@ tree_types! {
     }
 }
 
-/// Declares [`Statement`] with the category of each statement; `=>` gives the query of one that
-/// returns or stores a query's result.
+/// Declares [`Statement`] with the category of each and, after `=>`, the query whose result it
+/// uses.
 macro_rules! statements {
     (
         $(#[$meta:meta])*

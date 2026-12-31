@@ -48,13 +48,11 @@ pub enum WindowOrdering {
 /// The `OVER` clause a function accepts when called as a window function.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct WindowSupport {
-    /// Whether the window takes a `PARTITION BY`. Without one, the function answers for the
-    /// column of all rows.
+    /// Whether the window takes a `PARTITION BY`.
     pub partitioning: bool,
     /// Whether the window takes an `ORDER BY`.
     pub ordering: WindowOrdering,
-    /// Whether the window takes a frame (`ROWS` or `RANGE`); without one written, such a
-    /// function gets the default frame.
+    /// Whether the window takes a frame, by default the standard one.
     pub framing: bool,
     /// Whether the call takes `IGNORE NULLS` or `RESPECT NULLS`.
     pub null_handling: bool,
@@ -65,23 +63,20 @@ pub struct WindowSupport {
 pub struct ResolvedFunctionBody {
     /// The body's expression.
     pub expr: Expr,
-    /// The aggregates an aggregate function's body computes, which `expr` refers to by
-    /// column; empty for a scalar function.
+    /// The aggregates of an aggregate function, which `expr` refers to by column.
     pub aggregate_expression_list: Vec<ComputedColumn>,
 }
 
-/// The parsed body of a SQL function with an `ANY TYPE` argument, or of a table function with one
-/// or with an `ANY TABLE` argument, which each call analyzes for the arguments it passes.
+/// The parsed body of a SQL function with an `ANY TYPE` or `ANY TABLE` argument, analyzed for each
+/// call.
 #[derive(Debug, Clone, Copy)]
 pub struct TemplatedFunctionBody<'a, Body = crate::ast::Expr> {
     /// The SQL text that the spans in `body` refer to.
     pub source: &'a str,
     /// The expression of a function, or the query of a table function.
     pub body: &'a Body,
-    /// The project that owns a persistent function, which qualifies the `dataset.table` paths
-    /// in its body through
-    /// [`Catalog::table_path_in_project`](crate::Catalog::table_path_in_project); `None` for a
-    /// temporary function.
+    /// The project of a persistent function, for
+    /// [`Catalog::table_path_in_project`](crate::Catalog::table_path_in_project).
     pub default_project: Option<&'a str>,
 }
 
@@ -93,23 +88,18 @@ impl ResolvedFunctionBody {
     }
 }
 
-/// A function of a [`Catalog`](crate::Catalog), such as a SQL or JavaScript UDF. Analysis reads its
-/// [`definition`](Self::definition), whose fields a `dyn UserDefinedFunction` dereferences to;
-/// anything else that the implementing type holds is the catalog's own.
+/// A function of a [`Catalog`](crate::Catalog), which dereferences to its definition.
 pub trait UserDefinedFunction: std::any::Any + Send + Sync {
     /// What analysis reads of the function.
     fn definition(&self) -> &SimpleFunction;
 
-    /// The parsed body of a SQL function with an `ANY TYPE` argument, which analysis analyzes
-    /// again for each call; `None`, the default, for any other function.
+    /// The parsed body of a SQL function with an `ANY TYPE` argument, analyzed again for each call.
     fn templated_body(&self) -> Option<TemplatedFunctionBody<'_>> {
         None
     }
 
-    /// The function that a call to one with a [`templated_body`](Self::templated_body) resolves
-    /// to, once analysis has analyzed the body for the arguments of the call. The returned
-    /// function has `specialized` for its [`definition`](Self::definition). The default fails as
-    /// unsupported.
+    /// The function that a call to one with a [`templated_body`](Self::templated_body) resolves to:
+    /// this one, with the definition `specialized`. The default is unsupported.
     fn specialize_sql_body(
         &self,
         _specialized: SimpleFunction,
@@ -128,21 +118,15 @@ pub struct SimpleFunction {
     pub name_path: Vec<String>,
     /// Whether the function is scalar, aggregate or analytic.
     pub kind: FunctionKind,
-    /// The signature that calls are matched against, whose arguments have the names the body of a
-    /// SQL function uses. Only a function with a
-    /// [`templated_body`](UserDefinedFunction::templated_body) has `ANY TYPE` in it.
+    /// What calls are matched against, with the names that the body of a SQL function uses.
     pub signature: FunctionSignature,
-    /// `None` for a function written in SQL. For any other, the group that BigQuery writes before
-    /// its name in some errors, as in `js:dataset.f`.
+    /// What some errors write before the name of a function not in SQL, as in `js:dataset.f`.
     pub group: Option<&'static str>,
-    /// The `OVER` clause that a call may have. `None` for a routine, a function made by
-    /// `CREATE FUNCTION`, for which BigQuery rejects `OVER`.
+    /// The `OVER` clause that a call may have; none for a function made by `CREATE FUNCTION`.
     pub window: Option<WindowSupport>,
-    /// Whether the function was made by `CREATE TEMP FUNCTION`. No view and no function that stays
-    /// may call one.
+    /// Whether it was made by `CREATE TEMP FUNCTION`; no view or function that stays may call it.
     pub is_temporary: bool,
-    /// The analyzed body of a SQL function, which the rules on a query, such as those of a
-    /// materialized view, look through; `None` when there is none to inspect.
+    /// The analyzed body of a SQL function, which the rules on a query look through.
     pub resolved_body: Option<ResolvedFunctionBody>,
 }
 
@@ -183,8 +167,8 @@ impl Function {
         }
     }
 
-    /// The name a call used: the alias at the index `alias` of [`BuiltinFunction::aliases`], or
-    /// the function's own name.
+    /// The name a call used: that at `alias` in [`BuiltinFunction::aliases`], or the function's
+    /// own.
     pub(crate) fn called_name(&self, alias: Option<u8>) -> Cow<'_, str> {
         match (self, alias) {
             (Function::Builtin(function), Some(at)) => {
@@ -202,9 +186,8 @@ impl Function {
         }
     }
 
-    /// Whether calls can return different results for the same arguments, like `RAND()`: such
-    /// calls never match one another, as in `GROUP BY`, and are never constant. BigQuery treats no
-    /// SQL or JavaScript function as volatile, whatever its body.
+    /// Whether calls can return different results for the same arguments, like `RAND()`, and so
+    /// never match one another or are constant. BigQuery treats no user-defined function so.
     pub fn is_volatile(&self) -> bool {
         matches!(self, Function::Builtin(function) if function.is_volatile())
     }

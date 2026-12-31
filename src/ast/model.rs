@@ -19,8 +19,7 @@ node! {
     list AliasedQueryList { AliasedQuery },
 }
 
-/// The select list of a [`TransformClause`], as a `SELECT` without other clauses. Like GoogleSQL's,
-/// the syntax tree shows only the list.
+/// The select list of a [`TransformClause`], as a `SELECT` of which the tree shows only the list.
 #[derive(Debug)]
 pub struct TransformList(pub Select);
 

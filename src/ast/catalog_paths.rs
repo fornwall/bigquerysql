@@ -1,7 +1,4 @@
-//! The tables a statement or expression reads from the catalog, found as BigQuery collects
-//! them before analysis: every table path except references to a `WITH` entry, a table
-//! parameter or the recursive view that the statement creates, and paths rooted in a range
-//! variable in scope, such as `t.arr`.
+//! The tables that a statement or expression reads, as BigQuery collects them before the analysis.
 
 use super::visit::{Node, Visitable as _};
 use super::*;
@@ -69,17 +66,15 @@ impl Statement {
 }
 
 impl<'a> Node<'a> {
-    /// The references whose paths are the [`catalog_paths`](Self::catalog_paths), each with its
-    /// own `FOR SYSTEM_TIME AS OF` clause if it has one. A table that a query reads twice is there
-    /// twice.
+    /// The references of the [`catalog_paths`](Self::catalog_paths), each with its `FOR SYSTEM_TIME
+    /// AS OF`.
     pub fn catalog_table_paths(self) -> Vec<CatalogTablePath<'a>> {
         self.table_paths().catalog
     }
 
     /// The paths by which a query under this node names catalog tables, in the order BigQuery
-    /// collects them before analysis: every table path but the
-    /// [local ones](Self::local_table_paths). The table that a statement writes is not among
-    /// them, nor the source of a `LIKE`, `CLONE` or `COPY`.
+    /// collects them: not the [local ones](Self::local_table_paths), the target of a statement, or
+    /// the source of a `LIKE`, `CLONE` or `COPY`.
     pub fn catalog_paths(self) -> Vec<&'a PathExpression> {
         self.catalog_table_paths()
             .into_iter()
@@ -87,27 +82,23 @@ impl<'a> Node<'a> {
             .collect()
     }
 
-    /// The error for the first table under this node that BigQuery does not support, which it
-    /// reports before it analyzes the statement. It collects table names in the order `WITH`
-    /// entries, then each `SELECT`'s `FROM` clause ahead of its other clauses.
+    /// The error for the first table that BigQuery does not support, before the analysis: of the
+    /// `WITH` entries, then of each `SELECT`'s `FROM` clause ahead of its other clauses.
     pub(crate) fn first_unsupported_table(self) -> Option<Error> {
         // Few statements name such a table, and finding one is cheaper than the first in this order.
         self.descendants().find_map(unsupported_table)?;
         self.table_paths().unsupported
     }
 
-    /// The table paths under this node that name no catalog table: references to a `WITH` entry,
-    /// a table parameter or the recursive view that the statement creates, and paths that start
-    /// with a range variable in scope, such as `t.arr`.
+    /// The table paths that name a `WITH` entry, a table parameter or the recursive view being
+    /// created, or that start with a range variable in scope, such as `t.arr`.
     pub fn local_table_paths(self) -> Vec<&'a PathExpression> {
         self.table_paths().local
     }
 
-    /// The paths under this node that find no table, whatever the catalog holds.
-    ///
-    /// BigQuery does not collect a path that starts with a range variable, such as `t.arr`, unless
-    /// another reference writes the same path. It then finds no table if `t` is out of scope where
-    /// the path is resolved, as it is after `|> SELECT`.
+    /// The paths that find no table, whatever the catalog holds: BigQuery does not collect one that
+    /// starts with a range variable unless another reference writes the same path, and the variable
+    /// may be out of scope where it is resolved, as after `|> SELECT`.
     pub(crate) fn hidden_table_paths(self) -> Vec<&'a PathExpression> {
         let TablePaths {
             catalog, mut local, ..
@@ -407,8 +398,8 @@ mod tests {
         ("SELECT 1 |> WITH t AS (SELECT 1 AS k), u AS (SELECT * FROM t) |> CROSS JOIN u", &[]),
         ("FROM (SELECT 1 AS x) |> RECURSIVE UNION ALL (FROM r |> WHERE x < 5) AS r", &[]),
         ("SELECT 1 |> TEE (|> WITH t AS (SELECT 1)) |> CROSS JOIN t", &["t"]),
-        // A path rooted in a range variable reads no table. A table subquery and the arguments of a
-        // table function see the variables outside its query block, but not those beside it.
+        // A path rooted in a range variable reads no table. A subquery and the arguments of a table
+        // function see the variables outside its query block, but not those beside it.
         ("SELECT * FROM UNNEST([STRUCT([1] AS a)]) x, x.a", &[]),
         ("SELECT * FROM target.arr", &[]),
         ("SELECT 1 FROM (SELECT * FROM target.arr)", &[]),

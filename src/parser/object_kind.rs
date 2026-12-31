@@ -1,8 +1,7 @@
 use super::*;
 
 impl Parser<'_> {
-    /// Parses the words that name a kind of schema object, such as `MATERIALIZED VIEW`, and
-    /// returns their span with it.
+    /// Parses the words that name a kind of schema object, such as `MATERIALIZED VIEW`.
     pub(super) fn expect_schema_object_kind(&mut self) -> (SchemaObjectKind, Span) {
         use SchemaObjectKind as Kind;
         const KINDS: &[(&[Keyword], Kind)] = &[

@@ -22,8 +22,7 @@ pub enum AfterMatchSkipTarget {
 }
 
 node! {
-    /// A row pattern of `MATCH_RECOGNIZE`'s `PATTERN (...)`; `parenthesized` records whether it
-    /// was written in parentheses.
+    /// A row pattern of `MATCH_RECOGNIZE`'s `PATTERN (...)`.
     RowPattern { kind: RowPatternKind, -parenthesized: bool } as match (kind, parenthesized) {
         (RowPatternKind::Empty, true) => "EmptyRowPattern(parenthesized=true)".to_string(),
         (RowPatternKind::Empty, false) => "EmptyRowPattern".to_string(),
@@ -79,8 +78,7 @@ pub enum RowPatternAnchor {
 }
 
 node! {
-    /// A repetition quantifier of a row or graph path pattern; `is_reluctant` marks a trailing
-    /// `?`.
+    /// A repetition quantifier of a pattern; `is_reluctant` marks a trailing `?`.
     Quantifier { kind: QuantifierKind, -is_reluctant: bool } as with_modifiers(
         format!("{}Quantifier", kind.name()),
         &[is_reluctant.then_some("is_reluctant=true")],

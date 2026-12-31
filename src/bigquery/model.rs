@@ -76,8 +76,7 @@ pub(crate) fn graphs_read_by(query: &ast::Query) -> impl Iterator<Item = &ast::P
         })
 }
 
-/// The error of syntax that BigQuery does not know when it parses the statement once more to train
-/// the model. What it cannot parse comes before what it does not support.
+/// The error of the syntax that training a model does not parse, before what it does not support.
 pub(crate) fn unknown_syntax(stmt: &ast::CreateModelStatement) -> Option<Error> {
     use ast::BinaryOp::{IsDistinctFrom, IsNotDistinctFrom};
     let nodes = Node::CreateModelStatement(stmt).descendants();
@@ -181,8 +180,7 @@ fn column_name(column: &ast::SelectColumn) -> Option<&str> {
     }
 }
 
-/// Whether a TRANSFORM clause may call the function: one that computes from a single row, or a
-/// preprocessing function of `ML`. Each function of the registry was measured.
+/// Whether a TRANSFORM clause may call the function (measured for each one in the registry).
 fn is_transform(path: &ast::PathExpression) -> bool {
     use BuiltinFunction as B;
     let names = path.name_strs();

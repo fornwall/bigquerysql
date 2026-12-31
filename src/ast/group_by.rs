@@ -24,9 +24,7 @@ node! {
         Empty,
         /// A grouping expression.
         Expr(Expr),
-        /// `ROLLUP(...)` or `CUBE(...)`.
         RollupOrCube(RollupOrCube),
-        /// `GROUPING SETS (...)`.
         GroupingSets(GroupingSetList),
     },
     /// `ROLLUP(expression, ...)` or `CUBE(expression, ...)`.
@@ -39,9 +37,7 @@ node! {
 labelled_enum! {
     /// Whether a [`RollupOrCube`] is a `ROLLUP` or a `CUBE`.
     pub enum RollupOrCubeKind {
-        /// `ROLLUP`
         Rollup => "ROLLUP",
-        /// `CUBE`
         Cube => "CUBE",
     }
     pub(crate) fn keyword(self) -> &'static str;
@@ -58,7 +54,6 @@ node! {
         Empty,
         /// An expression, possibly a parenthesized list of columns.
         Expr(Expr),
-        /// `ROLLUP(...)` or `CUBE(...)`.
         RollupOrCube(RollupOrCube),
     },
     /// The `ASC` or `DESC` and `NULLS FIRST` or `NULLS LAST` after a pipe grouping item.

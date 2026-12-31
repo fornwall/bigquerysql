@@ -35,9 +35,7 @@ const RESERVED_PREFIXES: [(&[&str], &str); 2] = [
     ),
 ];
 
-/// The error BigQuery reports for a column or field named with a reserved prefix,
-/// such as `_PARTITION` or `_CHANGE_TYPE`, compared case-insensitively; `None` for
-/// an allowed name.
+/// The error BigQuery reports for a column or field with a reserved prefix, such as `_PARTITION`.
 pub fn reserved_field_name_error(name: &str) -> Option<String> {
     let (_, listed) = RESERVED_PREFIXES.iter().find(|(prefixes, _)| {
         prefixes.iter().any(|prefix| {
@@ -51,8 +49,7 @@ pub fn reserved_field_name_error(name: &str) -> Option<String> {
     ))
 }
 
-/// Like [`reserved_field_name_error`], but also checks the field names nested in `ty`'s
-/// structs and arrays, reporting the first reserved one.
+/// The error for the first reserved name among `name` and the fields nested in `ty`.
 pub fn reserved_column_name_error(name: &str, ty: &Type) -> Option<String> {
     reserved_field_name_error(name).or_else(|| find_nested_name(ty, reserved_field_name_error))
 }
@@ -65,9 +62,8 @@ fn find_nested_name<'a, T>(ty: &'a Type, check: impl Fn(&'a str) -> Option<T> + 
     })
 }
 
-/// The field names BigQuery reports in a result schema for struct fields named
-/// `names`: a repeated (case-insensitively), empty, `_field_`-prefixed or otherwise
-/// unpublishable name becomes `_field_N`, where `N` is its 1-based position.
+/// The names of STRUCT fields in a result schema: a repeated, empty, `_field_`-prefixed or
+/// otherwise unpublishable one becomes `_field_N`, `N` its 1-based position.
 pub fn published_field_names<'a>(names: &[&'a str]) -> Vec<Cow<'a, str>> {
     let mut earlier = NameSet::default();
     names
@@ -88,18 +84,16 @@ pub fn published_field_names<'a>(names: &[&'a str]) -> Vec<Cow<'a, str>> {
         .collect()
 }
 
-/// The first name with a slash in the column `name` of type `ty` that a query returns, if BigQuery
-/// does not replace that name by a generated one. A query that runs returns the column or field
-/// under this name; a dry run refuses it.
+/// The first name with a slash in the result column `name` of type `ty`, unless it is replaced by a
+/// generated one. A dry run refuses it, a run returns it.
 pub fn name_with_slash<'a>(name: &'a str, ty: &'a Type) -> Option<&'a str> {
     let with_slash =
         |name: &'a str| (name.contains('/') && result_field_characters(name)).then_some(name);
     with_slash(name).or_else(|| find_nested_name(ty, with_slash))
 }
 
-/// The name BigQuery reports in a result schema for the column at 0-based position
-/// `at`: a name starting with `_field_` becomes `_field_N`, where `N` is `at + 1`, unless it holds
-/// a slash.
+/// The result name of the column at `at`: `_field_`-prefixed without a slash becomes `_field_{at +
+/// 1}`.
 pub fn published_column_name(name: &str, at: usize) -> Cow<'_, str> {
     if has_generated_prefix(name) {
         Cow::Owned(generated_field_name(at))
@@ -108,8 +102,7 @@ pub fn published_column_name(name: &str, at: usize) -> Cow<'_, str> {
     }
 }
 
-/// Whether BigQuery replaces `name` because it starts like a generated one: not if it holds a
-/// slash, as those that it generates never do.
+/// Whether `name` starts like a generated one, none of which holds a slash.
 fn has_generated_prefix(name: &str) -> bool {
     name.starts_with(GENERATED_FIELD_PREFIX) && !name.contains('/')
 }
@@ -155,8 +148,7 @@ pub(crate) fn too_long_nested_name_error(ty: &Type) -> Option<String> {
     })
 }
 
-/// The error BigQuery reports for a name that a table cannot have for a column or a field, whether
-/// a schema of the REST API gives it or `ALTER TABLE RENAME COLUMN`; `None` for an allowed name.
+/// The error for a name that no column or field of a table may have, by the REST API or `RENAME`.
 pub fn stored_field_name_error(name: &str) -> Option<String> {
     if !flexible_field_characters(name) {
         return Some(invalid_query_field_name(name));

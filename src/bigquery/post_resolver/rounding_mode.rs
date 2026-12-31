@@ -2,9 +2,8 @@ use super::option_values::OptionsClause;
 use super::*;
 use crate::bigquery::table_schema::schema_type_name;
 
-/// Rejects a `rounding_mode` other than `NULL` on a type that is not NUMERIC or BIGNUMERIC, nor an
-/// array of it. BigQuery answers the same schema on a table a query or `LOAD DATA` creates with an
-/// internal error, in a dry run and on execution alike.
+/// Rejects a `rounding_mode` on another type than NUMERIC, BIGNUMERIC or an array of them. For a
+/// table from a query or `LOAD DATA` BigQuery answers with an internal error.
 pub(super) fn rounding_mode_outside_numeric(
     created: Created<'_>,
     field: &DeclaredField<'_>,

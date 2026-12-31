@@ -3,8 +3,7 @@ use crate::resolved::visit::Node;
 use crate::resolved::*;
 
 impl Validator<'_> {
-    /// Checks the node itself and returns the columns its children can refer to, for those
-    /// `walk` gives no scope of their own.
+    /// Checks the node and returns the columns that its children can refer to.
     pub(super) fn check_node(&mut self, node: Node<'_>, scope: &Scope) -> IdSet {
         match node {
             Node::Scan(scan) => return self.check_scan(scan, scope),

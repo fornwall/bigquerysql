@@ -86,8 +86,7 @@ impl Parser<'_> {
         ColumnDefinition { name, schema, span }
     }
 
-    /// Whether the tokens after a column's name continue its definition rather than name its
-    /// type, which a nonreserved keyword can also do.
+    /// Whether the tokens after a column's name continue its definition rather than name its type.
     fn at_column_definition_without_type(&self) -> bool {
         match self.kind().keyword() {
             Some(kw::FILL) => self.at_nth(1, kw::USING),

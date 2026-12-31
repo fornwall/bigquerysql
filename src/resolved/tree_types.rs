@@ -1,9 +1,6 @@
-//! The types of the resolved tree and the visit of their fields.
-//!
-//! [`tree_types!`] takes plain struct and enum definitions and generates [`Fields`] from
-//! them, so a type's fields are listed once. [`Field`] says what a field's type holds: a
-//! child node, a value whose fields count as the holder's own, or nothing to visit.
-//! [`super::visit`] sorts the types into those three groups.
+//! The types of the resolved tree and the visit of their fields. [`tree_types!`] generates
+//! [`Fields`] from their definitions. [`Field`] says what a field's type holds: a child node, a
+//! value whose fields count as the holder's own, or nothing to visit.
 
 use super::dump::Dumper;
 use super::visit::{Node, NodeMut};
@@ -56,8 +53,7 @@ pub(super) trait Field {
     fn visit_mut<'a>(&'a mut self, _visitor: &mut VisitorMut<'_, 'a>) {}
 }
 
-/// Defines tree types from struct and enum definitions with public fields. A column field
-/// followed by `as read` is one the node reads, and appears in
+/// Defines tree types. A column field followed by `as read` is one of the
 /// [`Node::referenced_columns`].
 macro_rules! tree_types {
     () => {};
@@ -125,7 +121,7 @@ macro_rules! tree_types {
         }
 
         // Not derived: unoptimized, the frame of the derived function holds the fields of every
-        // variant, and the clone of a long chain of operators recurses once for each operator.
+        // variant, and the clone of a long chain recurses once for each operator.
         impl Clone for $name {
             fn clone(&self) -> Self {
                 match self {$(

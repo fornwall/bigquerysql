@@ -1,11 +1,4 @@
-//! The objects analysis resolves names against.
-//!
-//! Analysis asks a [`Catalog`] for each table, function, procedure, model, connection
-//! and property graph a statement names. The lookups return the object traits defined here, such
-//! as [`Table`] and [`TableValuedFunction`]. [`SimpleCatalog`] is an in-memory
-//! implementation for tests and small tools, built from [`SimpleTable`]s and the other
-//! `Simple*` objects. To analyze against your own metadata, implement [`Catalog`] yourself,
-//! as its documentation shows.
+//! The objects that analysis resolves names against.
 
 use crate::ascii::AsciiCase as _;
 use crate::column_schema::{DatasetId, PartitionKind};
@@ -20,8 +13,7 @@ use std::sync::Arc;
 macro_rules! catalog_objects {
     ($($object:ident: $definition:ident by $name:ident),* $(,)?) => {$(
         impl dyn $object {
-            /// This object as the type `T` that the catalog returned, or `None` if it is
-            /// of another type.
+            /// This object as the type `T` that the catalog returned, if it is one.
             pub fn downcast_ref<T: $object>(&self) -> Option<&T> {
                 (self as &dyn Any).downcast_ref()
             }
@@ -136,8 +128,7 @@ pub trait Catalog {
         Ok(None)
     }
 
-    /// The full name of the connection that a `WITH CONNECTION` clause or a `CONNECTION` argument
-    /// names. The `DEFAULT` connection is not looked up.
+    /// The full name of a connection that a statement names, unless as `DEFAULT`.
     fn find_connection(&self, _path: &[&str]) -> Result<Option<String>> {
         Ok(None)
     }
@@ -157,16 +148,14 @@ pub trait Catalog {
         Ok(None)
     }
 
-    /// Looks up a table with the columns that it had at the time of a `FOR SYSTEM_TIME AS OF`
-    /// clause, once [`read_table_snapshot`](Self::read_table_snapshot) has accepted the same
-    /// `snapshot`. The default returns the present definition.
+    /// The table at the time of a `FOR SYSTEM_TIME AS OF` clause that
+    /// [`read_table_snapshot`](Self::read_table_snapshot) has accepted; by default as it is now.
     fn find_table_at(&self, snapshot: &TableSnapshot<'_>) -> Result<Option<Arc<dyn Table>>> {
         self.find_table(snapshot.table_path)
     }
 
-    /// Qualifies a table path written in a templated SQL function body with the project that owns
-    /// the function. The default splits dotted segments and prefixes `project` to a
-    /// `dataset.table` path.
+    /// The path of a table that the body of a templated function in `project` names. The default
+    /// prefixes it to a `dataset.table`.
     fn table_path_in_project<'a>(
         &self,
         path: &[&'a str],
@@ -184,14 +173,13 @@ pub trait Catalog {
         Ok(None)
     }
 
-    /// Evaluates and checks the time of a `FOR SYSTEM_TIME AS OF` clause, whether or not the table
-    /// exists.
+    /// Evaluates and checks the time of a `FOR SYSTEM_TIME AS OF`, whether or not the table exists.
     fn read_table_snapshot(&self, _snapshot: &TableSnapshot<'_>) -> Result<()> {
         Ok(())
     }
 
-    /// The default time zone of the constants of [`ConstantEvaluator::Request`], of default values
-    /// of columns and of `FOR SYSTEM_TIME AS OF`, if it is not that of
+    /// The time zone of the constants of [`ConstantEvaluator::Request`], of default values of
+    /// columns and of `FOR SYSTEM_TIME AS OF`, if not that of
     /// [`AnalyzeOptions`](crate::AnalyzeOptions). In BigQuery it is `America/Los_Angeles` in a
     /// request that does not set `@@time_zone`.
     fn request_option_time_zone(&self) -> Option<crate::TimeZone> {
@@ -199,9 +187,8 @@ pub trait Catalog {
     }
 
     /// Evaluates a constant whose value a rule of analysis depends on: an option, or a key argument
-    /// of `KEYS.NEW_WRAPPED_KEYSET`. If it is left unevaluated, as by the default, analysis reports
-    /// a value that it cannot do without as unsupported, such as that of `max_time_travel_hours` if
-    /// it reads no variable, and passes any other.
+    /// of `KEYS.NEW_WRAPPED_KEYSET`. Analysis reports one that it needs and does not get as
+    /// unsupported.
     fn evaluate_constant(
         &self,
         _value: &Expr,
@@ -210,27 +197,24 @@ pub trait Catalog {
         Ok(ConstantEvaluation::NotEvaluated)
     }
 
-    /// Why a string cannot be read as a value of `ty`, a date or time type, by the `FORMAT` of a
-    /// `CAST`, for the options of files such as `date_format`.
+    /// Why a string cannot be read as a value of `ty` by the `FORMAT` of a `CAST`, for
+    /// `date_format`.
     fn unusable_format(&self, _ty: &Type, _format: &str) -> Option<String> {
         None
     }
 
-    /// Checks the steps in the body of a procedure in strict mode, which BigQuery does before it
-    /// looks at the procedure's name and options. With `None`, analysis checks them against this
-    /// catalog.
+    /// Checks the body of a procedure in strict mode, before the procedure's name and options. With
+    /// `None`, analysis checks it against this catalog.
     fn check_procedure_body(&self, _body: &ProcedureBody<'_>) -> Option<Result<()>> {
         None
     }
 
-    /// Checks that the dataset exists in which a statement creates `name_path`, where BigQuery
-    /// looks that up while it analyzes the statement.
+    /// Checks that the dataset of a created object exists, where BigQuery looks it up early.
     fn check_dataset_of_created(&self, _name_path: &[&str]) -> Result<()> {
         Ok(())
     }
 
-    /// The analysis of a view's stored query, for the checks of materialized views; `None` skips
-    /// the view's body.
+    /// The analysis of a view's stored query, for the checks of materialized views.
     fn resolved_view_body(
         &self,
         _table: &dyn Table,
@@ -243,24 +227,20 @@ pub trait Catalog {
         Ok(())
     }
 
-    /// Refuses a statement that reads a table without the filter over its partitions that the
-    /// table requires. Analysis calls it before it reports an error that BigQuery finds later still,
-    /// such as one for the names of a result; for other statements it is up to the caller.
+    /// Refuses a statement that reads a table without the partition filter that it requires.
+    /// Analysis calls it only before it reports an error that BigQuery finds later still.
     fn check_partition_filters(&self, _statement: &crate::resolved::Statement) -> Result<()> {
         Ok(())
     }
 }
 
-/// The two evaluators of constant expressions in BigQuery, which differ in the functions they
-/// know. The default time zone of a call is that of [`Catalog::request_option_time_zone`] in both,
-/// even where analysis reads the literals in another one.
+/// The two evaluators of constant expressions in BigQuery, which differ in the functions they know.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ConstantEvaluator {
     /// Evaluates what the analysis of a statement reads.
     Statement,
-    /// Evaluates what a request needs before its statement is analyzed, such as the encryption
-    /// key of a `CREATE TABLE AS SELECT` or the location of a `CREATE SCHEMA`, the options of a
-    /// materialized view, and what the steps of a script assign to variables.
+    /// Before the analysis: an encryption key, the options of a materialized view, a script's
+    /// values.
     Request,
 }
 
@@ -305,8 +285,7 @@ pub(crate) fn evaluated_constant(
     }
 }
 
-/// The value of an option that a request needs; `failed` ends the error of an evaluation that
-/// fails.
+/// The value of an option that a request needs; `failed` ends the error of its evaluation.
 pub(crate) fn evaluated_request_option(
     catalog: &dyn Catalog,
     value: &Expr,
@@ -345,8 +324,7 @@ pub enum StoredBodyRead<'a> {
     TableFunction(&'a dyn TableValuedFunction),
 }
 
-/// A table path and its `FOR SYSTEM_TIME AS OF` expression, offered to
-/// [`Catalog::read_table_snapshot`] and then to [`Catalog::find_table_at`].
+/// A table path and its `FOR SYSTEM_TIME AS OF` expression.
 #[derive(Debug, Clone, Copy)]
 pub struct TableSnapshot<'a> {
     /// The table's identifier path, as [`Catalog::find_table`] receives it.
@@ -357,9 +335,7 @@ pub struct TableSnapshot<'a> {
     pub as_timestamp: Option<&'a Expr>,
 }
 
-/// A table, view or other relation of a [`Catalog`]. Analysis reads its
-/// [`definition`](Self::definition), whose fields a `dyn Table` dereferences to; anything else that
-/// the implementing type holds is the catalog's own.
+/// A table, view or other relation of a [`Catalog`], which dereferences to its definition.
 pub trait Table: Any + Send + Sync {
     /// What analysis reads of the table.
     fn definition(&self) -> &SimpleTable;
@@ -391,9 +367,7 @@ impl TableKind {
     }
 }
 
-/// A column of a [`SimpleTable`].
-///
-/// The type parameters and the collations are arranged like the type and must fit it.
+/// A column of a [`SimpleTable`]. The type parameters and collations are arranged like the type.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Column {
     /// The column's name.
@@ -451,23 +425,8 @@ impl Column {
 
 /// An in-memory [`Catalog`] for tests and small tools, built with its `with_*` methods.
 ///
-/// A table is found by the last segment of the path written in the SQL, ignoring ASCII case,
-/// so `orders`, `shop.orders` and `` `project.shop.orders` `` all find the table `orders`;
-/// of tables whose names differ only in case, the first one added is found. Constants are found
-/// by their name, and other objects by their whole name path, ignoring ASCII case, with `` `a.b` ``
-/// matching `a.b`. Procedures are never found, and the hooks keep [`Catalog`]'s defaults.
-///
-/// ```
-/// use bigquerysql::{Catalog, Column, SimpleCatalog, SimpleTable, Type};
-///
-/// let catalog = SimpleCatalog::new().with_table(SimpleTable::new(
-///     "orders",
-///     vec![Column::new("id", Type::Int64), Column::new("total", Type::Numeric)],
-/// ));
-/// let orders = catalog.find_table(&["shop", "Orders"])?.unwrap();
-/// assert_eq!(&*orders.columns[1].name, "total");
-/// # Ok::<(), bigquerysql::Error>(())
-/// ```
+/// A table is found by the last segment of its path, a constant by its name, and other objects by
+/// their whole path, each ignoring ASCII case; the first one added wins. It has no procedures.
 #[derive(Debug, Clone, Default)]
 pub struct SimpleCatalog {
     tables: Vec<Arc<SimpleTable>>,
@@ -485,9 +444,7 @@ impl SimpleCatalog {
         Self::default()
     }
 
-    /// Adds a table; the first table added wins among names equal ignoring ASCII case.
-    ///
-    /// To add tables in a loop, [`extend`](Extend::extend) the catalog instead.
+    /// Adds a table. To add several in a loop, [`extend`](Extend::extend) the catalog instead.
     #[must_use]
     pub fn with_table(mut self, table: SimpleTable) -> Self {
         self.tables.push(Arc::new(table));
@@ -495,10 +452,6 @@ impl SimpleCatalog {
     }
 
     /// Makes the added table named `table` answer to exactly the path `alias` too.
-    ///
-    /// # Panics
-    ///
-    /// Panics if no table of that name was added.
     #[must_use]
     pub fn with_table_alias(mut self, alias: &[&str], table: &str) -> Self {
         let table = self.table(table).expect("an alias names an added table");
@@ -626,24 +579,12 @@ fn path_matches(registered: &[String], written: &[&str]) -> bool {
     )
 }
 
-/// The schema of a table and the properties that analysis checks, without its rows.
-///
-/// [`new`](Self::new) describes a standard table; set the fields in which another differs:
-///
-/// ```
-/// use bigquerysql::{Column, SimpleTable, Type, catalog::TableKind};
-///
-/// let view = SimpleTable {
-///     kind: TableKind::View,
-///     ..SimpleTable::new("recent_orders", vec![Column::new("id", Type::Int64)])
-/// };
-/// ```
+/// The schema of a table and the properties that analysis checks.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SimpleTable {
     /// The table's name, as the resolved tree and error messages show it.
     pub name: String,
-    /// The dataset that holds the table, which some errors name. It also tells the tables of one
-    /// name apart that a materialized view reads.
+    /// The dataset that holds the table, for errors and to tell tables of one name apart.
     pub dataset: Option<DatasetId>,
     /// The columns in schema order, which column indexes elsewhere refer to.
     pub columns: Vec<Column>,
@@ -651,25 +592,19 @@ pub struct SimpleTable {
     pub kind: TableKind,
     /// The indexes of the primary key's columns; empty when the table has none.
     pub primary_key: Vec<usize>,
-    /// Whether the table has a privacy unit column, as queries with differential privacy or an
-    /// aggregation threshold require.
+    /// Whether the table has a privacy unit column, as differential privacy requires.
     pub has_privacy_unit_column: bool,
-    /// How the table is partitioned, which decides whether a statement that alters or copies it may
-    /// set partitioning options, and how a materialized view over it may be partitioned.
+    /// How the table is partitioned.
     pub partitioning: Option<PartitionKind>,
-    /// Whether this is an object table over Cloud Storage objects, as
-    /// `EXTERNAL_OBJECT_TRANSFORM` requires.
+    /// Whether this is an object table, as `EXTERNAL_OBJECT_TRANSFORM` requires.
     pub is_external_object_table: bool,
-    /// The names of the columns for which another column holds generated embeddings, which
-    /// `VECTOR_SEARCH` uses.
+    /// The columns for which another one holds generated embeddings, for `VECTOR_SEARCH`.
     pub embedded_columns: Vec<String>,
-    /// Whether the `enable_change_history` option is set, as the `CHANGES` table function
-    /// requires.
+    /// Whether the `enable_change_history` option is set, as `CHANGES` requires.
     pub change_history_enabled: bool,
     /// Whether this is a temporary table of a script or session.
     pub is_temporary: bool,
-    /// Whether rows are values of the first column's type, which a range variable binds
-    /// directly. Every later column is a pseudo-column.
+    /// Whether rows are values of the first column's type; every later column is a pseudo-column.
     pub is_value_table: bool,
 }
 

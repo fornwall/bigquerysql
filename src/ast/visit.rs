@@ -1,9 +1,4 @@
 //! Generic traversal of syntax trees.
-//!
-//! [`Node`] borrows any syntax node. [`Visitable::descendants`] walks a tree in
-//! depth-first preorder, and [`Descendants::skip_children`] prunes the walk
-//! below the node it last yielded. [`Visitable::debug_string`] renders a tree
-//! with the source text of each node.
 
 pub use super::catalog_paths::CatalogTablePath;
 pub use crate::descendants::Descendants;
@@ -16,8 +11,7 @@ pub(crate) trait SyntaxNode {
     /// The node's byte range, with the parentheses around an expression.
     fn node_span(&self) -> Span;
 
-    /// The node's line in [`Visitable::debug_string`] without its span; empty for a node that has
-    /// no line.
+    /// The node's line in [`Visitable::debug_string`] without its span; empty if it has none.
     fn label(&self, sql: &str) -> String;
 
     /// Appends the node's direct children to `out`, in the order of the tree.

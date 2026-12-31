@@ -4,12 +4,8 @@ use crate::resolved::Expr;
 use crate::types::Type;
 use std::sync::Arc;
 
-/// A property graph, as `CREATE PROPERTY GRAPH` defines it, that `GRAPH_TABLE` and graph
-/// queries read.
-///
-/// Its parts refer to each other by `Arc`: a label, property or node table that one of them
-/// names is the same `Arc` as in the lists here, not an equal copy. Names are unique in their
-/// list ignoring ASCII case, and node and edge tables share one namespace.
+/// A property graph. A label, property or node table that a part names is the same `Arc` as in
+/// these lists. Names are unique ignoring ASCII case; node and edge tables share one namespace.
 #[derive(Debug, Clone, Default)]
 pub struct PropertyGraph {
     /// The full identifier path; never empty.
@@ -81,8 +77,8 @@ pub enum GraphPropertyValue {
     InputColumn(usize),
     /// An expression whose column references use input table column indexes as their ids.
     Expression(Expr),
-    /// An aggregation of other properties of the element, which it names in
-    /// `CatalogColumnRef`s: the argument of an `AGG` is another measure.
+    /// An aggregation of properties, which it names in `CatalogColumnRef`s, or an `AGG` of a
+    /// measure.
     Measure(Expr),
 }
 
@@ -95,8 +91,7 @@ pub struct GraphPropertyDefinition {
     pub value: GraphPropertyValue,
 }
 
-/// A node table of a property graph, or what an edge table shares with one: an input table,
-/// its key, labels and property definitions.
+/// A node table, or what an edge table shares with one.
 #[derive(Debug, Clone)]
 pub struct GraphElementTable {
     /// The element table's name within its graph.
@@ -120,8 +115,7 @@ impl GraphElementTable {
     }
 }
 
-/// One endpoint of an edge table: the node table it connects to and the columns that join
-/// them, pairwise.
+/// One endpoint of an edge table: the node table and the columns that join them, pairwise.
 #[derive(Debug, Clone)]
 pub struct GraphNodeTableReference {
     /// The node table at this endpoint.

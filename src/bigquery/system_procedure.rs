@@ -11,13 +11,11 @@ pub enum SystemProcedure {
     CancelIndexAlteration,
     /// `BQ.JOBS.CANCEL`, which cancels a running job.
     CancelJob,
-    /// `BQ.REFRESH_EXTERNAL_METADATA_CACHE`, which refreshes the metadata cache of an external
-    /// table, or of the given directories in it.
+    /// `BQ.REFRESH_EXTERNAL_METADATA_CACHE`, of an external table or of directories in it.
     RefreshExternalMetadataCache,
     /// `BQ.REFRESH_MATERIALIZED_VIEW`, which refreshes the named materialized view.
     RefreshMaterializedView,
-    /// `BQ.SHOW_GRAPH_EXPAND_SCHEMA`, which assigns a variable the schema of what
-    /// `GRAPH_EXPAND` returns for a graph.
+    /// `BQ.SHOW_GRAPH_EXPAND_SCHEMA`, which sets a variable to the schema of `GRAPH_EXPAND`.
     ShowGraphExpandSchema,
 }
 
@@ -34,8 +32,7 @@ impl SystemProcedure {
         Self::ShowGraphExpandSchema,
     ];
 
-    /// Matches a name such as `BQ.JOBS.CANCEL`, however its parts are divided into identifiers,
-    /// ignoring case.
+    /// Matches a name such as `BQ.JOBS.CANCEL`, however it is divided into identifiers.
     pub(crate) fn from_path(path: &[&str]) -> Option<Self> {
         let written = || path.iter().flat_map(|part| part.split('.'));
         Self::ALL
@@ -66,8 +63,7 @@ impl SystemProcedure {
         }
     }
 
-    /// The parameters of a call with `count` arguments, or `None` if the procedure does not accept
-    /// that many.
+    /// The parameters of a call with `count` arguments, if the procedure accepts that many.
     pub fn parameters(self, count: usize) -> Option<Vec<ProcedureSignatureArgument>> {
         let arguments: Vec<Argument> = match (self, count) {
             (Self::AbortSession, 0) => Vec::new(),

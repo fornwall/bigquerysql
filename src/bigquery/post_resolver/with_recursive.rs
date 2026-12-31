@@ -1,7 +1,6 @@
 use super::*;
 
-/// BigQuery checks each scan before its children, in resolved entry order. The
-/// restriction on nested WITH applies only inside the entries.
+/// Checks each scan before its children. Nested WITH is restricted only inside the entries.
 pub(super) fn validate(stmt: &r::Statement, root: AnalysisRoot) -> Result<()> {
     let mut stack = vec![(Node::Statement(stmt), false)];
     let mut children = Vec::new();

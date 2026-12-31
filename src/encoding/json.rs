@@ -1,5 +1,4 @@
-//! `JSON` values: validating and normalizing JSON text as BigQuery stores it,
-//! and writing JSON strings and numbers as BigQuery prints them.
+//! `JSON` values: the text as BigQuery stores it, and strings and numbers as it prints them.
 
 use crate::hash::HashMap;
 use std::borrow::Cow;
@@ -15,8 +14,7 @@ const MAX_NESTING: usize = 500;
 const EMPTY_INPUT: &str = "attempting to parse an empty input; check that your input string or \
                            stream contains the expected JSON";
 
-/// What to do with a number that a `FLOAT64` cannot hold exactly, as
-/// `PARSE_JSON`'s `wide_number_mode` argument selects.
+/// What `PARSE_JSON`'s `wide_number_mode` does to a number that a `FLOAT64` cannot hold exactly.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum WideNumberMode {
     /// Store the nearest double.
@@ -25,24 +23,9 @@ pub enum WideNumberMode {
     Exact,
 }
 
-/// Validates the JSON document `text` and returns the compact form BigQuery
-/// stores for it.
-///
-/// The result has no insignificant whitespace and object members sorted by
-/// key, keeping the first of duplicate keys. Integers that fit `INT64` or
-/// `UINT64` keep their digits; other numbers become the nearest double.
-///
-/// # Errors
-///
-/// BigQuery's message for malformed JSON or, under
-/// [`WideNumberMode::Exact`], for a number a double cannot hold.
-///
-/// ```
-/// use bigquerysql::encoding::json::{WideNumberMode, normalize};
-///
-/// let text = normalize(r#"{ "b": 1.50, "a": [true, null] }"#, WideNumberMode::Round);
-/// assert_eq!(text.as_deref(), Ok(r#"{"a":[true,null],"b":1.5}"#));
-/// ```
+/// The compact form that BigQuery stores for a JSON document, or its message about a malformed one:
+/// members sorted by key, the first of duplicates kept, and numbers that are neither `INT64` nor
+/// `UINT64` made the nearest double, which [`WideNumberMode::Exact`] refuses if it changes them.
 pub fn normalize(text: &str, wide_numbers: WideNumberMode) -> Result<String, String> {
     let mut parser = Parser::new(text, wide_numbers);
     parser.value()?;
@@ -50,11 +33,7 @@ pub fn normalize(text: &str, wide_numbers: WideNumberMode) -> Result<String, Str
     Ok(parser.out)
 }
 
-/// Checks that the normalized document `text` nests its arrays and objects at most 500 deep.
-///
-/// # Errors
-///
-/// BigQuery's message for a deeper document.
+/// Fails with BigQuery's message if the normalized document `text` nests deeper than 500 levels.
 pub fn check_nesting(text: &str) -> Result<(), &'static str> {
     let mut depth = 0;
     let mut bytes = text.bytes();
@@ -102,8 +81,7 @@ pub(crate) fn object_fields(text: &str) -> Result<HashMap<String, String>, Strin
     Ok(fields)
 }
 
-/// How a JSON string writes U+2028 LINE SEPARATOR and U+2029 PARAGRAPH
-/// SEPARATOR.
+/// How a JSON string writes U+2028 and U+2029, the separators of lines and paragraphs.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum LineSeparators {
     /// As themselves, as in a stored `JSON` value.
@@ -120,8 +98,7 @@ const CONTROL_ESCAPES: [&str; 32] = [
     "\\u0018", "\\u0019", "\\u001a", "\\u001b", "\\u001c", "\\u001d", "\\u001e", "\\u001f",
 ];
 
-/// The start and end of the first character at or after `from` that a JSON string escapes, and
-/// its escape.
+/// The place and the escape of the first character from `from` on that a JSON string escapes.
 fn find_escape(
     value: &[u8],
     from: usize,
@@ -145,8 +122,7 @@ fn find_escape(
     })
 }
 
-/// Appends `value` to `out` as a quoted JSON string, escaping `"`, `\` and
-/// control characters (`\b`, `\t`, `\n`, `\f`, `\r`, otherwise `\u00XX`).
+/// Appends `value` as a JSON string, escaping `"`, `\` and control characters.
 pub fn write_string(value: &str, line_separators: LineSeparators, out: &mut String) {
     out.push('"');
     let mut plain = 0;
@@ -159,8 +135,7 @@ pub fn write_string(value: &str, line_separators: LineSeparators, out: &mut Stri
     out.push('"');
 }
 
-/// [`write_string`] for bytes that need not be valid UTF-8; other bytes are
-/// copied unchanged.
+/// [`write_string`] for bytes that need not be valid UTF-8.
 pub fn write_string_bytes(value: &[u8], line_separators: LineSeparators, out: &mut Vec<u8>) {
     out.push(b'"');
     let mut plain = 0;
@@ -311,8 +286,8 @@ impl<'a> Parser<'a> {
                     continue 'value;
                 }
                 self.expect(container.close, container.kind)?;
-                // `check_nesting` refuses a deeper document; sorting its members at each level
-                // would take quadratic time.
+                // Sorting the members of a deeper document, which is refused, would take quadratic
+                // time.
                 if open.len() < MAX_NESTING {
                     self.sort_members(container.start, container.members);
                 }
@@ -585,13 +560,7 @@ fn escape_at(bytes: &[u8], at: &mut usize, out: &mut String) -> Result<(), &'sta
     Ok(())
 }
 
-/// Decodes the JSON escapes in `text`, the contents of a JSON string without
-/// its quotes, joining `\u` surrogate pairs; other characters are copied
-/// unchanged.
-///
-/// # Errors
-///
-/// BigQuery's message for a malformed escape or an unpaired surrogate.
+/// Decodes the escapes in the contents of a JSON string. The error is BigQuery's message.
 pub fn unescape_string(text: &str) -> Result<String, &'static str> {
     let bytes = text.as_bytes();
     let mut out = String::with_capacity(text.len());
@@ -673,9 +642,7 @@ fn decimal_value(text: &str) -> Result<(bool, String, i64), String> {
     Ok((negative, significant.to_string(), exponent))
 }
 
-/// Appends a finite double as a JSON number, as BigQuery prints a `JSON`
-/// value's doubles: up to 17 significant digits, a `.0` on integral values,
-/// and exponent form outside `1e-4` to `1e15`.
+/// Appends a finite double, `.0` after an integer, with an exponent outside `1e-4` to `1e15`.
 pub fn write_double(value: f64, out: &mut String) {
     if value.is_sign_negative() {
         out.push('-');
@@ -773,7 +740,7 @@ mod tests {
     #[test]
     fn malformed_documents_report_where_they_go_wrong() {
         // Only a NUL as the first character counts as an empty input, not one after a byte order
-        // mark, a space or an open bracket (googlesql-frontend, 2026-08-04).
+        // mark.
         #[rustfmt::skip]
         let whole = [
             ("", EMPTY_INPUT),

@@ -172,8 +172,8 @@ pub(crate) fn option_value_not_enabled(
     })
 }
 
-/// Whether the rows of `scan` come from a table with a privacy unit column or from one of the
-/// `WITH` entries `policy_entries`, other than through an aggregation that enforces privacy.
+/// Whether rows come from a table with a privacy unit column or from one of `policy_entries`, other
+/// than through an aggregation that enforces privacy.
 pub(crate) fn reads_privacy_policy<S: AsRef<str>>(scan: &r::Scan, policy_entries: &[S]) -> bool {
     let mut stack = vec![Node::Scan(scan)];
     while let Some(node) = stack.pop() {

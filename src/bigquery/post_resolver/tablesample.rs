@@ -53,10 +53,9 @@ fn sampled_table(sample: &r::SampleScan) -> Option<&r::TableScan> {
     }
 }
 
-/// BigQuery samples a table only in a statement that reads it once, where each reference to a
-/// `WITH` entry reads the entry's tables again, and only an `INSERT` does not read its target.
-/// It reads the scans level by level, and names the reference that makes a table both sampled
-/// and read twice.
+/// BigQuery samples a table only in a statement that reads it once. Each reference to a `WITH`
+/// entry reads its tables again, and only an `INSERT` does not read its target. The scans are read
+/// level by level, and the error names the reference that repeats the table.
 pub(super) fn sampled_table_read_again(stmt: &r::Statement) -> Result<()> {
     // The `WITH` entries, each with the number of its readings.
     let mut entries: Vec<(&r::WithEntry, usize)> = Vec::new();

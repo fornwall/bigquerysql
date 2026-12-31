@@ -10,7 +10,6 @@ node! {
 
 labelled_enum! {
     /// The kind of object an `ALTER` statement changes.
-    #[allow(missing_docs, reason = "named after GoogleSQL's parse tree")]
     pub enum AlterObject {
         Table => "TABLE",
         View => "VIEW",
@@ -33,7 +32,6 @@ node! {
     list AlterActionList { AlterAction },
     /// One action of an `ALTER` statement.
     enum AlterAction {
-        /// `SET OPTIONS (...)`.
         SetOptions { options: OptionsList } as "SetOptionsAction",
         /// `SET DEFAULT COLLATE collation`.
         SetCollate { collate: Collate } as "SetCollateClause",
@@ -41,7 +39,6 @@ node! {
         SetAs { body: Expr } as "SetAsAction",
         /// `SET CONDITION (expression)` of a data policy.
         SetCondition { condition: Expr } as "SetConditionAction",
-        /// `ADD COLUMN ...`.
         AddColumn(Box<AddColumnAction>),
         /// `DROP COLUMN [IF EXISTS] name`.
         DropColumn {
@@ -64,7 +61,6 @@ node! {
             name: Identifier,
             new_name: Identifier,
         } as "RenameColumnAction",
-        /// `ALTER COLUMN ...`.
         AlterColumn(Box<AlterColumnAction>),
         /// `ADD [CONSTRAINT [IF NOT EXISTS] name] constraint`.
         AddConstraint {
@@ -86,7 +82,6 @@ node! {
         } as format!("AlterConstraint{}Action", kind.name()),
         /// `RENAME TO new_name`.
         RenameTo { name: PathExpression } as "RenameToClause",
-        /// `REBUILD`.
         Rebuild {} as "RebuildAction",
         /// `ADD sub_entity_type ...` of a generic entity.
         AddSubEntity(Box<AddSubEntityAction>),
@@ -122,24 +117,18 @@ node! {
     kind AlterColumnKind {
         /// `SET DATA TYPE column_schema`
         SetDataType(Box<ColumnSchema>) as "Type",
-        /// `SET OPTIONS (...)`
         SetOptions(OptionsList) as "Options",
         /// `SET DEFAULT expression`
         SetDefault(Expr),
-        /// `DROP DEFAULT`
         DropDefault,
-        /// `DROP NOT NULL`
         DropNotNull,
-        /// `SET GENERATED ...`
         SetGenerated(GeneratedColumnInfo),
-        /// `DROP GENERATED`
         DropGenerated,
     },
     /// The change an `ALTER CONSTRAINT` action makes.
     kind AlterConstraintKind {
         /// `ENFORCED` or `NOT ENFORCED`; the tree does not record which.
         Enforcement,
-        /// `SET OPTIONS (...)`
         SetOptions(OptionsList),
     },
 }

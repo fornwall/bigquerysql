@@ -1,58 +1,15 @@
-//! The resolved tree: the typed, name-resolved output of analysis.
+//! The resolved tree: the typed, name-resolved output of analysis, whose root is a [`Statement`].
 //!
-//! [`analyze`](crate::analyze) returns an [`Analysis`](crate::Analysis) whose
-//! [`statement`](crate::Analysis::statement) is a [`Statement`], one variant per kind of
-//! statement. Every name in the tree is already bound: a table reference holds the catalog
-//! [`Table`](crate::catalog::Table), a function call the [`Function`] it calls, and every expression
-//! its [`Type`].
+//! A query is a tree of relational [`Scan`]s: a `SELECT` with a `WHERE` clause is a [`ProjectScan`]
+//! over a [`FilterScan`] over a [`TableScan`]. Each lists the columns it produces in its
+//! [`column_list`](Scan::column_list). A [`ResolvedColumn`] has an id unique within the statement,
+//! which it keeps in the scans above the one that produces it, where an [`Expr::ColumnRef`] reads
+//! it. A [`ComputedColumn`] pairs a new column with its expression, and
+//! [`QueryStmt::output_columns`] names those of the result.
 //!
-//! # Scans and columns
-//!
-//! A query is a tree of relational [`Scan`]s, read from the root down: a `SELECT` with a
-//! `WHERE` clause is a [`ProjectScan`] over a [`FilterScan`] over a [`TableScan`]. Each scan
-//! lists the columns it produces in its `column_list` ([`Scan::column_list`]), and holds its
-//! input scans in [`Spine`] boxes.
-//!
-//! A [`ResolvedColumn`] is identified by an id unique within the statement, and keeps that
-//! identity as it passes up through the scans above the one that produces it. An expression
-//! reads a column through [`Expr::ColumnRef`]; a scan that computes new columns, such as a
-//! [`ProjectScan`] or an [`AggregateScan`], pairs each new column with its defining expression
-//! in a [`ComputedColumn`]. A query statement's [`QueryStmt::output_columns`] names the
-//! columns of the root scan that form the result.
-//!
-//! # Names and tools
-//!
-//! Node and field names follow GoogleSQL's resolved AST without the `Resolved`
-//! prefix: `ResolvedFilterScan` is [`FilterScan`], reached through
-//! [`Scan::Filter`]. [`visit`] walks a tree, [`Statement::debug_string`] renders
-//! it as text, and [`validate`](validate::validate) checks
-//! its structural invariants.
-//!
-//! ```
-//! use bigquerysql::resolved::visit::Visitable as _;
-//! use bigquerysql::resolved::{Scan, Statement};
-//! use bigquerysql::{Column, SimpleCatalog, SimpleTable, Type, analyze};
-//!
-//! let catalog = SimpleCatalog::new().with_table(SimpleTable::new(
-//!     "orders",
-//!     vec![Column::new("id", Type::Int64), Column::new("total", Type::Float64)],
-//! ));
-//! let analysis = analyze("SELECT id FROM orders WHERE total > 10", &catalog)?;
-//! let Statement::Query(query) = analysis.statement() else {
-//!     unreachable!("a SELECT resolves to a query statement");
-//! };
-//! assert_eq!(&*query.output_columns[0].name, "id");
-//!
-//! let tables: Vec<&str> = query
-//!     .query
-//!     .descendants()
-//!     .filter_map(|node| node.base_table())
-//!     .map(|scan| &*scan.path)
-//!     .collect();
-//! assert_eq!(tables, ["orders"]);
-//! assert!(matches!(query.query, Scan::Project(_)));
-//! # Ok::<(), bigquerysql::Error>(())
-//! ```
+//! Node and field names follow GoogleSQL's resolved AST without the `Resolved` prefix. [`visit`]
+//! walks a tree, [`Statement::debug_string`] renders it as text, and
+//! [`validate`](validate::validate) checks its structural invariants.
 
 mod create_property_graph;
 mod ddl;
@@ -104,9 +61,7 @@ use std::borrow::Cow;
 use std::sync::Arc;
 use tree_types::tree_types;
 
-/// A column a scan produces or reads, identified by its statement-unique id.
-///
-/// Clones share their metadata; mutation through `DerefMut` copies it first.
+/// A column a scan produces or reads. Clones share their metadata, which `DerefMut` copies first.
 #[derive(Clone, PartialEq)]
 pub struct ResolvedColumn(Arc<ResolvedColumnFields>);
 
@@ -115,8 +70,7 @@ pub struct ResolvedColumn(Arc<ResolvedColumnFields>);
 pub struct ResolvedColumnFields {
     /// Column identifier used for definitions and references within a resolved statement.
     pub id: usize,
-    /// The table, alias or internal scope name the column belongs to, such as
-    /// `$query` for computed select-list columns.
+    /// The table, alias or internal scope, such as `$query`, that the column belongs to.
     pub table_name: Arc<str>,
     /// The column name; internal columns start with `$`.
     pub name: Arc<str>,

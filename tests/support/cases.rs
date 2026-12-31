@@ -1,31 +1,19 @@
-//! Checks SQL against its recorded outcome, written as text:
+//! Checks SQL against its recorded outcome, written as text. An unindented line is one input, with
+//! `⏎` for a line break. The lines indented under it say what becomes of it; a line indented
+//! further continues the one above.
 //!
-//! ```text
-//! # Comments and blank lines are skipped.
-//! SELECT 1
-//! SELECT TRUE IS NULL
-//!   tree: $is_null(Literal(Bool(true)) [BOOL]) [BOOL]
-//! SELECT safe(label) FROM t
-//!   Function not found: safe at [1:8]
-//! ```
-//!
-//! An unindented line is one input, with `⏎` for a line break. The lines indented under it say
-//! what becomes of it; a line indented further continues the one above.
-//!
-//! - An error is its message with its position. Its kind may come first, and must when it is
-//!   `Lex` or when an error without a position has a kind other than `Invalid`. `…` stands for
-//!   any text.
-//! - Without an error the input must be accepted. `tree: ` is a line fragment its tree
-//!   contains, or its whole tree when that has several lines. Run the tests with
-//!   `UPDATE_TREES=1` to rewrite the whole trees and fill in `tree: ?`.
+//! - An error is its message with its position. Its kind may come first, and must when it is `Lex`
+//!   or when an error without a position has a kind other than `Invalid`. `…` stands for any text.
+//! - Without an error the input must be accepted. `tree: ` is a line fragment its tree contains, or
+//!   its whole tree when that has several lines. Run the tests with `UPDATE_TREES=1` to rewrite the
+//!   whole trees and fill in `tree: ?`.
 //! - `BigQuery: ` is how BigQuery is known to answer differently: its error, or `accepted`.
 
 use bigquerysql::{AnalysisKind, Error, ErrorKind};
 
 const ACCEPTED: &str = "accepted";
 
-/// Checks the cases in each `<topic>.txt` of `directory`, a path from the repository root.
-/// `run_for` gives the check of a topic: it renders the tree of an input it accepts.
+/// Checks the cases in each `<topic>.txt` of `directory`; `run_for` renders the tree of an input.
 #[track_caller]
 pub(crate) fn assert_case_files<R: Fn(&str) -> Result<String, Error>>(
     directory: &str,

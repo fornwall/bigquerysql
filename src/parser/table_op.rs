@@ -38,8 +38,7 @@ impl Parser<'_> {
         }
     }
 
-    /// Parses a `TABLESAMPLE` clause. In a graph query, the alias of its `WITH WEIGHT`
-    /// needs `AS`.
+    /// Parses a `TABLESAMPLE` clause, whose `WITH WEIGHT` needs `AS` for an alias in a graph.
     pub(super) fn parse_sample_clause(&mut self, in_graph: bool) -> SampleClause {
         let start = self.expect(kw::TABLESAMPLE);
         SampleClause {

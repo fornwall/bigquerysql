@@ -1,7 +1,6 @@
 use super::*;
 
-/// A pattern and the tokens it was parsed from, if any. The span of a parenthesized pattern
-/// leaves out the parentheses, which that of an operation on it includes.
+/// A pattern and the tokens it was parsed from, which include its parentheses, unlike its span.
 struct ParsedPattern {
     pattern: RowPattern,
     tokens: Option<Span>,
@@ -51,8 +50,7 @@ impl Parser<'_> {
         NamedExpr::new(expr, as_span, name)
     }
 
-    /// Parses `AFTER MATCH SKIP {PAST LAST | TO NEXT} ROW`. The span leaves out the first three
-    /// keywords.
+    /// Parses `AFTER MATCH SKIP {PAST LAST | TO NEXT} ROW`; the span leaves out three keywords.
     fn parse_after_match_skip(&mut self) -> AfterMatchSkipClause {
         self.expect_all(&[kw::AFTER, kw::MATCH, kw::SKIP]);
         let start = self.span();

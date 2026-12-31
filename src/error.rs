@@ -2,8 +2,7 @@ use std::any::Any;
 use std::fmt::{self, Write as _};
 use std::sync::Arc;
 
-/// A range of bytes in the SQL text that was parsed, from `start` up to but not including
-/// `end`.
+/// A range of bytes in the SQL text, from `start` up to but not including `end`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Span {
     /// The offset of the first byte.
@@ -42,8 +41,7 @@ impl Span {
             .map_or(self, |other| self.to(other.node_span()))
     }
 
-    /// The text the span covers in `src`, or an empty string when the span does not fall on
-    /// character boundaries within `src`.
+    /// The text that the span covers in `src`, empty if it is not on character boundaries.
     #[must_use]
     pub fn text<'s>(&self, src: &'s str) -> &'s str {
         src.get(self.start..self.end).unwrap_or("")
@@ -56,8 +54,7 @@ impl fmt::Display for Span {
     }
 }
 
-/// A line and column in SQL text, both counted from 1, as BigQuery reports them in
-/// `at [line:column]`.
+/// A line and column in SQL text, both counted from 1, as in `at [line:column]`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Position {
     /// The line; `\n`, `\r` and `\r\n` each end a line.
@@ -67,8 +64,7 @@ pub struct Position {
 }
 
 impl Position {
-    /// The position of the byte at `byte_offset` in `src`; an offset past the end of `src`
-    /// counts as its end.
+    /// The position of the byte at `byte_offset` in `src`, at most its end.
     pub fn in_source(src: &str, byte_offset: usize) -> Position {
         let before = &src[..src.floor_char_boundary(byte_offset)];
         let breaks = before.matches(['\n', '\r']).count() - before.matches("\r\n").count();
@@ -79,9 +75,7 @@ impl Position {
         }
     }
 
-    /// The byte offset of this position in `src`, the inverse of
-    /// [`in_source`](Self::in_source); `None` for a position outside `src` or inside the
-    /// columns a tab spans.
+    /// The byte offset of this position in `src`; `None` for one outside `src` or inside a tab.
     pub fn byte_offset(self, src: &str) -> Option<usize> {
         let mut start = 0;
         for _ in 0..self.line.checked_sub(1)? {
@@ -108,8 +102,7 @@ impl Position {
     }
 }
 
-/// `head`, then the line of `src` that `span` starts on, with tabs expanded, and a caret under
-/// `column` of that line, each on a line of its own.
+/// `head`, the line of `src` that `span` starts on, and a caret under `column` of it.
 pub(crate) fn with_caret_line(mut head: String, column: u32, span: Span, src: &str) -> String {
     let before = &src[..src.floor_char_boundary(span.start)];
     let mut end = 1;
@@ -153,8 +146,8 @@ fn next_column(column: u32, ch: char) -> u32 {
     }
 }
 
-/// The error of a statement that breaks a rule, formatted as [`format!`] does, at a [`Span`] or
-/// an option of one if that comes before the message.
+/// The error with a message as of [`format!`], at a [`Span`] or an option of one that comes before
+/// it.
 macro_rules! invalid {
     ($message:literal $($arguments:tt)*) => {
         $crate::error::Error::invalid(None, format_args!($message $($arguments)*))
@@ -185,8 +178,7 @@ macro_rules! reject {
     };
 }
 
-/// What an [`ErrorKind::Analysis`] error reports, for programs that react to errors
-/// without matching their messages.
+/// What an analysis error reports, for programs that do not match messages.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum AnalysisKind {
     /// The statement breaks a rule of BigQuery that no other kind names.
@@ -211,14 +203,11 @@ pub enum AnalysisKind {
     TypeMismatch,
     /// The input exceeds a nesting or size limit.
     ResourceExhausted,
-    /// An invalid option value, column default, clustering, key or connection, an invalid name of
-    /// a field or of an object, or a table without a change history that is asked for one, which
-    /// BigQuery reports as an invalid value rather than an invalid query.
+    /// What BigQuery reports as an invalid value rather than an invalid query, such as an option's.
     InvalidValue,
     /// A primary key added to a table that has one, which BigQuery reports as a duplicate.
     AlreadyExists,
-    /// An error BigQuery reports when it runs the statement as a step of a script, rather
-    /// than when it analyzes the statement.
+    /// Reported when the statement runs as a step of a script, not when it is analyzed.
     ScriptStepRestriction,
 }
 
@@ -236,16 +225,14 @@ impl AnalysisKind {
     }
 }
 
-/// What an [`Error`] reports: invalid SQL, SQL that does not analyze, or SQL this crate does
-/// not support.
+/// What an [`Error`] reports.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ErrorKind {
     /// The input contains text that is not a SQL token, such as an unterminated string.
     Lex,
     /// The tokens do not form a valid statement, expression or type.
     Parse,
-    /// The SQL is well-formed but does not resolve against the catalog, does not type-check or
-    /// breaks a BigQuery rule.
+    /// The SQL is well-formed but does not resolve, type-check or follow a rule of BigQuery.
     Analysis(AnalysisKind),
     /// Valid GoogleSQL that this crate does not support yet. It is not a verdict on the input.
     Unsupported,
@@ -270,9 +257,7 @@ pub enum ErrorKind {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Error(Box<Fields>);
 
-// An error's contents. `Error` boxes them because every fallible call in the crate returns
-// `Result<T, Error>`: held inline, they made each such result, and each `?` that moves one,
-// 72 bytes wide.
+// Boxed, as it would make every `Result` 72 bytes wide.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Fields {
     kind: ErrorKind,
@@ -334,8 +319,7 @@ impl Error {
         self.0.kind
     }
 
-    /// The error's message as BigQuery words it, without the position. For an
-    /// [`ErrorKind::Unsupported`] error, a description of the unsupported construct.
+    /// BigQuery's message, or what [`ErrorKind::Unsupported`] SQL has, without the position.
     #[must_use]
     pub fn message(&self) -> &str {
         &self.0.message
@@ -375,8 +359,7 @@ impl Error {
         self.0.position
     }
 
-    /// The path, as written in the SQL, of the catalog object an analysis error is about, such as
-    /// the table an [`AnalysisKind::TableNotFound`] error could not find.
+    /// The path, as written, of the catalog object the error is about, such as a missing table.
     #[must_use]
     pub fn object_path(&self) -> Option<&[Box<str>]> {
         self.0.details.as_ref()?.object_path.as_deref()
@@ -389,18 +372,7 @@ impl Error {
         cause.downcast().ok()
     }
 
-    /// The error as [`Display`](fmt::Display) renders it, followed by the line of `sql` the
-    /// error is on and a caret under its column. `sql` must be the text that was parsed or
-    /// analyzed. An error without a location renders as `Display` alone.
-    ///
-    /// ```
-    /// let sql = "SELECT 1 +";
-    /// let error = bigquerysql::parse(sql).unwrap_err();
-    /// assert_eq!(
-    ///     error.caret_string(sql),
-    ///     "Syntax error: Unexpected end of statement at [1:11]\nSELECT 1 +\n          ^",
-    /// );
-    /// ```
+    /// The error as displayed, then the line of `sql` it is on and a caret under its column.
     #[must_use]
     pub fn caret_string(&self, sql: &str) -> String {
         let rendered = self.to_string();
@@ -410,8 +382,7 @@ impl Error {
         }
     }
 
-    /// An unpositioned analysis error, for example for a [`Catalog`](crate::Catalog) hook to
-    /// return.
+    /// An analysis error without a position, for example of a [`Catalog`](crate::Catalog).
     #[cold]
     #[must_use]
     pub fn analysis(kind: AnalysisKind, message: impl Into<String>) -> Error {
@@ -419,8 +390,8 @@ impl Error {
     }
 
     /// An [`AnalysisKind::CatalogFailure`] with the text of `cause`, the error that kept a
-    /// [`Catalog`](crate::Catalog) from answering. Its [`catalog_cause`](Self::catalog_cause) is
-    /// `cause`.
+    /// [`Catalog`](crate::Catalog) from answering, which [`catalog_cause`](Self::catalog_cause)
+    /// gives back.
     #[cold]
     #[must_use]
     pub fn from_catalog(cause: impl std::error::Error + Send + Sync + 'static) -> Error {
@@ -441,8 +412,7 @@ impl Error {
         Error::new(ErrorKind::Unsupported, feature.into(), None, None)
     }
 
-    /// The error with its location replaced, for example to remove a location that does not
-    /// apply, or to place an error found in a fragment of a larger text into that text.
+    /// The error at another location, for example that of a fragment in a larger text.
     #[must_use]
     pub fn with_location(mut self, span: Option<Span>, position: Option<Position>) -> Error {
         self.0.span = span;
@@ -459,8 +429,7 @@ impl Error {
         self.with_location(at, None)
     }
 
-    /// The error naming `path` as the catalog object it is about; see
-    /// [`object_path`](Error::object_path).
+    /// The error with `path` as its [`object_path`](Error::object_path).
     #[must_use]
     pub fn with_object_path<S: Into<Box<str>>>(
         mut self,
@@ -486,8 +455,7 @@ impl Error {
         self.0.kind == ErrorKind::Unsupported
     }
 
-    /// This error of what a script step evaluates at `at`. An object that is missing stays one, and
-    /// an invalid value.
+    /// This error of what a script step evaluates at `at`.
     #[must_use]
     pub(crate) fn in_a_script_step_at(mut self, at: Span) -> Self {
         match &mut self.0.kind {
@@ -502,8 +470,7 @@ impl Error {
         self.in_script_at(at)
     }
 
-    /// This error where BigQuery reports it for what a script evaluates at `at`: there if it has no
-    /// position, or is of an object that is missing.
+    /// This error at `at` if it has no position or is of a missing object.
     fn in_script_at(mut self, at: Span) -> Self {
         let is_missing =
             matches!(self.0.kind, ErrorKind::Analysis(kind) if kind.is_missing_object());
@@ -572,8 +539,8 @@ impl Error {
         self.in_script_at(at).prefixed(prefix)
     }
 
-    /// This error of a step in the body of a procedure as creating the procedure reports it.
-    /// `begin` is where `sql` has the body.
+    /// This error of a step as creating the procedure reports it, whose body is at `begin` in
+    /// `sql`.
     pub(crate) fn of_procedure_body(self, sql: &str, begin: usize) -> Error {
         let mut error = self.with_source(sql);
         if let ErrorKind::Analysis(kind) = &mut error.0.kind
@@ -581,8 +548,7 @@ impl Error {
         {
             *kind = AnalysisKind::Invalid;
         }
-        // BigQuery finds no position after a line break in a message, where it would change it from
-        // one in the text of the body to one in the request.
+        // BigQuery does not move a position after a line break in a message into the request.
         if error.0.message.contains('\n')
             && let Some(span) = error.0.span
         {
@@ -630,23 +596,19 @@ impl Error {
     }
 }
 
-/// The errors a statement reports for a stored body it reads, re-exported by
-/// [`service::stored_body`](crate::service::stored_body).
+/// The errors a statement reports for a stored body it reads.
 pub(crate) mod stored_body {
     use super::{Error, Position};
 
-    /// The error a statement reports when the query of a view it reads, named `written` in the
-    /// statement, fails with `error`: the message names the view, and the position stays in
-    /// the view's query. An error that already names a stored body is returned unchanged.
+    /// The error of a statement that reads the view `written`, whose query fails with `error`. One
+    /// that names a stored body stays as it is.
     #[must_use]
     pub fn view_error(mut error: Error, written: &str) -> Error {
         error.name_stored_body(&format!("failed to parse view '{written}'"));
         error
     }
 
-    /// The error a call reports when the statement of the persistent function it calls fails
-    /// with `error`: the message names the function's statement, and the error has no
-    /// position. An error that already names a stored body is returned unchanged.
+    /// As [`view_error`] for a call of a function, without a position.
     #[must_use]
     pub fn function_error(mut error: Error) -> Error {
         if error.name_stored_body("failed to parse CREATE [TEMP] FUNCTION statement") {
@@ -656,9 +618,7 @@ pub(crate) mod stored_body {
         error
     }
 
-    /// The error a call reports when the statement of the table function it calls fails with
-    /// `error`: the message names the function's statement, and the position stays in it. An
-    /// error that already names a stored body is returned unchanged.
+    /// As [`view_error`] for a call of a table function whose statement fails with `error`.
     #[must_use]
     pub fn table_function_error(mut error: Error) -> Error {
         if error.name_stored_body("failed to parse CREATE TABLE FUNCTION statement") {
@@ -667,9 +627,7 @@ pub(crate) mod stored_body {
         error
     }
 
-    /// The error for a cycle of stored bodies, or for bodies nested deeper than
-    /// [`MAX_NESTING_DEPTH`](crate::service::stored_body::MAX_NESTING_DEPTH), which a statement
-    /// reports ahead of its own name resolution.
+    /// The error for a cycle of stored bodies, or for too many of them.
     #[must_use]
     pub fn too_deeply_nested() -> Error {
         let mut error = invalid!(
@@ -690,8 +648,8 @@ pub(crate) mod stored_body {
             .is_some_and(|details| details.names_its_stored_body)
     }
 
-    /// Whether a script statement reading the stored body the error names reports it without a
-    /// position: always for a table function's body, and for a view's past its first line.
+    /// Whether a script reports the error of a stored body without its position: always for a table
+    /// function, and for a view past its first line.
     #[must_use]
     pub fn unpositioned_in_script(error: &Error) -> bool {
         let (Some(position), Some(details)) = (error.0.position, &error.0.details) else {
@@ -700,8 +658,8 @@ pub(crate) mod stored_body {
         details.names_its_stored_body && (details.names_a_table_function || position.line > 1)
     }
 
-    /// The error with a position in the stored body it names placed as a script reports it:
-    /// counted on from `statement_start`, the start of the script statement that read it.
+    /// The error with its position in a stored body counted on from `statement_start`, as in a
+    /// script.
     #[must_use]
     pub fn positioned_in_script(mut error: Error, statement_start: Position) -> Error {
         if names_the_body(&error)

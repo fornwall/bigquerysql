@@ -2,10 +2,8 @@ use crate::hash::{HashSet, words};
 use std::cmp::Ordering;
 use std::hash::{Hash, Hasher};
 
-/// Comparison and conversion of names without ASCII case, each compiled once.
-///
-/// The methods of `str` inline their loops wherever they are called, and LLVM unrolls searches of
-/// constant name lists into one loop per name. Hundreds of places do this to names and keywords.
+/// Comparison and conversion of names without ASCII case, each compiled once: the methods of `str`
+/// would be inlined into hundreds of places.
 pub(crate) trait AsciiCase {
     /// Whether `self` and `other` are equal when ASCII letters are compared without case.
     fn eq_ignore_case(&self, other: &str) -> bool;
@@ -43,8 +41,8 @@ impl CaseInsensitiveName<'_> {
 
 impl Hash for CaseInsensitiveName<'_> {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        // Setting every byte's case bit folds letters, and merges a few other bytes that
-        // comparing the names tells apart.
+        // Setting every byte's case bit folds letters, and a few other bytes that comparing tells
+        // apart.
         words(self.0.as_bytes()).for_each(|word| state.write_u64(word | 0x2020_2020_2020_2020));
     }
 }

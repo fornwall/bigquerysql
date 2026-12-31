@@ -11,8 +11,7 @@ fn unknown(ty: Type) -> ResolvedColumn {
     ResolvedColumn::new(UNKNOWN, "$unknown", "c", ty)
 }
 
-/// Each row changes the first node its pattern matches in the tree of a statement, and lists
-/// the violations the changed tree has.
+/// Each row changes the first node its pattern matches, and lists the violations this makes.
 macro_rules! violations {
     ($($test:ident { $(
         $sql:expr, $node:pat $(if $guard:expr)? => $change:expr, [$($violation:expr),* $(,)?];

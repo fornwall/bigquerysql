@@ -9,8 +9,7 @@ use std::sync::Arc;
 /// The most levels a chain of views and routines reads through, a table it ends in included.
 pub const MAX_NESTING_DEPTH: usize = 16;
 
-/// The error for a chain of views and persistent functions nested deeper than
-/// [`MAX_NESTING_DEPTH`], which also covers a circular reference.
+/// The error for bodies nested deeper than [`MAX_NESTING_DEPTH`], also for a circular reference.
 pub const TOO_MANY_NESTED_STORED_BODIES: &str = "Too many nested views/persistent user-defined functions or possible circular reference of \
      views/persistent user-defined functions referenced in query. Only 16 levels of nested \
      views/persistent user-defined functions are allowed.";
@@ -165,8 +164,7 @@ impl<'c> Sources<'c> {
         Ok(())
     }
 
-    /// The place of the body `name` if this reads it at a deeper level than before, which may
-    /// exceed the limit.
+    /// The place of the body `name`, if this reads it at a deeper level than before.
     fn reaches(&mut self, name: String, depth: usize) -> Result<Option<usize>> {
         if depth >= MAX_NESTING_DEPTH {
             reject!("{TOO_MANY_NESTED_STORED_BODIES}");

@@ -24,9 +24,7 @@ node! {
 labelled_enum! {
     /// Which endpoint of an edge a node reference names.
     pub enum GraphNodeReferenceKind {
-        /// `SOURCE`
         Source => "SOURCE",
-        /// `DESTINATION`
         Destination => "DESTINATION",
     }
     pub(super) fn label(self) -> &'static str;
@@ -41,8 +39,7 @@ node! {
     },
     /// The labels of a graph element table, each with its properties.
     list GraphElementLabelAndPropertiesList { GraphElementLabelAndProperties },
-    /// `LABEL name [properties]`; `label` is `None` for `DEFAULT LABEL` and for properties
-    /// written without a label.
+    /// `LABEL name [properties]`; `label` is `None` for `DEFAULT LABEL` or without a label.
     GraphElementLabelAndProperties {
         label: Option<Identifier>, options: Option<OptionsList>, properties: GraphProperties,
     },
@@ -50,10 +47,8 @@ node! {
     GraphProperties { kind: GraphPropertiesKind },
     /// How a [`GraphProperties`] defines its properties.
     kind GraphPropertiesKind {
-        /// `NO PROPERTIES`.
         NoProperties,
-        /// `PROPERTIES [ARE] ALL COLUMNS [EXCEPT (...)]`, also implied by a label without a
-        /// properties clause.
+        /// `PROPERTIES [ARE] ALL COLUMNS [EXCEPT (...)]`, also implied without a properties clause.
         AllColumns { except: Option<ColumnList> },
         /// `PROPERTIES (expression [AS name], ...)`.
         Derived(GraphDerivedPropertyList),

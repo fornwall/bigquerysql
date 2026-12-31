@@ -92,8 +92,7 @@ pub(super) struct Liveness<'a> {
     may_fail: bool,
 }
 
-/// The functions that a statement calls, each with whether its body
-/// [may fail](Liveness::may_fail).
+/// The functions that a statement calls, each with whether its body [may fail](Liveness::may_fail).
 type Bodies = Vec<(*const dyn UserDefinedFunction, bool)>;
 
 impl<'a> Liveness<'a> {
@@ -142,8 +141,8 @@ impl<'a> Liveness<'a> {
             }
             ancestors.pop();
             on_exit(node, &ancestors);
-            // BigQuery computes a column that nothing reads if that may fail because a subquery
-            // returns several rows, in the body of a function too (dry runs of 2026-12-29).
+            // A column that may fail for this reason is computed even if nothing reads it, in a
+            // function too.
             let takes_one_row = match node {
                 Node::Expr(r::Expr::SubqueryExpr(subquery)) => {
                     subquery.subquery_type == r::SubqueryType::Scalar

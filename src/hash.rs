@@ -1,5 +1,5 @@
-//! The crate's hash tables. They find their entries through one [`HashIndex`], where the
-//! standard library's would compile about 3 KB for each type of entry.
+//! The crate's hash tables, which share one [`HashIndex`]: the standard library's would compile
+//! about 3 KB for each type of entry.
 
 use std::borrow::Borrow;
 use std::hash::{Hash, Hasher};
@@ -140,12 +140,12 @@ impl<K: Hash + Eq> Extend<K> for HashSet<K> {
 /// The entries of a map up to which looking at each key is faster than hashing.
 const SCANNED: usize = 8;
 
-/// Positions in a list, by the hash of what stands there. Lookups yield them in insertion
-/// order, and callers compare the entries, since different ones can share a hash.
+/// Positions in a list, by the hash of what stands there, in insertion order. Callers compare the
+/// entries, since different ones can share a hash.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct HashIndex {
-    /// The low half of each hash and the number after its position, in the first slot that was free
-    /// from the hash on. A free slot holds zeros, and at least half of the slots are free.
+    /// The low half of each hash and the number after its position, in the first free slot from the
+    /// hash on. A free slot holds zeros, and at least half of the slots are free.
     slots: Vec<(u32, u32)>,
     len: usize,
 }
@@ -206,8 +206,7 @@ impl HashIndex {
         }
     }
 
-    /// The first position in a list of `len` whose entry `is_sought` and has the hash that `hash`
-    /// gives.
+    /// The first position in a list of `len` with this `hash` whose entry `is_sought`.
     fn find(
         &self,
         len: usize,
@@ -227,8 +226,7 @@ pub(crate) fn hash_of(key: &(impl Hash + ?Sized)) -> u64 {
     hasher.finish()
 }
 
-/// Hashes small keys, such as column ids, spans and names, without the standard library's
-/// protection against chosen keys, which costs more than the lookup itself.
+/// Hashes small keys, without the standard library's protection against chosen ones.
 #[derive(Default)]
 pub(crate) struct FastHasher(u64);
 

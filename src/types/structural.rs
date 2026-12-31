@@ -1,7 +1,5 @@
-//! Comparing and searching nested types.
-//!
-//! Types share their parts behind `Arc`s, so one type can hold another at exponentially many
-//! paths. The walks here visit each `STRUCT` once.
+//! Comparing and searching nested types. These share their parts, so one type can hold another at
+//! exponentially many paths; the walks here visit each `STRUCT` once.
 
 use crate::ascii::{AsciiCase as _, same_names};
 use crate::hash::HashSet;
@@ -15,8 +13,7 @@ use super::{GraphElementType, StructField, Type};
 pub(super) enum Comparison {
     /// All of them.
     Exact,
-    /// All but the case of field names, whether an empty field name is written, and the element
-    /// tables of graph elements.
+    /// All but the case of field names, whether an empty one is written, and graph element tables.
     Equals,
     /// All but field names and the element tables of graph elements.
     Equivalent,
@@ -117,8 +114,8 @@ impl PartialEq for GraphElementType {
 impl Eq for GraphElementType {}
 
 impl Type {
-    /// The first part of the type that `matches`, reading the fields of `STRUCT`s and, if
-    /// `arrays`, the elements of `ARRAY`s in place of the `STRUCT` or `ARRAY` itself.
+    /// The first part that `matches`, reading the fields of `STRUCT`s and, if `arrays`, the
+    /// elements.
     pub(crate) fn find_leaf(
         &self,
         arrays: bool,

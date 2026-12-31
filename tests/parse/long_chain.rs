@@ -2,8 +2,7 @@ use crate::nestings::{Parsed, nest, parse_as};
 use bigquerysql::ast::visit::Visitable as _;
 use bigquerysql::parse;
 
-/// A start symbol, and SQL whose length does not nest: its chains and lists are read, copied and
-/// dropped in loops.
+/// A start symbol, and SQL whose length does not nest: it is read, copied and dropped in loops.
 const CHAINS: &str = "\
 statement SELECT 1«+1»
 statement SELECT 1«<<1»

@@ -2,16 +2,7 @@
 
 use super::{split_exponent, split_sign, strip_hex_prefix, trim_ascii_space};
 
-/// The shortest of C's `%.15g` and `%.17g` forms of `d` that reads back as
-/// `d`; non-finite values print as `inf`, `-inf` and `nan`.
-///
-/// ```
-/// use bigquerysql::encoding::double::render;
-///
-/// assert_eq!(render(0.1), "0.1");
-/// assert_eq!(render(1.0 / 3.0), "0.33333333333333331");
-/// assert_eq!(render(1e15), "1e+15");
-/// ```
+/// The shorter of C's `%.15g` and `%.17g` that reads back as `d`: `0.1`, `1e+15`, `inf`, `nan`.
 pub fn render(d: f64) -> String {
     let mut out = String::with_capacity(24);
     write_g(&mut out, d, 15);
@@ -22,8 +13,7 @@ pub fn render(d: f64) -> String {
     out
 }
 
-/// C's `%g` form of `x` (six significant digits), as BigQuery's error
-/// messages print doubles.
+/// `x` in C's `%g`, with six significant digits, as error messages print doubles.
 pub fn six_digits(x: f64) -> String {
     format_g(x, 6)
 }
@@ -83,13 +73,7 @@ pub(super) fn decompose(value: f64) -> (u64, i32) {
     }
 }
 
-/// Parses `s` as `CAST(s AS FLOAT64)` does.
-///
-/// Accepts ASCII whitespace around an optional sign and a decimal number with
-/// an optional exponent, a `0x` hexadecimal number with an optional fraction
-/// and `p` exponent, `inf`, `infinity`, `nan` or `nan(...)` in any case.
-/// Magnitudes past the range round to infinity or zero. `None` means `s` is
-/// none of these.
+/// Parses `s` as `CAST(s AS FLOAT64)` does, also hexadecimal, `inf`, `infinity` and `nan(...)`.
 pub fn parse(s: &str) -> Option<f64> {
     let (negative, unsigned) = split_sign(trim_ascii_space(s));
     if unsigned.starts_with(['+', '-']) {

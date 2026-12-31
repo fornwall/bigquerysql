@@ -136,8 +136,7 @@ impl Parser<'_> {
         self.eat_choice(&[(kw::ALL, false), (kw::DISTINCT, true)]) == Some(true)
     }
 
-    /// Parses the items and the `GROUP BY` of a `RETURN` or `WITH`, whose modifiers start at
-    /// `start`.
+    /// Parses the items and the `GROUP BY` of a `RETURN` or `WITH`.
     fn parse_graph_select(&mut self, distinct: bool, hint: Option<Hint>, start: Span) -> Select {
         let items = self.comma_separated(Self::parse_graph_return_item);
         let group_by = self.at(kw::GROUP).then(|| self.parse_group_by_clause(true));

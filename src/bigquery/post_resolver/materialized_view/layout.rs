@@ -1,5 +1,4 @@
-//! How an incremental materialized view may be partitioned and clustered: BigQuery refreshes each
-//! partition of the view from the same partition of its table.
+//! The partitions and clusters of an incremental view, which BigQuery refreshes by partition.
 
 use super::plan::{Place, computed_columns};
 use super::*;

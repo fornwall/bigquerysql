@@ -1,28 +1,22 @@
 use super::Type;
 use crate::resolved::Expr;
 
-/// One measure: the type that aggregating it produces and, if known, how it is aggregated.
-///
-/// Two [`Type::Measure`]s are equal if they share it; measures that are constructed independently
-/// remain distinct even when their result types match. This is an analysis type, not a SQL type name.
+/// How a measure is aggregated and to what type. Two [`Type::Measure`]s are equal if they share it.
 #[derive(Debug)]
 pub struct MeasureType {
     result_type: Type,
     definition: Option<MeasureDefinition>,
 }
 
-/// What `AGG` computes from the values of a measure.
-///
-/// A value is a `STRUCT` of the key of an element of a graph and of the properties that the
-/// measure reads. Only an outer join of a query makes it NULL, and `AGG` leaves it out then.
+/// What `AGG` computes from the values of a measure, each a `STRUCT` of the key of a graph element
+/// and the properties that the measure reads. It leaves out the NULL of an outer join.
 #[derive(Debug, Clone)]
 pub struct MeasureDefinition {
     /// The type of a value: the fields of the key, then those of the properties.
     pub value_type: Type,
     /// How many fields the key has.
     pub key_len: usize,
-    /// The aggregation, which names the properties in `CatalogColumnRef`s. Each of its calls
-    /// counts the elements with one key once.
+    /// The aggregation, which names properties in `CatalogColumnRef`s and counts each key once.
     pub expr: Expr,
 }
 

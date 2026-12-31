@@ -44,8 +44,6 @@ impl PartialEq for GraphPropertyType {
 impl Eq for GraphPropertyType {}
 
 /// The type of a node or edge of one property graph: its kind and the properties it exposes.
-///
-/// [`new`](Self::new) sorts the element tables and the properties case-insensitively by name.
 #[derive(Debug, Clone)]
 pub struct GraphElementType {
     /// The path of the property graph.

@@ -27,8 +27,7 @@ pub(super) fn cluster_by_entries(created: Created<'_>) -> Result<()> {
     Ok(())
 }
 
-/// A query or load job checks for duplicate names while planning the write.
-/// The table's field count and type limits still apply later.
+/// A query or load job checks for duplicate names before the number and types of the fields.
 pub(super) fn repeated_write_column(created: Created<'_>) -> Result<()> {
     let names = clustering_columns(created).map(|column| &column.name);
     reject_if(repeated_name(names).map(|name| {

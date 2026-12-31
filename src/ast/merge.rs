@@ -39,7 +39,6 @@ node! {
         } as "INSERT",
         /// `UPDATE SET item, ...`.
         Update(UpdateItemList) as "UPDATE",
-        /// `DELETE`.
         Delete as "DELETE",
     },
 }

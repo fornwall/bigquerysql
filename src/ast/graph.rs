@@ -1,11 +1,9 @@
 use super::*;
 
 node! {
-    /// A graph query used as a query body, as in a `{ [GRAPH name] MATCH ... RETURN ... }`
-    /// subquery.
+    /// A graph query used as a query body, as in `{ [GRAPH name] MATCH ... RETURN ... }`.
     GqlQuery { graph_table: GraphTableQuery },
-    /// `GRAPH_TABLE(graph MATCH ... COLUMNS (...)) [AS alias]` in `FROM`, or the body of a
-    /// graph subquery.
+    /// `GRAPH_TABLE(graph MATCH ... COLUMNS (...)) [AS alias]`, or the body of a graph subquery.
     GraphTableQuery {
         graph: Option<PathExpression>, body: GraphTableBody, alias: Option<Alias>,
         postfix: Vec<PostfixTableOperator>,
@@ -151,13 +149,9 @@ node! {
 labelled_enum! {
     /// The repetition a [`GraphPathMode`] allows in a path.
     pub enum GraphPathModeKind {
-        /// `WALK`
         Walk => "WALK",
-        /// `TRAIL`
         Trail => "TRAIL",
-        /// `SIMPLE`
         Simple => "SIMPLE",
-        /// `ACYCLIC`
         Acyclic => "ACYCLIC",
     }
     pub fn label(self) -> &'static str;

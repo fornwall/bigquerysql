@@ -59,8 +59,7 @@ impl Parser<'_> {
         }
     }
 
-    /// A type written without parameters or `COLLATE`, as the `STRUCT<x INT64>` of the
-    /// constructor `STRUCT<x INT64>(1)` or the `RANGE<DATE>` of a range literal.
+    /// The type of a constructor `STRUCT<x INT64>(1)` or a range literal, which takes no suffixes.
     pub(crate) fn parse_type_without_suffixes(&mut self) -> Type {
         self.parse_suffixless_type(Self::parse_raw_type)
     }

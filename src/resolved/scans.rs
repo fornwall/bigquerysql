@@ -4,8 +4,7 @@ use crate::catalog::{Column, Table};
 use crate::labelled_enum::labelled_enum;
 
 tree_types! {
-    /// A read of a table-valued function's relation argument, by name, inside the
-    /// function's SQL body.
+    /// A read of a table function's relation argument in its body.
     pub struct RelationArgumentScan {
         pub name: String,
         pub is_value_table: bool,
@@ -13,8 +12,7 @@ tree_types! {
         pub column_list: Vec<ResolvedColumn>,
     }
 
-    /// A relational operator in a resolved query; each produces the columns its
-    /// [`column_list`](Scan::column_list) names.
+    /// A relational operator, which produces the columns of its [`column_list`](Scan::column_list).
     pub enum Scan {
         /// One row with no columns, the input of a `SELECT` without `FROM`.
         SingleRow,
@@ -52,8 +50,8 @@ tree_types! {
     /// `UNNEST` of an array, optionally joined to the rows of an input scan.
     pub struct ArrayScan {
         pub hint_list: Vec<ResolvedOption>,
-        /// The scan each row of which is joined with its unnested array; `None`
-        /// for an `UNNEST` that starts a `FROM` clause.
+        /// The scan whose rows are joined with their arrays, unless the `UNNEST` starts a `FROM`
+        /// clause.
         pub input: Option<Spine<Scan>>,
         pub array_expr: Expr,
         /// The column that holds the current element.
@@ -81,8 +79,7 @@ tree_types! {
         pub column_list: Vec<ResolvedColumn>,
     }
 
-    /// The rows of an input scan for which a predicate is true: `WHERE`, `HAVING`
-    /// and `QUALIFY`.
+    /// The rows for which a predicate is true: `WHERE`, `HAVING` and `QUALIFY`.
     pub struct FilterScan {
         pub input: Spine<Scan>,
         pub predicate: Expr,
@@ -99,8 +96,7 @@ tree_types! {
         pub for_system_time_expr: Option<Box<Expr>>,
         pub alias: Option<Arc<str>>,
         pub column_list: Vec<ResolvedColumn>,
-        /// For each entry of `column_list`, the index of its column in
-        /// [`SimpleTable::columns`](crate::SimpleTable::columns).
+        /// The indexes of `column_list` in [`SimpleTable::columns`](crate::SimpleTable::columns).
         pub column_index_list: Vec<usize>,
         pub node_source: Option<NodeSource>,
     }
@@ -116,8 +112,7 @@ tree_types! {
         pub column_list: Vec<ResolvedColumn>,
     }
 
-    /// Computes new columns from each input row; `column_list` selects which input
-    /// and computed columns it outputs.
+    /// Computes new columns from each input row; `column_list` selects the output.
     pub struct ProjectScan {
         pub hint_list: Vec<ResolvedOption>,
         pub input: Spine<Scan>,
@@ -267,8 +262,7 @@ tree_types! {
         pub predicate: Expr,
     }
 
-    /// `MATCH_RECOGNIZE` measures aggregated over the rows of one pattern variable,
-    /// or over the whole match when `pattern_variable_ref` is `None`.
+    /// Measures over the rows of one pattern variable, or over the whole match if it is `None`.
     pub struct MeasureGroup {
         pub pattern_variable_ref: Option<String>,
         pub aggregate_list: Vec<ComputedColumn>,
@@ -286,8 +280,7 @@ tree_types! {
             op_type: RowPatternOp,
             operand_list: Vec<MatchRecognizePatternExpr>,
         },
-        /// A quantified pattern such as `a{2,}` or `a*?`; `upper_bound` is `None`
-        /// when unbounded, and `is_reluctant` marks a trailing `?`.
+        /// A quantified pattern such as `a{2,}` or `a*?`; `is_reluctant` marks a trailing `?`.
         Quantification {
             operand: Box<MatchRecognizePatternExpr>,
             lower_bound: Box<Expr>,
@@ -296,8 +289,7 @@ tree_types! {
         },
     }
 
-    /// A reference to a column used as a key: a partitioning or ordering column,
-    /// or a subquery parameter.
+    /// A column used as a partitioning or ordering key, or as a subquery parameter.
     #[derive(PartialEq)]
     pub struct KeyColumnRef {
         pub column: ResolvedColumn as read,
@@ -376,8 +368,7 @@ tree_types! {
         pub output_column_list: Vec<ResolvedColumn>,
     }
 
-    /// The body of a recursive `WITH` entry or recursive view: a `UNION` whose
-    /// recursive term reads the rows the previous iteration produced.
+    /// A recursive `WITH` entry or view: a `UNION` whose recursive term reads the previous rows.
     pub struct RecursiveScan {
         pub hint_list: Vec<ResolvedOption>,
         pub op_type: RecursiveSetOperationType,
@@ -426,7 +417,6 @@ impl TableScan {
 
 labelled_enum! {
     /// The kind of a [`JoinScan`].
-    #[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
     pub enum JoinType {
         Inner => "INNER",
         Left => "LEFT",
@@ -481,7 +471,6 @@ impl WindowFrameExpr {
 labelled_enum! {
     /// An aggregate or window call's `IGNORE NULLS` or `RESPECT NULLS`.
     #[derive(Default)]
-    #[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
     pub enum NullHandlingModifier {
         /// Neither was written.
         #[default]
@@ -494,7 +483,6 @@ labelled_enum! {
 
 labelled_enum! {
     /// How a set operation matches the columns of its inputs.
-    #[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
     pub enum SetOperationColumnMatchMode {
         ByPosition => None,
         /// `CORRESPONDING`: by name.
@@ -507,7 +495,6 @@ labelled_enum! {
 
 labelled_enum! {
     /// The operator and quantifier of a [`SetOperationScan`].
-    #[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
     pub enum SetOperationType {
         UnionAll => "UNION_ALL",
         UnionDistinct => "UNION_DISTINCT",
@@ -521,7 +508,6 @@ labelled_enum! {
 
 labelled_enum! {
     /// The `UNION` quantifier of a [`RecursiveScan`].
-    #[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
     pub enum RecursiveSetOperationType {
         UnionAll => "UNION_ALL",
         UnionDistinct => "UNION_DISTINCT",

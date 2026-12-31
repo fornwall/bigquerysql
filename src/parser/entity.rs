@@ -116,8 +116,8 @@ impl Parser<'_> {
         AlterAction::Rebuild { span: start }
     }
 
-    /// Whether the name of the object to alter comes next, rather than an action, which
-    /// starts with a word that can also be a name.
+    /// Whether the name of the object comes next, rather than an action, whose word can also be a
+    /// name.
     fn at_entity_object_name(&self) -> bool {
         const ACTION: [Keyword; 7] = [
             kw::SET,

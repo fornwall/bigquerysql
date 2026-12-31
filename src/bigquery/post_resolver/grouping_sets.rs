@@ -6,8 +6,7 @@ const MOST_COLUMNS: usize = 50;
 const MOST_COLUMNS_TO_EXPAND: usize = 62;
 const MOST_CUBE_ELEMENTS: usize = 31;
 
-/// Checks the limits that apply as BigQuery expands the lists of grouping sets, which it does if
-/// the statement has a ROLLUP or CUBE.
+/// Checks the limits on the grouping sets of a statement that has a ROLLUP or CUBE.
 pub(super) fn expansion_limits(stmt: &r::Statement) -> Result<()> {
     let lists: Vec<_> = nodes_except_options(Node::Statement(stmt))
         .filter_map(|node| grouping_set_list(node.as_scan()?))

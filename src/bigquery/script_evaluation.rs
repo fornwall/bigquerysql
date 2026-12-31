@@ -2,14 +2,14 @@ use crate::function::{BuiltinFunction, Function};
 use crate::resolved as r;
 use crate::types::Type;
 
-/// Whether a script dry run can compute an expression's value, as BigQuery's does for
-/// values such as a `DECLARE` default or an option set from a variable.
+/// Whether the dry run of a script computes the value of an expression, such as a `DECLARE`
+/// default.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ExpressionEvaluation {
     /// The value is computable during the dry run.
     Fold,
-    /// The value is known only when the script runs, though BigQuery finds it without a query: a
-    /// part of it is a variable whose value is not known, or names the job.
+    /// Known only when the script runs, but without a query: it depends on a variable or names the
+    /// job.
     Unknown,
     /// The value is that of a query, which is a child job of the script.
     Deferred,
@@ -25,10 +25,8 @@ const UNPREDICTABLE_VARIABLES: [&str; 4] = [
     "script.job_id",
 ];
 
-/// Classifies a resolved script expression: it folds if every part of it is a literal,
-/// a constant with a known value, a declared parameter, a system variable whose value a dry run
-/// can tell or a builtin call that folds. One that folds is a child job too if its computation
-/// fails.
+/// Classifies an expression of a script: it folds if every part is a known value or a builtin call
+/// that folds. One that folds is a child job too if its computation fails.
 pub fn expression_evaluation(expression: &r::Expr) -> ExpressionEvaluation {
     use crate::analyzer::functions::builtins::ScriptEvaluation;
     use crate::resolved::visit::{Node, Visitable};

@@ -1,8 +1,4 @@
-//! `INTERVAL` values: their parts, ranges, text forms and constructors.
-//!
-//! An interval keeps months, days and nanoseconds as three independently
-//! signed parts, each within BigQuery's range of 10,000 years. Errors are
-//! BigQuery's messages.
+//! `INTERVAL` values. Errors are BigQuery's messages.
 
 use super::int64::parse_base_10;
 use super::temporal::{
@@ -14,18 +10,8 @@ use crate::ascii::is_space_char;
 use crate::types::DateTimestampPart;
 use std::fmt;
 
-/// An `INTERVAL` value, whose parts are always in range.
-///
-/// It displays as BigQuery's canonical text, `Y-M D H:M:S[.F]`. The month and time parts carry
-/// their own sign, and the fraction has 3, 6 or 9 digits, as many as its nonzero digits need.
-///
-/// ```
-/// use bigquerysql::encoding::interval::Interval;
-///
-/// let interval = Interval::new(-14, 3, 4_500_000_000)?;
-/// assert_eq!(interval.to_string(), "-1-2 3 0:0:4.500");
-/// # Ok::<(), String>(())
-/// ```
+/// Months, days and nanoseconds, each with its own sign and within 10,000 years. It displays as
+/// BigQuery's canonical text, `Y-M D H:M:S[.F]`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub struct Interval {
     months: i64,
@@ -34,11 +20,7 @@ pub struct Interval {
 }
 
 impl Interval {
-    /// Creates an interval of `months`, `days` and `nanos` nanoseconds.
-    ///
-    /// # Errors
-    ///
-    /// BigQuery's message about the first part beyond 10,000 years.
+    /// Fails with BigQuery's message about the first part beyond 10,000 years.
     pub fn new(months: i64, days: i64, nanos: i128) -> Result<Self, String> {
         check_range(months, MAX_MONTHS, "months")?;
         check_range(days, MAX_DAYS, "days")?;
@@ -147,15 +129,7 @@ fn fraction_nanos(digits: &str) -> Option<i128> {
     Some(i128::from(fraction) * 10_i128.pow(scale as u32))
 }
 
-/// Reads the text of a single-part interval literal, `INTERVAL 'text' part`.
-///
-/// The text is an optionally signed integer, or for `SECOND` a decimal with
-/// at most 9 fractional digits, without surrounding whitespace.
-///
-/// # Errors
-///
-/// When the text is malformed, `part` is not an interval part, or the result
-/// is out of range.
+/// Reads `INTERVAL 'text' part`: a signed integer, or a decimal for `SECOND`.
 pub(crate) fn parse_from_string(input: &str, part: DateTimestampPart) -> Result<Interval, String> {
     if input.trim_matches(is_space_char) != input {
         return Err(parsing_error(input));
@@ -212,11 +186,7 @@ fn of_part(value: i64, part: DateTimestampPart) -> Option<Result<Interval, Strin
     })
 }
 
-/// The interval `INTERVAL value part` denotes for an integer `value`.
-///
-/// # Errors
-///
-/// When `part` is not an interval part or the result is out of range.
+/// The interval that `INTERVAL value part` denotes.
 pub fn from_integer(value: i64, part: DateTimestampPart) -> Result<Interval, String> {
     // BigQuery words the overflow of these differently than for a quoted value.
     match part {
@@ -229,12 +199,7 @@ pub fn from_integer(value: i64, part: DateTimestampPart) -> Result<Interval, Str
     }
 }
 
-/// The interval `MAKE_INTERVAL(years, months, days, hours, minutes, seconds)`
-/// returns.
-///
-/// # Errors
-///
-/// When a part overflows or is out of range.
+/// The interval that `MAKE_INTERVAL` returns.
 pub fn from_ymdhms(
     years: i64,
     months: i64,
@@ -247,13 +212,7 @@ pub fn from_ymdhms(
     Interval::new(months, days, time_nanos(hours, minutes, seconds))
 }
 
-/// Reads the text of a ranged interval literal, `INTERVAL 'text' from TO to`,
-/// such as `INTERVAL '1-2 3' YEAR TO DAY`.
-///
-/// # Errors
-///
-/// When `from TO to` is not a supported pair, the text does not match it, or
-/// the result is out of range.
+/// Reads `INTERVAL 'text' from TO to`, such as `INTERVAL '1-2 3' YEAR TO DAY`.
 pub(crate) fn parse_range_from_string(
     input: &str,
     from: DateTimestampPart,
@@ -350,14 +309,8 @@ fn take_signed(text: &mut &str) -> Option<i64> {
     Some(number)
 }
 
-/// Parses `input` as `CAST(input AS INTERVAL)` does: an ISO 8601 duration
-/// starting with `P`, or the form that [`Interval`] displays, possibly with
-/// leading or trailing parts omitted (`1-2 3 4:5:6`, `1-2 3`, `3 4:5`,
-/// `4:5:6`), which its punctuation tells apart.
-///
-/// # Errors
-///
-/// When `input` is neither form or the result is out of range.
+/// Parses `input` as `CAST(input AS INTERVAL)` does: an ISO 8601 duration, or the canonical form or
+/// a part of it (`1-2 3`, `3 4:5`, `4:5:6`).
 pub fn parse(input: &str) -> Result<Interval, String> {
     use DateTimestampPart::{Day, Hour, Minute, Month, Second, Year};
 
@@ -517,8 +470,8 @@ mod tests {
 
     #[test]
     fn an_integer_and_its_quoted_text_fail_with_different_messages() {
-        // Both columns are BigQuery's answers (bigquerytest-503519, 2026-10-14), without the
-        // `; error in INTERVAL expression` it appends to the first.
+        // BigQuery's answers of 2026-10-14, without the `; error in INTERVAL expression` after the
+        // first.
         let max = i64::MAX;
         #[rustfmt::skip]
         let cases = [

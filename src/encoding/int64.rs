@@ -3,13 +3,7 @@
 use super::{split_sign, strip_hex_prefix, trim_ascii_space};
 use crate::ascii::is_space_char;
 
-/// Parses `value` as `CAST(value AS INT64)` does: an optional sign, then
-/// decimal digits or `0x`-prefixed hexadecimal digits, with ASCII whitespace
-/// allowed around them.
-///
-/// # Errors
-///
-/// `value` without its leading spaces when it is not an integer in range.
+/// Parses `value` as `CAST(value AS INT64)` does. The error is `value` without leading spaces.
 pub fn parse(value: &str) -> Result<i64, &str> {
     let value = value.trim_start_matches(' ');
     let (negative, unsigned) = split_sign(value);

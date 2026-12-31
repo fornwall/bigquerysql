@@ -5,8 +5,7 @@ use crate::resolved::Value;
 use crate::types::{StructField, Type};
 use std::sync::Arc;
 
-/// Declares the lists of options, each with what errors about its values call it, the options that
-/// it takes, and the names of those that BigQuery sets before it analyzes the statement.
+/// Declares each list: what errors call it, its options, and those set before the analysis.
 macro_rules! option_lists {
     ($($(#[$doc:meta])* $list:ident: $name:literal, $options:expr $(, $early:expr)?;)+) => {
         #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -28,8 +27,7 @@ macro_rules! option_lists {
 const STORED: &str = "enable_fine_grained_mutations file_format kms_key_name managed_table_type \
                       storage_uri table_format";
 
-/// In place of names: BigQuery sets every option before it analyzes the statement, and so reports
-/// an unknown name without its position.
+/// In place of names: every option is set before the analysis, and an unknown one has no position.
 const EVERY: &str = "*";
 
 option_lists! {
@@ -98,8 +96,7 @@ option_lists! {
     CreateDataPolicy: "CREATE DATA_POLICY OPTIONS", [DATA_POLICY];
     AlterDataPolicy: "ALTER DATA_POLICY OPTIONS", [DATA_POLICY];
     BiCapacity: "BI_CAPACITY OPTIONS", [BI_CAPACITY];
-    /// Defaults such as `region-us.default_time_zone`, which
-    /// `post_resolver::region_defaults` checks after the statement is resolved.
+    /// Those of a region; `post_resolver::region_defaults` checks them.
     Project: "project OPTIONS", [];
     /// As for [`Project`](Self::Project).
     Organization: "organization OPTIONS", [];
@@ -264,14 +261,12 @@ pub(crate) struct DdlOption {
     pub(crate) target: OptionTarget,
     pub(crate) name: &'static str,
     pub(crate) ty: OptionType,
-    /// Whether BigQuery sets it before it analyzes the statement, with no name in scope, and
-    /// reports a failure as `failed to set '<name>' in OPTIONS()`.
+    /// Whether it is set before the analysis, with no name in scope and errors of their own.
     pub(crate) is_set_before_analysis: bool,
 }
 
 impl DdlOption {
-    /// What is wrong with `value`, whatever the other options are. The error calls the option
-    /// `written` and the options it is set in `list`.
+    /// What is wrong with `value` alone. The error calls the option `written` and its list `list`.
     pub(crate) fn value_error(&self, value: &Value, written: &str, list: &str) -> Option<String> {
         if *value == Value::Null && is_one_of(NOT_NULL, self.name) {
             return Some(format!(
@@ -307,8 +302,8 @@ impl DdlOption {
         ))
     }
 
-    /// Why the option takes no value of type `ty` or not `value`, if it takes several types.
-    /// `value` is `None` if it is not evaluated.
+    /// Why an option of several types does not take `ty` or `value`, `None` if that is not
+    /// evaluated.
     pub(crate) fn type_error(&self, ty: &Type, value: Option<&Value>) -> Option<String> {
         let alternatives = match self.ty {
             OptionType::AnyOf(alternatives) => alternatives,
@@ -351,8 +346,7 @@ pub(crate) fn lookup(target: OptionTarget, name: &str) -> Option<DdlOption> {
     })
 }
 
-/// The option that `entry` sets before analysis, if `target` declares it as one that BigQuery
-/// sets then.
+/// The option of `target` that `entry` sets, if BigQuery does so before the analysis.
 pub(crate) fn set_before_analysis(target: OptionTarget, entry: &OptionsEntry) -> Option<DdlOption> {
     lookup(target, &entry.name.name).filter(|option| option.is_set_before_analysis)
 }
@@ -852,9 +846,7 @@ mod tests {
         }
     }
 
-    /// Dry runs answered `Unknown option: <name>` to each of these, 2026-07-31 in
-    /// `MATCH_RECOGNIZE`, 2026-09-17 in `CREATE EXTERNAL SCHEMA` and 2026-12-25 in the statements
-    /// about reservations and data policies.
+    /// Dry runs, 2026-07-31 to 2026-12-25.
     #[test]
     fn a_list_does_not_declare_the_options_of_another() {
         for (target, names) in [

@@ -30,8 +30,7 @@ impl Query {
         Self::bare(QueryBody::From(FromQuery { from_clause, span }), span)
     }
 
-    /// Whether the query ends in computing a select list: that of its last pipe operator other
-    /// than AS, or else of its SELECT.
+    /// Whether the query ends in computing a select list, but for an `AS` operator.
     pub(crate) fn ends_in_projection(&self) -> bool {
         use PipeOperatorKind as Kind;
         let mut operators = self.pipe_operators.iter().rev().map(|pipe| &pipe.kind);
@@ -109,8 +108,8 @@ node! {
     ParenthesizedQuery { query: Box<Query> } as "",
     /// `(query) AS alias` as a query operand.
     AliasedQueryExpression { query: Box<Query>, alias: Alias },
-    /// Two or more queries combined with `UNION`, `INTERSECT` or `EXCEPT`; `metadata` holds the
-    /// operator between each pair of adjacent `inputs`.
+    /// Queries combined with set operators, of which `metadata` holds that between each two
+    /// `inputs`.
     SetOperation {
         metadata: SetOperationMetadataList, inputs: Vec<QueryPrimary>,
     } as match metadata.first() {
@@ -164,13 +163,9 @@ node! {
 labelled_enum! {
     /// The column propagation of a [`ColumnPropagation`].
     pub enum ColumnPropagationMode {
-        /// `FULL`
         Full => "FULL",
-        /// `LEFT`
         Left => "LEFT",
-        /// `INNER`
         Inner => "INNER",
-        /// `STRICT`
         Strict => "STRICT",
     }
     pub fn label(self) -> &'static str;
@@ -179,11 +174,8 @@ labelled_enum! {
 labelled_enum! {
     /// A set operator.
     pub enum SetOpType {
-        /// `UNION`
         Union => "UNION",
-        /// `INTERSECT`
         Intersect => "INTERSECT",
-        /// `EXCEPT`
         Except => "EXCEPT",
     }
     pub(super) fn label(self) -> &'static str;
@@ -192,9 +184,7 @@ labelled_enum! {
 labelled_enum! {
     /// Whether a set operator keeps duplicate rows.
     pub enum AllOrDistinct {
-        /// `ALL`
         All => "ALL",
-        /// `DISTINCT`
         Distinct => "DISTINCT",
     }
     pub(super) fn label(self) -> &'static str;
@@ -209,7 +199,6 @@ node! {
     kind LimitCount {
         /// A number of rows.
         Expr(Expr),
-        /// `ALL`
         All(LimitAll),
     },
     /// The `ALL` of `LIMIT ALL`.
@@ -228,9 +217,7 @@ labelled_enum! {
     pub enum OrderingDirection {
         /// No direction keyword, which sorts ascending.
         Unspecified => "ASC",
-        /// `ASC`
         Asc => "ASC EXPLICITLY",
-        /// `DESC`
         Desc => "DESC",
     }
     pub(super) fn label(self) -> &'static str;

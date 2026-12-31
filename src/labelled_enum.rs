@@ -11,7 +11,11 @@ macro_rules! labelled_enum {
         $(#[$enum_meta])*
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
         $enum_vis enum $name {
-            $($(#[$variant_meta])* $variant,)+
+            $(
+                $(#[$variant_meta])*
+                #[allow(missing_docs, reason = "the label tells it")]
+                $variant,
+            )+
         }
 
         impl $name {

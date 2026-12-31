@@ -29,8 +29,7 @@ tree_types! {
         },
     }
 
-    /// A node pattern of a graph path, such as `(p:Person)`, matching rows of the
-    /// node tables its label expression selects.
+    /// A node pattern of a graph path, such as `(p:Person)`.
     pub struct GraphNodeScan {
         pub filter_expr: Option<Expr>,
         pub hint_list: Vec<ResolvedOption>,
@@ -53,15 +52,13 @@ tree_types! {
         pub column_list: Vec<ResolvedColumn>,
     }
 
-    /// The bounds of a quantified path pattern, such as `{1, 3}`; `upper_bound`
-    /// is `None` when unbounded.
+    /// The bounds of a quantified path pattern, such as `{1, 3}`.
     pub struct GraphPathPatternQuantifier {
         pub lower_bound: Expr,
         pub upper_bound: Option<Expr>,
     }
 
-    /// A group variable of a quantified path: the array of the values `element`
-    /// takes across the repetitions.
+    /// A group variable of a quantified path: the array of the values of `element`.
     pub struct GraphMakeArrayVariable {
         pub element: ResolvedColumn,
         pub array: ResolvedColumn,
@@ -87,8 +84,7 @@ tree_types! {
         pub column_list: Vec<ResolvedColumn>,
     }
 
-    /// A graph `MATCH`: its comma-separated paths, joined on shared variables
-    /// and filtered by `WHERE`.
+    /// A graph `MATCH`: its paths, joined on shared variables and filtered by `WHERE`.
     pub struct GraphPatternScan {
         pub hint_list: Vec<ResolvedOption>,
         pub input_scan_list: Vec<Scan>,
@@ -111,15 +107,13 @@ tree_types! {
         pub column_list: Vec<ResolvedColumn>,
     }
 
-    /// A linear graph query: operators such as `MATCH`, `FILTER` and `RETURN`,
-    /// each reading the rows of the one before.
+    /// A linear graph query: operators, each reading the rows of the one before.
     pub struct GraphLinearScan {
         pub scan_list: Vec<Scan>,
         pub column_list: Vec<ResolvedColumn>,
     }
 
-    /// `GRAPH_TABLE(graph ...)`: a graph query over a catalog property graph,
-    /// used as a table.
+    /// `GRAPH_TABLE(graph ...)`: a graph query used as a table.
     pub struct GraphTableScan {
         pub property_graph: Arc<PropertyGraph>,
         pub input_scan: Box<Scan>,
@@ -153,7 +147,6 @@ impl GraphLabelExpr {
 labelled_enum! {
     /// Which of the paths a pattern matches are kept.
     pub enum GraphPathSearchPrefix {
-        /// `ANY`
         Any => "ANY",
         /// `ANY SHORTEST`
         Shortest => "SHORTEST",

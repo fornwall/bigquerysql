@@ -1,5 +1,4 @@
-/// A depth-first preorder traversal of a syntax or resolved tree, which includes the starting
-/// node.
+/// A depth-first preorder traversal of a tree from a node, which it includes.
 #[derive(Debug)]
 pub struct Descendants<N> {
     stack: Vec<N>,

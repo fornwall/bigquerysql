@@ -4,8 +4,7 @@ use std::mem;
 use crate::error::Error;
 use crate::lexer::token::Token;
 
-/// Parses the statements of a script one at a time, returning each procedural block as one
-/// statement.
+/// Parses the statements of a script one at a time, a procedural block as one.
 pub fn parse_statements(sql: &str) -> Statements<'_> {
     Statements {
         src: sql,
@@ -15,10 +14,7 @@ pub fn parse_statements(sql: &str) -> Statements<'_> {
     }
 }
 
-/// A statement iterator that stops permanently after its first error or end of input.
-///
-/// Returned spans refer to the full input. Advancing the iterator requires
-/// [`crate::REQUIRED_STACK_SIZE`] bytes of stack on the calling thread.
+/// The statements of a script up to the first error, with spans in the whole input.
 #[derive(Debug)]
 pub struct Statements<'a> {
     src: &'a str,

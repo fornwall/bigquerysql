@@ -370,8 +370,7 @@ pub(crate) trait Nodes: Send + Sync {
 /// Nodes of any types, which only the walks over the tree read.
 pub struct Content(pub(crate) Box<dyn Nodes>);
 
-// `Debug` as a supertrait of `Nodes` would keep the code of every node's `Debug`, 200 kB, in a program
-// that never calls it.
+// As a supertrait of `Nodes`, `Debug` would cost 200 kB in a program that never calls it.
 impl std::fmt::Debug for Content {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let mut nodes = Vec::new();
@@ -390,8 +389,8 @@ impl Nodes for () {
     fn push_nodes<'a>(&'a self, _: &mut Vec<Node<'a>>) {}
 }
 
-/// Appends `node` to `out`, out of line because inlining it grows each of the hundreds of fields
-/// that hold a node by about 60 bytes.
+/// Out of line: inlining it grows each of the hundreds of fields that hold a node by about 60
+/// bytes.
 #[inline(never)]
 pub(super) fn push_node<'a>(out: &mut Vec<Node<'a>>, node: Node<'a>) {
     out.push(node);

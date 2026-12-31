@@ -38,8 +38,8 @@ tree_types! {
         pub column_list: Vec<ResolvedColumn>,
     }
 
-    /// The table-valued function a [`TvfScan`] calls. For some of BigQuery's own, it has what the
-    /// arguments of the call name, where a column is given by its position in the table argument.
+    /// The function a [`TvfScan`] calls, for some of BigQuery's own with what the arguments name. A
+    /// column is given by its position in the table argument.
     pub enum TableValuedFunctionIdentity {
         /// One of BigQuery's own functions by its full name, such as `VECTOR_SEARCH` or `ML.PREDICT`.
         Builtin(&'static str),
@@ -72,10 +72,9 @@ tree_types! {
         pub method: GapFillMethod,
     }
 
-    /// What a `GRAPH_EXPAND` call expands a property graph to: the rows of one
-    /// node table, left joined to those of the node tables that its edges lead to.
-    ///
-    /// The result columns are `values`, then those of the edge and the `values` of each join.
+    /// What a `GRAPH_EXPAND` call expands a property graph to: the rows of one node table, left
+    /// joined to those that its edges lead to. The result columns are `values`, then those of the
+    /// edge and the `values` of each join.
     pub struct GraphExpandCall {
         pub node_table: Arc<GraphElementTable>,
         pub values: Vec<GraphExpandValue>,
@@ -86,18 +85,16 @@ tree_types! {
     pub enum GraphExpandValue {
         /// NULL where a join finds no row.
         Property(GraphPropertyValue),
-        /// The fields of the [`value_type`](crate::types::MeasureDefinition::value_type) of a
-        /// measure. The STRUCT of them is not NULL, even where a join finds no row.
+        /// The fields of a measure's [`value_type`](crate::types::MeasureDefinition::value_type).
+        /// The STRUCT of them is not NULL, even where a join finds no row.
         Measure(Vec<GraphPropertyValue>),
     }
 
     /// An edge that a [`GraphExpandCall`] follows from one of its node tables to another.
     pub struct GraphExpandJoin {
-        /// The join whose node table the edge starts from, an earlier one; `None` for the
-        /// node table of the call.
+        /// The earlier join whose node table the edge starts from; `None` for that of the call.
         pub from: Option<usize>,
-        /// The table of the edge, or `None` where each row that it starts from is itself the
-        /// edge.
+        /// The table of the edge, unless each row that it starts from is itself the edge.
         pub edge: Option<GraphExpandEdge>,
         /// The node table the edge leads to.
         pub node_table: Arc<GraphElementTable>,

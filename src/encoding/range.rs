@@ -21,11 +21,8 @@ labelled_enum! {
     pub fn name(self) -> &'static str;
 }
 
-/// A `RANGE` value, the half-open interval `[start, end)`.
-///
-/// Endpoints count days since 1970-01-01 for `DATE`, microseconds since
-/// 1970-01-01T00:00:00 for `DATETIME`, and microseconds since the Unix epoch
-/// for `TIMESTAMP`. `None` is an unbounded endpoint.
+/// A `RANGE` value, `[start, end)`, in days for `DATE` and else in microseconds. `None` is
+/// unbounded.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub struct RangeValue {
     /// The element type, which sets the endpoints' unit.
@@ -43,8 +40,7 @@ const UNBOUNDED: &str = "UNBOUNDED";
 pub(crate) const UNORDERED: &str = "Range start element must be smaller than range end element";
 
 impl RangeValue {
-    /// Whether the start is before the end; always true when either is
-    /// unbounded.
+    /// Whether the start is before the end, as it is when either is unbounded.
     pub fn is_ordered(&self) -> bool {
         match (self.start, self.end) {
             (Some(start), Some(end)) => start < end,
@@ -52,9 +48,7 @@ impl RangeValue {
         }
     }
 
-    /// The text `CAST(range AS STRING)` returns, `[start, end)`, with
-    /// `UNBOUNDED` for open endpoints and `TIMESTAMP` endpoints printed at the
-    /// UTC offsets given in seconds.
+    /// The text of `CAST(range AS STRING)`, with `TIMESTAMP` endpoints at these UTC offsets.
     pub fn sql_text(&self, start_offset_seconds: i32, end_offset_seconds: i32) -> String {
         let text = |endpoint: Option<i64>, offset_seconds| match (self.element, endpoint) {
             (_, None) => UNBOUNDED.to_string(),
@@ -100,17 +94,7 @@ impl fmt::Debug for RangeValue {
     }
 }
 
-/// Parses `body` as `CAST(body AS RANGE<element>)` does.
-///
-/// `body` is `[START, END)` with exactly one space after the comma; each
-/// endpoint is `UNBOUNDED`, `NULL` or a value of the element type.
-/// `decode_timestamp` decodes `TIMESTAMP` endpoints to microseconds since the
-/// Unix epoch, so the caller decides how to resolve time zone names.
-///
-/// # Errors
-///
-/// BigQuery's message for a malformed or unordered range, or the error of
-/// `decode_timestamp`.
+/// Parses `body` as `CAST(body AS RANGE<element>)` does. `decode_timestamp` reads a `TIMESTAMP`.
 pub fn parse<E: From<String>>(
     body: &str,
     element: RangeElement,

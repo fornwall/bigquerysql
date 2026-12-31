@@ -9,8 +9,8 @@ tree_types! {
     /// A resolved scalar expression; [`ty`](Expr::ty) gives its type.
     #[derive(PartialEq)]
     pub enum Expr {
-        /// A constant; `has_explicit_type` marks a type that coercion must keep, as
-        /// for `DATE '2024-01-01'` or a folded cast, unlike a bare literal such as `1`.
+        /// A constant; `has_explicit_type` marks a type that coercion must keep, as of `DATE
+        /// '2024-01-01'`.
         Literal {
             value: Value,
             ty: Type,
@@ -38,8 +38,8 @@ tree_types! {
         FunctionCall {
             hint_list: Vec<ResolvedOption>,
             function: Function,
-            /// The index in [`BuiltinFunction::aliases`] of the alias the call used, or `None` for the
-            /// function's own name.
+            /// The index in [`BuiltinFunction::aliases`] of the name the call used, if not the
+            /// function's own.
             alias: Option<u8>,
             args: Vec<Expr>,
             collation_list: OperationCollation,
@@ -98,8 +98,7 @@ tree_types! {
         GraphGetElementProperty(Box<GraphGetElementProperty>),
     }
 
-    /// The `WITH(name AS value, ..., result)` expression: computed columns visible
-    /// to later assignments and to the result.
+    /// `WITH(name AS value, ..., result)`: columns visible to later ones and to the result.
     #[derive(PartialEq)]
     pub struct WithExpr {
         pub assignment_list: Vec<ComputedColumn>,
@@ -112,8 +111,8 @@ tree_types! {
     pub struct AggregateCall {
         pub hint_list: Vec<ResolvedOption>,
         pub function: Function,
-        /// The index in [`BuiltinFunction::aliases`] of the alias the call used, or `None` for the
-        /// function's own name.
+        /// The index in [`BuiltinFunction::aliases`] of the name the call used, if not the
+        /// function's own.
         pub alias: Option<u8>,
         pub args: Vec<Expr>,
         pub collation_list: OperationCollation,
@@ -145,8 +144,8 @@ tree_types! {
     pub struct AnalyticCall {
         pub hint_list: Vec<ResolvedOption>,
         pub function: Function,
-        /// The index in [`BuiltinFunction::aliases`] of the alias the call used, or `None` for the
-        /// function's own name.
+        /// The index in [`BuiltinFunction::aliases`] of the name the call used, if not the
+        /// function's own.
         pub alias: Option<u8>,
         pub args: Vec<Expr>,
         pub collation_list: OperationCollation,
@@ -166,16 +165,14 @@ tree_types! {
         pub time_zone: Option<Expr>,
     }
 
-    /// An aggregate's `HAVING MAX expr` or `HAVING MIN expr`: only rows where
-    /// `expr` reaches its maximum or minimum are aggregated.
+    /// `HAVING MAX expr` or `HAVING MIN expr`: aggregates only the rows where `expr` reaches that.
     #[derive(PartialEq)]
     pub struct AggregateHavingModifier {
         pub kind: HavingModifierKind,
         pub expr: Expr,
     }
 
-    /// An aggregate applied to the elements of one array value, such as a
-    /// horizontal aggregation like `SUM(array_column.field)`.
+    /// An aggregate applied to the elements of one array value, as `SUM(array_column.field)`.
     #[derive(PartialEq)]
     pub struct ArrayAggregate {
         pub array: Expr,
@@ -208,10 +205,8 @@ impl PartialEq for SubqueryExpr {
     }
 }
 
-/// Where the analyzed SQL has the digits of a `FLOAT64` literal, so that a later
-/// coercion to `NUMERIC` loses none of them.
-///
-/// The default is nowhere. All compare equal.
+/// Where the SQL has the digits of a `FLOAT64` literal, for a later coercion to `NUMERIC`. All
+/// compare equal.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct FloatDigits(pub(crate) Option<Span>);
 
@@ -321,7 +316,6 @@ impl CallSignature {
 
 labelled_enum! {
     /// An ordering key's `NULLS FIRST` or `NULLS LAST`.
-    #[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
     pub enum NullOrderMode {
         /// The key has neither.
         Unspecified => None,
@@ -499,13 +493,9 @@ impl Expr {
         }
     }
 
-    /// Whether BigQuery's planner knows that the expression is NULL where a direct operand of it is.
-    /// `false` where the planner does not know it, as for `POW(x, 2)`, `x IN (1, 2)` or
-    /// `CAST(date AS TIMESTAMP)`, although each is NULL for a NULL.
-    ///
-    /// The planner makes an inner join of an outer one below a condition that is known to be NULL
-    /// for the rows without a match, which the bytes billed and the check of a required partition
-    /// filter show.
+    /// Whether BigQuery's planner knows that the expression is NULL where a direct operand is,
+    /// unlike `POW(x, 2)` or `x IN (1, 2)`. Under such a condition an outer join is an inner one,
+    /// which the bytes billed and the check of a required partition filter show.
     pub fn is_known_null_for_null(&self) -> bool {
         match self {
             Expr::FunctionCall {
@@ -599,8 +589,7 @@ impl Expr {
         }
     }
 
-    /// The collation of the value the expression produces; struct and array
-    /// values carry one per field or element.
+    /// The collation of the value, one per field or element of a struct or array.
     pub fn value_collation(&self) -> Collation {
         match self {
             Expr::ColumnRef { column, .. } => column.collation.clone(),
@@ -701,10 +690,7 @@ impl Expr {
     }
 }
 
-/// A constant value of a [`Expr::Literal`] or an evaluated option.
-///
-/// The variant does not determine the SQL type; the expression's
-/// [`Type`] does.
+/// A constant value. Its SQL type is that of the expression, which the variant does not determine.
 #[derive(Debug, Clone, PartialEq)]
 #[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub enum Value {

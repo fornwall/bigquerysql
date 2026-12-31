@@ -54,8 +54,7 @@ node! {
         FunctionCall(FunctionCall),
         /// `function_call OVER window`.
         AnalyticFunctionCall { function: Box<FunctionCall>, window: Box<WindowSpecification> },
-        /// `function_call WITHIN (...)`, which BigQuery parses but allows in no clause; `bounds`
-        /// holds the expressions of the range.
+        /// `function_call WITHIN (bounds)`, which BigQuery parses but allows in no clause.
         EstimatorFunctionCall { function: Box<FunctionCall>, bounds: Vec<Expr> },
         /// `INPUT TABLE` as a table-valued function argument.
         InputTableArgument {},
@@ -202,8 +201,7 @@ impl Expr {
         }
     }
 
-    /// The expression's byte range in the original SQL, without any parentheses around it,
-    /// which is where BigQuery reports an error in it.
+    /// The expression's byte range without any parentheses around it.
     pub fn span(&self) -> Span {
         self.unparenthesized().span_with_parentheses()
     }
@@ -236,8 +234,7 @@ impl Expr {
     }
 }
 
-/// The pattern of the expressions that can repeat without bound, as in `a + b + c` or `x.f.g`,
-/// which binds the first operand.
+/// The expressions that can repeat without bound, as in `a + b + c`, binding the first operand.
 macro_rules! chained {
     ($operand:ident) => {
         Expr::Unary {
@@ -288,13 +285,9 @@ impl SpineNode for Expr {
 labelled_enum! {
     /// The operator of an [`Expr::Unary`].
     pub enum UnaryOp {
-        /// `-`
         Minus => "-",
-        /// `+`
         Plus => "+",
-        /// `NOT`
         Not => "NOT",
-        /// `~`
         BitNot => "~",
         /// Postfix `IS UNKNOWN`.
         IsUnknown => "IS UNKNOWN",
@@ -306,58 +299,33 @@ labelled_enum! {
 }
 
 labelled_enum! {
-    /// The operator of an [`Expr::Binary`] or an [`Expr::Variadic`], or the comparison of a
-    /// quantified comparison.
+    /// The operator of an [`Expr::Binary`], an [`Expr::Variadic`] or a quantified comparison.
     pub enum BinaryOp {
-        /// `+`
         Add => "+",
-        /// `-`
         Sub => "-",
-        /// `*`
         Mul => "*",
-        /// `/`
         Div => "/",
-        /// `=`
         Eq => "=",
-        /// `!=`
         NotEq => "!=",
-        /// `<>`
         NotEqAngle => "<>",
-        /// `<`
         Lt => "<",
-        /// `<=`
         LtEq => "<=",
-        /// `>`
         Gt => ">",
-        /// `>=`
         GtEq => ">=",
-        /// `AND`
         And => "AND",
-        /// `OR`
         Or => "OR",
-        /// `||`
         Concat => "||",
         /// `IS`, as in `x IS NULL` or `x IS TRUE`.
         Is => "IS",
-        /// `IS NOT`
         IsNot => "IS NOT",
-        /// `IS DISTINCT FROM`
         IsDistinctFrom => "IS DISTINCT FROM",
-        /// `IS NOT DISTINCT FROM`
         IsNotDistinctFrom => "IS NOT DISTINCT FROM",
-        /// `LIKE`
         Like => "LIKE",
-        /// `NOT LIKE`
         NotLike => "NOT LIKE",
-        /// `&`
         BitAnd => "&",
-        /// `|`
         BitOr => "|",
-        /// `^`
         BitXor => "^",
-        /// `<<`
         Shl => "<<",
-        /// `>>`
         Shr => ">>",
         /// `IS SOURCE OF` in a graph query.
         IsSourceOf => "IS SOURCE OF",

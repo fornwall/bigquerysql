@@ -15,9 +15,7 @@ labelled_enum! {
     pub enum DropMode {
         /// Neither suffix.
         Unspecified => None,
-        /// `RESTRICT`
         Restrict => Some("RESTRICT"),
-        /// `CASCADE`
         Cascade => Some("CASCADE"),
     }
     pub fn label(self) -> Option<&'static str>;

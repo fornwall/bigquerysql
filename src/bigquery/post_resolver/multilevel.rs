@@ -1,7 +1,6 @@
 use super::*;
 
-/// The multi-level aggregation BigQuery cannot rewrite, which it reports only after every
-/// other query rule.
+/// The multi-level aggregation that BigQuery cannot rewrite, reported after every other query rule.
 #[derive(Default)]
 pub(super) struct Rewrites {
     subquery: bool,

@@ -1,11 +1,6 @@
-//! The text of a resolved tree, made from the fields [`tree_types!`] lists.
-//!
-//! A node has a line: the field that holds it, its kind, and its own fields as `name=value`.
-//! The nodes it holds follow on indented lines. An expression has no line of its own but
-//! stands in that of its holder as `Kind(value, name=value)`, where a field that is always
-//! present goes unnamed. A field left out holds its default, such as `false` or an empty list.
-//!
-//! [`tree_types!`]: super::tree_types::tree_types
+//! The text of a resolved tree, made from the fields that `tree_types!` lists. A node has a line
+//! with the field that holds it, its kind, and `name=value` for its own fields but those with their
+//! default. An expression stands in the line of its holder.
 
 use super::tree_types::{Field, Fields};
 use super::visit::{Node, Visitable};
@@ -44,8 +39,8 @@ impl Node<'_> {
     }
 }
 
-/// Writes a tree. Every type of the tree calls these methods for each of its fields, so those
-/// that are not generic stay out of line, which makes the code of a type a list of calls.
+/// Writes a tree. Its methods that are not generic stay out of line, as each type calls them for
+/// all of its fields.
 pub(super) struct Dumper<'a> {
     out: String,
     /// The depth of the line being written.
@@ -103,8 +98,7 @@ impl<'a> Dumper<'a> {
         let _ = self.out.write_fmt(text);
     }
 
-    /// Writes `kind` and, between brackets, what `write` does; a kind without content goes
-    /// without brackets.
+    /// Writes `kind` and, between brackets, what `write` does, if anything.
     fn enclose(&mut self, name: &str, kind: &str, write: impl FnOnce(&mut Self)) {
         let was_enclosed = self.open(name, kind, '(');
         write(self);
@@ -148,9 +142,8 @@ impl<'a> Dumper<'a> {
         }
     }
 
-    /// Writes a node named `inline_name` here, by calling `write_fields`, or `name` on a line of
-    /// its own. Expressions nest without bound, and [`Node::write_fields`] would add a large
-    /// frame for each.
+    /// Writes a node named `inline_name` here, or `name` on a line of its own. Out of line, since
+    /// expressions nest without bound and [`Node::write_fields`] has a large frame.
     #[inline(never)]
     pub(super) fn node(
         &mut self,
@@ -203,8 +196,8 @@ impl<'a> Dumper<'a> {
     }
 }
 
-/// Lists the field types that hold neither nodes nor columns, and the text of each. A field
-/// that holds the value after `unless` is left out.
+/// Lists the field types without nodes and columns, and their text, left out for the value after
+/// `unless`.
 macro_rules! leaves {
     ($($ty:ty $(, unless $default:expr)? => |$value:ident| ($($text:tt)*);)*) => {$(
         impl Field for $ty {
@@ -224,8 +217,7 @@ macro_rules! leaves {
     )*};
 }
 
-/// Lists the enums written as the name of their variant. A field that holds the variant after
-/// `unless` is left out.
+/// Lists the enums written as the name of their variant, left out for that after `unless`.
 macro_rules! enums {
     ($($ty:ident $(unless $default:ident)?),* $(,)?) => {
         leaves! { $( $ty $(, unless $ty::$default)? => |variant| ("{variant:?}"); )* }
@@ -290,8 +282,7 @@ enums! {
     SqlSecurity unless Unspecified, StoredMode unless Stored, SubqueryType, SystemProcedure, TransactionCommand,
 }
 
-// The dump leaves these out: they repeat the arguments and columns of their call or, as for
-// `FloatDigits`, are equal in all trees.
+// Left out, since they repeat what their call has or are equal in all trees.
 impl Field for CallSignature {}
 impl Field for FloatDigits {}
 impl Field for catalog::Column {

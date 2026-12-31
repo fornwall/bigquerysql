@@ -18,9 +18,7 @@ node! {
         ParenthesizedJoin(Box<ParenthesizedJoin>),
         /// Two table expressions joined, including comma joins.
         Join(Box<Join>),
-        /// `GRAPH_TABLE(...)`.
         GraphTable(Box<GraphTableQuery>),
-        /// `GROUP ROWS`.
         GroupRows(Box<GroupRows>),
         /// The pipe input that `|> JOIN` implicitly joins on the left; it spans the operator.
         PipeJoinLhsPlaceholder {},
@@ -55,13 +53,11 @@ node! {
         Path(PathExpression),
         /// `UNNEST(array)`.
         Unnest(Box<UnnestExpression>),
-        /// A string literal naming a table, as in `FROM 'a.csv'`, which BigQuery parses but does
-        /// not support.
+        /// A string literal naming a table, which BigQuery parses but does not support.
         StringLiteral(Box<Expr>),
     },
-    /// A table name or `UNNEST(...)` in `FROM`, with its hint, alias, `WITH OFFSET`,
-    /// `FOR SYSTEM_TIME AS OF`, `PIVOT` or `UNPIVOT`, and postfix operators such as
-    /// `TABLESAMPLE`. A `version` is `AT (name => value, ...)`.
+    /// A table name or `UNNEST(...)` in `FROM` with what may follow it. A `version` is `AT (name =>
+    /// value, ...)`.
     TablePathExpression {
         base: TablePathBase, hint: Option<Box<Hint>>, version: Option<NotSupported>,
         alias: Option<Alias>, with_offset: Option<Box<WithOffset>>,
@@ -100,7 +96,6 @@ node! {
 labelled_enum! {
     /// What a [`ForVersionClause`] selects the version of a table by.
     pub enum VersionType {
-        /// `SYSTEM_TIME`
         SystemTime => "SYSTEM_TIME",
         /// `TIMESTAMP`, which BigQuery parses but does not support.
         Timestamp => "TIMESTAMP",

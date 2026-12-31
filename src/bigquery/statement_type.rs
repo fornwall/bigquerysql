@@ -65,8 +65,7 @@ impl StatementType {
         name
     }
 
-    /// The type of the statement that does what `verb` says to an `object` such as a `MATERIALIZED
-    /// VIEW`; `None` if BigQuery has no such statement.
+    /// The type of the statement that does `verb` to an `object` such as a `MATERIALIZED VIEW`.
     pub(crate) fn of(verb: &str, object: &str) -> Option<Self> {
         let letters = verb.bytes().chain(object.bytes());
         let letters = letters.filter(|byte| !matches!(byte, b' ' | b'_'));
@@ -106,8 +105,7 @@ pub enum StatementCategory {
 }
 
 impl StatementKind {
-    /// The type BigQuery reports for a statement of this kind; `None` for script control
-    /// statements such as `IF` or `DECLARE`, and for statements BigQuery does not support.
+    /// The type that BigQuery reports; `None` for script control and for unsupported statements.
     pub fn statement_type(&self) -> Option<StatementType> {
         Some(match self {
             StatementKind::Hinted(s) => return s.statement.kind.statement_type(),
@@ -168,8 +166,7 @@ impl StatementKind {
     }
 }
 
-/// The kind of object that these words of a `GRANT` or `REVOKE` statement name; `None` for one that
-/// BigQuery does not accept there.
+/// The kind of object that these words of a `GRANT` or `REVOKE` name, if BigQuery accepts it.
 pub(crate) fn granted_object(words: &[Identifier]) -> Option<&'static str> {
     const OBJECTS: [(&[&str], &str); 6] = [
         (&["TABLE"], "TABLE"),

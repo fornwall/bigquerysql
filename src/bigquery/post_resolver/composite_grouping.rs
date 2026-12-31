@@ -61,8 +61,7 @@ pub(super) fn set_operation_composite_column(scan: &r::SetOperationScan) -> Resu
     }
 }
 
-/// `IS [NOT] DISTINCT FROM` between composite values, which BigQuery rejects once it has read
-/// the arguments.
+/// Refuses `IS [NOT] DISTINCT FROM` between composite values, after the arguments.
 pub(super) fn distinct_from_composite(expr: &r::Expr) -> Result<()> {
     match expr.as_builtin_call() {
         Some((B::InternalIsDistinctFrom, args)) => compared_composite("IS DISTINCT FROM", args),
@@ -91,8 +90,7 @@ fn compared_composite(operator: &str, args: &[r::Expr]) -> Result<()> {
     }
 }
 
-/// A window partitioned by a composite value, which BigQuery rejects before reading the
-/// window's functions.
+/// Refuses a window partitioned by a composite value, before the window's functions.
 pub(super) fn partition_by_composite(group: &r::AnalyticFunctionGroup) -> Result<()> {
     let Some(partitioning) = &group.partition_by else {
         return Ok(());

@@ -98,9 +98,8 @@ impl Parser<'_> {
         self.extend_path_expression(path)
     }
 
-    /// Parses the first name of a path, in which a project such as `my-project-1` needs no
-    /// backquotes, and returns whether it had dashes. Such a name brings the next one along
-    /// if it ends in digits, as the lexer reads the `1.` of `my-project-1.dataset` as a number.
+    /// Parses the first name of a path, such as `my-project-1`, and returns whether it had dashes.
+    /// It brings the next name along if it ends in digits, as the lexer reads `1.` as a number.
     pub(super) fn parse_maybe_dashed_name(&mut self) -> (PathExpression, bool) {
         let mut is_quoted = self.at_quoted_identifier();
         let first = self.parse_identifier();

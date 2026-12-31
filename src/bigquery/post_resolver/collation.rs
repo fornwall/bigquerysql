@@ -16,8 +16,7 @@ pub(super) fn view_columns(query: &r::QueryStmt) -> Result<()> {
     outputs.try_for_each(|output| of_column(&output.column))
 }
 
-/// Rejects the collation that a created column takes from its expression, if BigQuery does not
-/// support it.
+/// Rejects a collation that a created column takes from its expression, if it is not supported.
 pub(super) fn of_column(column: &r::ResolvedColumn) -> Result<()> {
     check(&column.collation)
 }
@@ -30,8 +29,8 @@ fn unsupported_name(collation: &Collation) -> Option<&str> {
     }
 }
 
-/// Checks a call's collation before its arguments are checked, as BigQuery does: a COLLATE
-/// call's spec, then a function BigQuery does not call with a collation.
+/// Checks a call's collation before its arguments: the spec of COLLATE, then an unsupported
+/// function.
 pub(super) fn before_arguments(expr: &r::Expr, folded_script: bool) -> Result<()> {
     if let Some((B::Collate, args)) = expr.as_builtin_call()
         && !folded_script

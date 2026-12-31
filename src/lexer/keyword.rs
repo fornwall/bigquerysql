@@ -107,8 +107,7 @@ const fn bucket(word: &[u8]) -> usize {
     (word[0].to_ascii_uppercase() - b'A') as usize * (MAX_LEN + 1) + word.len()
 }
 
-/// The keywords by first letter and length: those of bucket `b` are
-/// `entries[starts[b]..starts[b + 1]]`.
+/// By first letter and length: the keywords of bucket `b` are `entries[starts[b]..starts[b + 1]]`.
 struct KeywordIndex {
     starts: [u16; BUCKETS + 1],
     entries: [Keyword; Keyword::EVERY.len()],
@@ -189,8 +188,7 @@ fn needs_backquotes(name: &str) -> bool {
             .any(|quoted| quoted.eq_ignore_case(name))
 }
 
-/// Writes `name` as a GoogleSQL identifier: unchanged when it may stand unquoted, otherwise
-/// backquoted and escaped, as for a reserved keyword or a name with other characters.
+/// Writes `name` as a GoogleSQL identifier, in backquotes and escaped unless it may stand unquoted.
 pub fn to_identifier_literal(name: &str) -> String {
     if needs_backquotes(name) {
         to_always_quoted_identifier_literal(name)

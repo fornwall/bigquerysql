@@ -1,6 +1,4 @@
-//! Renders a row access policy's filter expression back to SQL for the policy's resolved
-//! `predicate_str`, formatted as GoogleSQL's unparser does, which is the text BigQuery stores as
-//! the policy's `filterPredicate`.
+//! Renders the filter of a row access policy as GoogleSQL's unparser does, for `filterPredicate`.
 
 use super::*;
 use crate::lexer::keyword::to_identifier_literal;

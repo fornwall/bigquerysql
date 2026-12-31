@@ -79,8 +79,8 @@ fn embedded_content(content: &r::Expr) -> Result<()> {
     Ok(())
 }
 
-/// BigQuery takes a field with `asynchronous = FALSE` as a generated embedding column. An earlier
-/// rule on the option reports TRUE and a value that fails to evaluate.
+/// Whether the field has `asynchronous = FALSE`. An earlier rule on the option reports TRUE and a
+/// value that fails to evaluate.
 fn is_embedding(field: &DeclaredField<'_>, values: &mut OptionValueChecker<'_>) -> Result<bool> {
     let Some(option) = named_option(&field.annotations.option_list, "asynchronous") else {
         return Ok(false);
@@ -89,8 +89,7 @@ fn is_embedding(field: &DeclaredField<'_>, values: &mut OptionValueChecker<'_>) 
     Ok(values.value(option, &list)?.as_deref() == Some(&r::Value::Bool(false)))
 }
 
-/// Rejects `field`, which is `column` or in it, if it is a generated embedding column: no
-/// expression generates it.
+/// Rejects a generated embedding column, `column` or in it, that no expression generates.
 pub(super) fn embedding_column(
     column: &r::ColumnDefinition,
     field: &DeclaredField<'_>,

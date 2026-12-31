@@ -341,8 +341,7 @@ impl<'a> Plan<'a> {
         Ok(conjuncts)
     }
 
-    /// Whether BigQuery still reads a table once it has dropped what a constant condition leaves
-    /// without rows.
+    /// Whether BigQuery still reads a table without the rows that a constant condition drops.
     pub(super) fn reads_a_table(&self, conjuncts: &Conjuncts) -> bool {
         // Of each scan, whether each of its inputs is empty, the last first, and any reads a table.
         let mut inputs = vec![(Vec::new(), false); self.steps.len() + 1];
@@ -367,8 +366,8 @@ impl<'a> Plan<'a> {
         inputs[0].1
     }
 
-    /// Whether an inner join lacks a condition, its own or a filter's above it, that reads columns
-    /// of both sides.
+    /// Whether an inner join lacks a condition, its own or a filter's above, on columns of both
+    /// sides.
     pub(super) fn has_an_unfiltered_cross_join(&self, conjuncts: &Conjuncts) -> bool {
         (0..self.steps.len()).any(|join_at| {
             let Step { scan, place } = &self.steps[join_at];

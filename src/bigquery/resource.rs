@@ -1,8 +1,6 @@
 use crate::bigquery::unicode::is_lowercase_or_other_letter;
 
-/// Checks a resource's labels: at most 64 of them, with unique keys that start with a
-/// lower-case or uncased letter, and keys and values of at most 63 such letters,
-/// digits, `_` and `-`. `Err` holds BigQuery's error message for the first violation.
+/// Checks the labels of a resource. `Err` holds BigQuery's error message for the first violation.
 pub fn validate_labels<K: AsRef<str>, V: AsRef<str>>(
     pairs: impl IntoIterator<Item = (K, V)>,
 ) -> Result<(), String> {
@@ -56,9 +54,7 @@ pub(crate) fn crypto_key_location(name: &str) -> Option<&str> {
     location.filter(|_| parts.next().is_none())
 }
 
-/// Checks that the `default_kms_key_name` of a dataset is empty or has the form
-/// `projects/[project]/locations/[location]/keyRings/[ring]/cryptoKeys/[key]`. `Err` holds
-/// BigQuery's error message.
+/// Checks the form of a dataset's `default_kms_key_name`. `Err` holds BigQuery's error message.
 pub fn validate_default_kms_key_name(name: &str) -> Result<(), String> {
     if name.is_empty() || crypto_key_location(name).is_some() {
         return Ok(());

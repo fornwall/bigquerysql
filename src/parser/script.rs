@@ -105,8 +105,8 @@ impl Parser<'_> {
         }
     }
 
-    /// Whether GoogleSQL's lexer knows that a statement starts at token `at`, which decides,
-    /// for example, whether `TABLE` there can open a query.
+    /// Whether GoogleSQL's lexer knows that a statement starts at token `at`, as for a `TABLE`
+    /// query.
     pub(super) fn valid_previous_token_to_sql_statement(&self, at: usize) -> bool {
         self.statement_start_unknown_to_lexer != Some(at)
     }

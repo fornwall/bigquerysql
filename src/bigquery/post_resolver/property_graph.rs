@@ -1,8 +1,8 @@
 use super::*;
 use crate::analyzer::types::supports_grouping;
 
-/// The keys of the element tables, and then the options of the labels and of the properties. Those
-/// of the graph itself are not evaluated when it is created.
+/// The keys of the element tables, then the options of labels and properties. Those of the graph
+/// are not evaluated.
 pub(super) fn declaration(
     graph: &r::CreatePropertyGraphStmt,
     values: &mut OptionValueChecker<'_>,

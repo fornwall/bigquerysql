@@ -1,8 +1,5 @@
-//! Stable sorting through one shared copy of the standard library's sort.
-//!
-//! `slice::sort_by` and its kin compile their sort anew for each element type and comparison,
-//! 3 to 8 KB at each call site. These functions sort the items' positions instead, always with
-//! the same comparison type, and then move the items into place.
+//! Stable sorting of positions through one copy of the standard library's sort, which
+//! `slice::sort_by` would compile anew at each call site, 3 to 8 KB each.
 
 use std::cmp::Ordering;
 
@@ -24,8 +21,7 @@ fn sorted_positions(len: usize, compare: &mut dyn FnMut(usize, usize) -> Orderin
     order
 }
 
-// Moves the item at `order[i]` to `i` for every `i`, following each cycle of the permutation
-// and marking the positions it has filled.
+// Follows each cycle of the permutation and marks the positions it has filled.
 fn permute<T>(items: &mut [T], mut order: Vec<usize>) {
     const FILLED: usize = usize::MAX;
     for start in 0..order.len() {

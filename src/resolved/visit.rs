@@ -1,24 +1,4 @@
-//! Generic traversal of the resolved tree.
-//!
-//! [`Node`] borrows any resolved node and [`NodeMut`] borrows one mutably.
-//! [`Visitable::descendants`] walks a tree in depth-first preorder, and
-//! [`Descendants::skip_children`] prunes the walk below the node it last
-//! yielded. [`VisitableMut::for_each_node_mut`] rewrites a tree in place.
-//!
-//! ```
-//! use bigquerysql::resolved::visit::Visitable as _;
-//! use bigquerysql::{Column, SimpleCatalog, SimpleTable, Type, analyze};
-//!
-//! let catalog = SimpleCatalog::new()
-//!     .with_table(SimpleTable::new("t", vec![Column::new("x", Type::Int64)]));
-//! let analysis = analyze("SELECT x + 1 AS y FROM t", &catalog)?;
-//! let mut read = Vec::new();
-//! for node in analysis.statement().descendants() {
-//!     node.referenced_columns(&mut read);
-//! }
-//! assert!(read.iter().any(|column| &*column.name == "x"));
-//! # Ok::<(), bigquerysql::Error>(())
-//! ```
+//! Generic traversal of the resolved tree, to read or to rewrite it.
 
 pub use crate::descendants::Descendants;
 
@@ -29,11 +9,9 @@ use super::*;
 /// Defines [`Node`] and [`NodeMut`] with one variant per listed type.
 macro_rules! nodes {
     ($($ty:ident),* $(,)?) => {
-        /// A borrowed resolved tree node of any type, for generic traversal.
-        ///
-        /// A table a query reads arrives as `Node::Scan(Scan::Table(_))`, and a table
-        /// a statement targets, such as a DML or `CREATE INDEX` table, as
-        /// `Node::TableScan`. [`Node::base_table`] returns the table of both.
+        /// A borrowed node of a resolved tree. A table that a query reads is a
+        /// `Node::Scan(Scan::Table(_))`, and one that a statement writes a `Node::TableScan`; see
+        /// [`Node::base_table`].
         #[derive(Debug, Clone, Copy)]
         pub enum Node<'a> {
             $(
@@ -92,9 +70,6 @@ macro_rules! nodes {
             }
 
             /// Appends the columns this node itself reads, not those its child nodes read.
-            ///
-            /// Call it on each of a tree's [`descendants`](Self::descendants) to
-            /// collect every column the tree reads.
             pub fn referenced_columns(self, out: &mut Vec<&'a ResolvedColumn>) {
                 match self {
                     Node::Scan(Scan::Table(table)) => table.push_columns_read(out),
@@ -245,8 +220,7 @@ impl<'a> Node<'a> {
         }
     }
 
-    /// The table read or targeted, if this node is a [`TableScan`] either as a
-    /// [`Scan::Table`] or as a statement's target.
+    /// The table read, or targeted by a statement, if this node is a [`TableScan`].
     pub fn base_table(self) -> Option<&'a TableScan> {
         match self {
             Node::Scan(Scan::Table(t)) => Some(t),
@@ -263,8 +237,8 @@ impl<'a> Node<'a> {
         }
     }
 
-    /// The columns this node and its descendants read, in no particular order. A column that several
-    /// places read is there several times. `observe` sees each of these nodes.
+    /// The columns this node and its descendants read, as often as they do. `observe` sees each
+    /// node.
     pub(crate) fn columns_read(self, mut observe: impl FnMut(Node<'a>)) -> Vec<&'a ResolvedColumn> {
         let mut columns = Vec::with_capacity(16);
         let mut nodes = Vec::with_capacity(16);
@@ -323,9 +297,7 @@ pub trait VisitableMut {
         }
     }
 
-    /// Rewrites column identities throughout a tree, including the definitions and references
-    /// in its nested queries. The mapping must be consistent and injective; opaque catalog
-    /// function bodies are unchanged.
+    /// Rewrites the column ids by an injective mapping, but not in the bodies of catalog functions.
     fn map_column_ids(&mut self, mut map: impl FnMut(usize) -> usize)
     where
         Self: Sized,
