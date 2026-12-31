@@ -19,7 +19,9 @@ impl Analyzer<'_> {
         kind: SelectKind,
         items: &mut Vec<SelectItem<'a>>,
     ) -> Result<()> {
-        if let ast::Expr::Path(path) = expr.unparenthesized()
+        // AGGREGATE refuses the alias as an expression without an aggregate call.
+        if kind != SelectKind::PipeAggregate
+            && let ast::Expr::Path(path) = expr.unparenthesized()
             && let [name] = path.names.as_slice()
             && let Lookup::Range(range_var) = scope.lookup(&name.name)
             && range_var.value_table().is_none()

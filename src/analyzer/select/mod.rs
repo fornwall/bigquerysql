@@ -719,7 +719,7 @@ impl Analyzer<'_> {
         }
         if kind == SelectKind::PipeWindow && !self.has_analytic() {
             return Err(Error::unsupported(
-                "pipe WINDOW whose expansions replace every window result",
+                "pipe WINDOW that computes no window function",
             ));
         }
         Ok(SelectOutput {

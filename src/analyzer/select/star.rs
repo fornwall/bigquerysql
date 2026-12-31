@@ -150,9 +150,6 @@ impl Analyzer<'_> {
                 "SELECT {written} expands to zero columns after applying EXCEPT"
             );
         }
-        for item in &items[before..] {
-            kind.require_call(item.span(), || self.expr_calls(&item.resolved))?;
-        }
         Ok(())
     }
 
