@@ -174,3 +174,16 @@ fn request_entry_points_reject_a_string_literal_table_before_any_lookup() {
     .unwrap_err();
     assert_eq!(routing.to_string(), refusal);
 }
+
+#[test]
+fn the_name_check_leaves_a_table_or_model_created_in_the_session_to_the_analysis() {
+    // The error of the analysis has a position, and precedes one in the rest of the name.
+    for sql in [
+        "CREATE TABLE _SESSION.`t!` (a INT64)",
+        "CREATE MODEL _SESSION.`m!` OPTIONS (model_type = 'PCA') AS SELECT 1 AS a",
+    ] {
+        let stmt = parse(sql).expect("parses");
+        let error = bigquerysql::service::object_name::name_error(Node::Statement(&stmt), false);
+        assert_eq!(error, None, "{sql}");
+    }
+}

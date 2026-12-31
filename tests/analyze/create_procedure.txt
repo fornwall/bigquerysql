@@ -84,3 +84,11 @@ CREATE PROCEDURE ds.p() OPTIONS(strict_mode=false, description=CAST(RAND() AS ST
   Query error: Found unsupported function call 'RAND'; failed to evaluate 'description' in procedure OPTIONS at [1:1]
 CREATE PROCEDURE ds.p() OPTIONS(strict_mode=false, description=(SELECT 'a')) BEGIN SELECT 1; END
   Query error: Expected constant expression but found unsupported statement or clause; failed to evaluate 'description' in procedure OPTIONS at [1:1]
+
+# BigQuery creates no procedure in `_SESSION`. The error of a strict one is of no step of a script (dry runs of 2026-12-31)
+CREATE PROCEDURE _SESSION.`p!`(x INT64, x INT64) OPTIONS (nosuch=1) BEGIN SELECT nope; END
+  Use of _SESSION is not allowed here
+CREATE PROCEDURE _SESSION.p(x INT64, x INT64) OPTIONS (strict_mode=FALSE) BEGIN END
+  Invalid value: Use of _SESSION is not allowed here at [1:1]
+CREATE PROCEDURE ds.p() BEGIN CREATE PROCEDURE _SESSION.q() BEGIN END; END
+  Error validating procedure body (add OPTIONS(strict_mode=false) to suppress): Query error: Invalid value: Use of _SESSION is not allowed here at [1:31]

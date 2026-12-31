@@ -11,6 +11,7 @@ use crate::bigquery::object_name::{
 use crate::bigquery::option_setting::{
     OptionValues, failed_to_evaluate, not_constant, specified_more_than_once,
 };
+use crate::bigquery::path::{SESSION_NOT_ALLOWED, is_session_path};
 use crate::bigquery::routine_language::{self, SQL, is_spark_language};
 use crate::catalog::{
     ConstantEvaluation, ConstantEvaluator, ProcedureBody, checked, evaluated_constant,
@@ -52,15 +53,17 @@ impl Analyzer<'_> {
                 language.name
             );
         }
+        let in_session = is_session_path(&stmt.name).then(|| SESSION_NOT_ALLOWED.to_owned());
         if is_sql && !is_nested && !strict_mode_is_off(stmt) {
-            // No step of a script has this error: it has neither their position nor their prefix.
-            if let Some(message) = undivided_path_error(ObjectKind::Routine, &stmt.name.name_strs())
-            {
+            // No step of a script has these errors: they have neither their position nor their prefix.
+            let undivided = || undivided_path_error(ObjectKind::Routine, &stmt.name.name_strs());
+            if let Some(message) = in_session.or_else(undivided) {
                 return Err(Error::analysis(AnalysisKind::Invalid, message));
             }
             self.resolve_procedure(stmt, strict_modes, true)
         } else {
-            self.resolve_procedure(stmt, strict_modes, false)
+            invalid_value(in_session)
+                .and_then(|()| self.resolve_procedure(stmt, strict_modes, false))
                 .map_err(in_step)
         }
     }

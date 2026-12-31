@@ -206,3 +206,40 @@ SELECT x FROM UNNEST([1]) AS x QUALIFY EXISTS(SELECT 1 FROM t) AND ROW_NUMBER() 
   tree: QueryStmt
 SELECT x.a FROM UNNEST([STRUCT(1 AS a, [1] AS arr)]) AS x QUALIFY EXISTS(SELECT 1 FROM x.arr) AND ROW_NUMBER() OVER () = 1
   tree: QueryStmt
+
+# BigQuery creates no table, model, routine or graph in `_SESSION`, and looks for no routine or graph to drop there,
+# before it checks anything else about the statement (dry runs of 2026-12-31)
+CREATE MODEL _SESSION.`m!` TRANSFORM (nope) OPTIONS (model_type='linear_reg') AS SELECT * FROM nosuch.t
+  Use of _SESSION is not allowed here at [1:14]
+CREATE OR REPLACE MODEL `x!._SESSION.m` OPTIONS (model_type='linear_reg') AS SELECT 1 AS x, 2 AS label
+  Use of _SESSION is not allowed here at [1:25]
+CREATE MODEL _SESSION.m OPTIONS (nosuch=1) AS SELECT 1 AS x, 2 AS label
+  unsupported option nosuch
+CREATE TABLE _SESSION.`t!` (a INT64, a INT64)
+  Use of _SESSION is not allowed here at [1:14]
+CREATE FUNCTION `_SESSION.f!`(x INT64, x INT64) AS (nope)
+  InvalidValue: Use of _SESSION is not allowed here
+CREATE AGGREGATE FUNCTION _SESSION.f(x INT64) AS (SUM(x))
+  InvalidValue: Use of _SESSION is not allowed here
+CREATE TABLE FUNCTION _SESSION.f() AS SELECT 1 AS a
+  InvalidValue: Use of _SESSION is not allowed here
+CREATE PROPERTY GRAPH _SESSION.g NODE TABLES (nosuch.t KEY (id))
+  InvalidValue: Use of _SESSION is not allowed here
+DROP FUNCTION `x!._SESSION.f`
+  InvalidValue: Use of _SESSION is not allowed here
+DROP TABLE FUNCTION IF EXISTS _SESSION.f
+  InvalidValue: Use of _SESSION is not allowed here
+DROP PROCEDURE _SESSION.p
+  InvalidValue: Use of _SESSION is not allowed here
+DROP PROPERTY GRAPH _SESSION.g
+  InvalidValue: Use of _SESSION is not allowed here
+
+# BigQuery reads the options of a dataset before the name, and refuses a reserved one in any case
+CREATE SCHEMA `_session`
+  InvalidValue: Invalid dataset ID: "_session" is a reserved name.
+CREATE SCHEMA _SESSION OPTIONS (storage_billing_model='x')
+  'x' is not a valid value; failed to set 'storage_billing_model' in schema OPTIONS
+CREATE SCHEMA INFORMATION_SCHEMA OPTIONS (nosuch=1)
+  Unknown option: nosuch at [1:43]
+CREATE EXTERNAL SCHEMA _SESSION OPTIONS (external_source='google-cloudspanner:///projects/p/instances/i/databases/d')
+  InvalidValue: Invalid dataset ID: "_SESSION" is a reserved name.

@@ -254,7 +254,10 @@ fn rules(
             name(&function.name_path, object_name::created_routine_error)?;
             routine::table_function_depth(function)
         }
-        S::CreateSchema(schema) => name(&schema.name_path, object_name::changed_dataset_error),
+        S::CreateSchema(schema) => name(&schema.name_path, object_name::created_dataset_error),
+        S::CreateExternalSchema(schema) => {
+            name(&schema.name_path, object_name::created_dataset_error)
+        }
         S::Drop(drop)
             if matches!(
                 drop.object_kind,

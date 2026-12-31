@@ -111,6 +111,11 @@ DECLARE x INT64; SELECT * FROM _SESSION.nosuch
   tree: -
 DECLARE x INT64; SELECT * FROM _SESSION.nosuch; SELECT nosuch
   Query error: Unrecognized name: nosuch at [1:56]
+# but not one on a function of it, which BigQuery refuses (dry runs of 2026-12-31)
+DROP FUNCTION _SESSION.f; SELECT nosuch
+  Invalid value: Use of _SESSION is not allowed here at [1:1]
+DECLARE x INT64; CREATE MODEL _SESSION.m OPTIONS (model_type='linear_reg') AS SELECT 1 AS x, 2 AS label
+  Query error: Use of _SESSION is not allowed here at [1:31]
 
 # Transactions
 BEGIN TRANSACTION; SELECT 1; COMMIT TRANSACTION

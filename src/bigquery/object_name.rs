@@ -3,8 +3,8 @@
 
 use super::clauses::{clause_error, missing_connection};
 use super::path::{
-    SESSION_NOT_ALLOWED, SessionPath, is_empty_path, is_session_path, is_temporary_table_path,
-    path_pieces, path_segments, session_path,
+    SESSION_DATASET, SESSION_NOT_ALLOWED, SessionPath, is_empty_path, is_session_path,
+    is_temporary_table_path, path_pieces, path_segments, session_path,
 };
 use super::statement_type::granted_object;
 use super::unicode::valid_table_id_char;
@@ -88,15 +88,18 @@ pub fn object_paths(node: Node<'_>) -> impl Iterator<Item = ObjectPath<'_>> {
     paths.map(|(path, kind, role)| ObjectPath { path, kind, role })
 }
 
-/// Whether `statement` names a table in `_SESSION` that it does not create. The dry run of a script
-/// neither analyzes such a statement nor ends at it.
+/// Whether `statement` names a table or a model in `_SESSION` that it does not create. The dry run of
+/// a script neither analyzes such a statement nor ends at it.
 pub fn reads_session_table(statement: &Statement) -> bool {
-    session_paths(statement).any(|path| matches!(path, SessionPath::Table(_)))
+    session_paths(statement).any(|(kind, path)| {
+        matches!(kind, ObjectKind::Table | ObjectKind::Model)
+            && matches!(path, SessionPath::Table(_))
+    })
 }
 
 /// The paths in `_SESSION` of what `statement` names and does not create, without those in the body
 /// of a procedure.
-fn session_paths(statement: &Statement) -> impl Iterator<Item = SessionPath<'_>> {
+fn session_paths(statement: &Statement) -> impl Iterator<Item = (ObjectKind, SessionPath<'_>)> {
     let mut nodes = Node::Statement(statement).descendants();
     std::iter::from_fn(move || {
         let node = nodes.next()?;
@@ -107,7 +110,8 @@ fn session_paths(statement: &Statement) -> impl Iterator<Item = SessionPath<'_>>
         }
         Some(object_paths(node).filter_map(|named| {
             let is_created = matches!(named.role, PathRole::Created | PathRole::CreatedTemporary);
-            session_path(&path_segments(&named.path.name_strs())).filter(|_| !is_created)
+            let path = session_path(&path_segments(&named.path.name_strs()));
+            path.filter(|_| !is_created).map(|path| (named.kind, path))
         }))
     })
     .flatten()
@@ -228,7 +232,7 @@ fn granted<'a>(
 /// statement, as it does for a procedure, which analysis reports.
 pub fn name_error(node: Node<'_>, in_script_or_session: bool) -> Option<Error> {
     if let Node::Statement(statement) = node {
-        let is_project_qualified = |path| path == SessionPath::ProjectQualified;
+        let is_project_qualified = |(_, path)| path == SessionPath::ProjectQualified;
         if in_script_or_session && session_paths(statement).any(is_project_qualified) {
             let kind = AnalysisKind::InvalidValue;
             return Some(Error::analysis(kind, SESSION_NOT_ALLOWED));
@@ -305,6 +309,13 @@ pub fn target_error(statement: &Statement, in_script_or_session: bool) -> Option
             kind.noun().to_upper()
         ));
     }
+    // The dataset of a table or a model is looked up, or refused by analysis if that creates it.
+    if matches!(kind, ObjectKind::Routine | ObjectKind::PropertyGraph) && is_session_path(path) {
+        return Some(Error::analysis(
+            AnalysisKind::InvalidValue,
+            SESSION_NOT_ALLOWED,
+        ));
+    }
     let names = path.name_strs();
     let checks_name = matches!(kind, ObjectKind::Table | ObjectKind::Model);
     let message = match role {
@@ -312,11 +323,6 @@ pub fn target_error(statement: &Statement, in_script_or_session: bool) -> Option
         _ => qualifier_error_in(in_script_or_session, kind, &names).or_else(|| match role {
             PathRole::Created | PathRole::Changed | PathRole::PoliciesDropped if checks_name => {
                 changed_table_error(kind, &names, role)
-            }
-            PathRole::Created if kind == ObjectKind::Dataset => {
-                let id = *path_segments(&names).last()?;
-                let reserved = id.eq_ignore_case(INFORMATION_SCHEMA);
-                reserved.then(|| format!("Invalid dataset ID: \"{id}\" is a reserved name."))
             }
             _ => None,
         }),
@@ -327,7 +333,11 @@ pub fn target_error(statement: &Statement, in_script_or_session: bool) -> Option
 /// Whether BigQuery reports what is wrong with `statement` itself before any name in it.
 fn precedes_names(statement: &Statement, in_script_or_session: bool) -> bool {
     let created = |path, scope| {
-        is_empty_path(path) || scope == CreateScope::Temporary && !is_temporary_table_path(path)
+        is_empty_path(path)
+            || match scope {
+                CreateScope::Temporary => !is_temporary_table_path(path),
+                _ => is_session_path(path),
+            }
     };
     match &statement.unhinted().kind {
         StatementKind::CreateProcedure(_) => true,
@@ -337,9 +347,7 @@ fn precedes_names(statement: &Statement, in_script_or_session: bool) -> bool {
         StatementKind::CreateSchema(create) => create.is_or_replace,
         StatementKind::CreateExternalSchema(create) => create.is_or_replace,
         StatementKind::CreateTable(create) => {
-            created(&create.name, create.scope)
-                || create.scope != CreateScope::Temporary && is_session_path(&create.name)
-                || clause_error(statement).is_some()
+            created(&create.name, create.scope) || clause_error(statement).is_some()
         }
         StatementKind::CreateModel(create) => {
             created(&create.name, create.scope) || clause_error(statement).is_some()
@@ -546,6 +554,18 @@ fn dashed_dataset_error(id: &str) -> Option<String> {
              and must be at most 1024 characters long."
         )
     })
+}
+
+/// BigQuery's error for the ID of the dataset that is created at the resolved path `name_path`.
+pub(crate) fn created_dataset_error(name_path: &[&str]) -> Option<String> {
+    let id = *path_segments(name_path).last()?;
+    if [INFORMATION_SCHEMA, SESSION_DATASET]
+        .iter()
+        .any(|reserved| id.eq_ignore_case(reserved))
+    {
+        return Some(format!("Invalid dataset ID: \"{id}\" is a reserved name."));
+    }
+    dashed_dataset_error(id)
 }
 
 /// BigQuery's error for the ID of the dataset that the resolved path `name_path` names, which it

@@ -36,9 +36,6 @@ impl Analyzer<'_> {
         stmt: &ast::CreateTableStatement,
     ) -> Result<r::Statement> {
         reject_malformed_created_name("table", &stmt.name, stmt.scope)?;
-        if stmt.scope != ast::CreateScope::Temporary && is_session_path(&stmt.name) {
-            reject!(stmt.name.span, "{SESSION_NOT_ALLOWED}");
-        }
         if let Some(error) = missing_connection(stmt) {
             return Err(error);
         }
@@ -416,6 +413,8 @@ pub(crate) fn reject_malformed_created_name(
         format!("Invalid {object} name \"{name}\"")
     } else if scope == ast::CreateScope::Temporary && !is_temporary_table_path(name) {
         format!("Temporary {object}s may not be qualified")
+    } else if scope != ast::CreateScope::Temporary && is_session_path(name) {
+        SESSION_NOT_ALLOWED.to_owned()
     } else {
         return Ok(());
     };
