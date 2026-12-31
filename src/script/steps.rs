@@ -1,5 +1,6 @@
 //! What the steps of a script do with its variables, and how far a check of a script goes.
 
+use super::check_nested_lists;
 use super::dynamic::dynamic_statement;
 use super::variables::{Variable, Variables};
 use crate::analyzer::types::resolve_variable_type;
@@ -184,6 +185,7 @@ pub fn analyze_steps<A: StepAnalyzer>(
         analyzer,
         answer: None,
         ends_at_next_step: false,
+        has_ended: false,
     };
     check.steps(steps)?;
     Ok(check.answer)
@@ -218,14 +220,16 @@ struct Check<'a, A: StepAnalyzer> {
     answer: Option<A::Answer>,
     /// Whether a statement ended the check, which leaves any later step unchecked.
     ends_at_next_step: bool,
+    /// Whether the check is over, so that the later steps only tell whether `answer` is the last.
+    has_ended: bool,
 }
 
 impl<A: StepAnalyzer> Check<'_, A> {
-    /// Returns whether the check goes on after the steps.
+    /// Returns whether a step after these can run.
     fn steps(&mut self, steps: &ast::StatementList) -> Result<bool, A::Error> {
         for step in steps {
             if self.ends_at_next_step {
-                return Ok(self.end_early());
+                self.end_early();
             }
             if !self.step(step)? {
                 return Ok(false);
@@ -234,13 +238,18 @@ impl<A: StepAnalyzer> Check<'_, A> {
         Ok(true)
     }
 
-    fn end_early(&mut self) -> bool {
-        self.answer = None;
+    fn end_early(&mut self) {
+        self.has_ended = true;
         self.analyzer.ends_early();
-        false
     }
 
     fn step(&mut self, step: &ast::Statement) -> Result<bool, A::Error> {
+        if self.has_ended {
+            if can_answer(step) {
+                self.answer = None;
+            }
+            return Ok(!matches!(step.kind, S::Return(_) | S::Raise(_)));
+        }
         match &step.kind {
             S::VariableDeclaration(_) | S::SingleAssignment(_) | S::AssignmentFromStruct(_) => {
                 assign_variables(step, self.sql, self.analyzer)?;
@@ -250,7 +259,7 @@ impl<A: StepAnalyzer> Check<'_, A> {
                 let around = self.analyzer.variables().len();
                 let goes_on = self.steps(&block.statements)?;
                 self.analyzer.variables().truncate(around);
-                if block.handlers.is_some() {
+                if block.handlers.is_some() && can_answer(step) {
                     self.answer = None;
                 }
                 Ok(goes_on)
@@ -276,7 +285,9 @@ impl<A: StepAnalyzer> Check<'_, A> {
             }
             S::SystemVariableAssignment(_) => {
                 (self.analyzer).statement(step, &mut self.answer)?;
-                Ok(self.end_early())
+                self.answer = None;
+                self.end_early();
+                Ok(true)
             }
             _ => {
                 let check = if drops_temporary_function(step, self.context.in_session) {
@@ -285,7 +296,8 @@ impl<A: StepAnalyzer> Check<'_, A> {
                     statement_check(step)
                 };
                 if check == StatementCheck::Skip {
-                    return Ok(self.end_early());
+                    self.end_early();
+                    return self.step(step);
                 }
                 self.ends_at_next_step = check == StatementCheck::Stop;
                 self.follow_transaction(step)?;
@@ -311,6 +323,23 @@ impl<A: StepAnalyzer> Check<'_, A> {
         }
         self.context.in_transaction = begins;
         Ok(())
+    }
+}
+
+/// Whether `step` can run a statement that has an answer, if an empty one.
+fn can_answer(step: &ast::Statement) -> bool {
+    match &step.kind {
+        S::VariableDeclaration(_)
+        | S::SingleAssignment(_)
+        | S::AssignmentFromStruct(_)
+        | S::Jump(_)
+        | S::Raise(_)
+        | S::Return(_) => false,
+        S::BeginEndBlock(_) | S::If(_) | S::Case(_) | S::While(_) | S::Repeat(_) | S::ForIn(_) => {
+            let none_can = |list: &ast::StatementList| !list.iter().any(can_answer);
+            check_nested_lists(step, &mut |list| none_can(list).then_some(()).ok_or(())).is_err()
+        }
+        _ => true,
     }
 }
 

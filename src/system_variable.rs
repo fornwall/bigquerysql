@@ -84,23 +84,8 @@ impl SystemVariable {
                     format!("Invalid timezone: {text}"),
                 ))
             }
-            ("location", _)
-                if !matches!(value.unparenthesized(), ast::Expr::StringLiteral { .. }) =>
-            {
-                Err(assignment_error(
-                    value,
-                    sql,
-                    "System variable @@location can only be set using a string literal",
-                ))
-            }
-            ("location", Some(text)) => match canonical_location(&text) {
-                Some(location) => Ok(Some(location.to_owned())),
-                None => Err(assignment_error(
-                    value,
-                    sql,
-                    crate::bigquery::tables_before_analysis::invalid_location(&text),
-                )),
-            },
+            // The check of the script refuses any text that is none.
+            ("location", Some(text)) => Ok(canonical_location(&text).map(str::to_owned)),
             ("query_label", Some(text)) => normalized_query_labels(&text).map(Some),
             (_, text) => Ok(text),
         }

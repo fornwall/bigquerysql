@@ -2,7 +2,9 @@ use crate::ascii::AsciiCase as _;
 use crate::ast::{self, StatementKind as S};
 use crate::bigquery::not_supported;
 use crate::bigquery::statement_type::StatementType;
+use crate::bigquery::tables_before_analysis::invalid_location;
 use crate::error::{AnalysisKind, Error, Result, Span};
+use crate::system_variable::canonical_location;
 
 pub(crate) mod analysis;
 pub(crate) mod dynamic;
@@ -26,7 +28,7 @@ pub fn validate<'a>(
         .and_then(|()| check_re_raises(&script.statements))
         .and_then(|()| check_mixed_parameters(script))
         .and_then(|()| check_labels(&script.statements, &mut Vec::new()))
-        .and_then(|()| check_location_is_set_first(&script.statements, true))
+        .and_then(|()| check_location(&script.statements, true))
         .and_then(|()| check_statement_kinds(&script.statements))
         .map_err(|e| e.with_source(sql))
 }
@@ -167,7 +169,7 @@ fn check_declarations<'a>(
     let enclosing_variables = declared.variables.len();
     for statement in list {
         let S::VariableDeclaration(declaration) = &statement.kind else {
-            allowed &= sets_location(statement);
+            allowed &= assigned_location(statement).is_some();
             continue;
         };
         if !allowed {
@@ -213,26 +215,38 @@ fn check_declarations<'a>(
     Ok(())
 }
 
-fn sets_location(statement: &ast::Statement) -> bool {
+/// The value that `statement` sets `@@location` to.
+fn assigned_location(statement: &ast::Statement) -> Option<&ast::Expr> {
     let S::SystemVariableAssignment(assignment) = &statement.kind else {
-        return false;
+        return None;
     };
     matches!(&assignment.variable, ast::Expr::SystemVariable { path, .. }
         if matches!(&path.names[..], [name] if name.name.eq_ignore_case("location")))
+    .then(|| assignment.value.unparenthesized())
 }
 
-fn check_location_is_set_first(list: &ast::StatementList, mut is_first: bool) -> Result<()> {
+fn check_location(list: &ast::StatementList, mut is_first: bool) -> Result<()> {
     for statement in list {
-        if !is_first && sets_location(statement) {
-            reject!(
-                statement.span,
-                "System variable @@location can only be set as the first statement in the script"
-            );
+        if let Some(assigned) = assigned_location(statement) {
+            if !is_first {
+                reject!(
+                    statement.span,
+                    "System variable @@location can only be set as the first statement in the \
+                     script"
+                );
+            }
+            let ast::Expr::StringLiteral { value, .. } = assigned else {
+                reject!(
+                    assigned.span(),
+                    "System variable @@location can only be set using a string literal"
+                );
+            };
+            if canonical_location(value).is_none() {
+                reject!(assigned.span(), "{}", invalid_location(value));
+            }
         }
         is_first = false;
-        check_nested_lists(statement, &mut |nested| {
-            check_location_is_set_first(nested, false)
-        })?;
+        check_nested_lists(statement, &mut |nested| check_location(nested, false))?;
     }
     Ok(())
 }
@@ -252,10 +266,10 @@ fn check_statement_kinds(list: &ast::StatementList) -> Result<()> {
 }
 
 /// Checks the statement lists directly inside a statement, in source order.
-fn check_nested_lists<'a>(
+fn check_nested_lists<'a, E>(
     statement: &'a ast::Statement,
-    check: &mut dyn FnMut(&'a ast::StatementList) -> Result<()>,
-) -> Result<()> {
+    check: &mut dyn FnMut(&'a ast::StatementList) -> std::result::Result<(), E>,
+) -> std::result::Result<(), E> {
     match &statement.unhinted().kind {
         S::BeginEndBlock(block) => {
             check(&block.statements)?;
