@@ -156,9 +156,9 @@ ALTER TABLE IF EXISTS `A_b.c.d` ADD COLUMN a INT64
 ALTER VIEW `A_b.c.d` ADD COLUMN a INT64
   ADD COLUMN not supported in ALTER VIEW at [1:22]
 CREATE TEMP TABLE `sq$x` (x INT64)
-  Use of CREATE TEMPORARY TABLE requires a script or session
+  InvalidValue: Use of CREATE TEMPORARY TABLE requires a script or session
 CREATE TEMP MODEL m OPTIONS(model_type='linear_reg') AS SELECT * FROM `A_b.c.d`
-  Use of CREATE TEMPORARY MODEL requires a script or session
+  InvalidValue: Use of CREATE TEMPORARY MODEL requires a script or session
 CREATE TABLE `A_b.c.d` AS SELECT * FROM sq_scratch.sweep FOR SYSTEM_TIME AS OF nosuch
   Unrecognized name: nosuch at [1:80]
 CREATE TEMP TABLE t AS SELECT * FROM sq_scratch.sweep FOR SYSTEM_TIME AS OF nosuch

@@ -200,7 +200,7 @@ CREATE TABLE sq_scratch.zz_wr_p3 OPTIONS(asynchronous = true) AS SELECT (WITH RE
 CREATE TABLE sq_scratch.zz_wr_p4 AS SELECT (WITH RECURSIVE r AS (SELECT 1 AS n UNION ALL SELECT n FROM r WHERE false) SELECT n FROM r LIMIT 1) AS `_PARTITIONTIME`
   WITH RECURSIVE is only allowed at the top level of the SELECT, CREATE TABLE AS SELECT, CREATE VIEW, INSERT, EXPORT DATA statements.
 CREATE TEMP TABLE zz_wr_p5 AS SELECT (WITH RECURSIVE r AS (SELECT 1 AS n UNION ALL SELECT n FROM r WHERE false) SELECT n FROM r LIMIT 1) AS x
-  Use of CREATE TEMPORARY TABLE requires a script or session
+  InvalidValue: Use of CREATE TEMPORARY TABLE requires a script or session
 SELECT nope, * FROM (WITH RECURSIVE r AS (SELECT 1 AS n UNION ALL SELECT n FROM r WHERE false) SELECT n FROM r)
   WITH RECURSIVE is only allowed at the top level of the SELECT, CREATE TABLE AS SELECT, CREATE VIEW, INSERT, EXPORT DATA statements.
 # The table lookup answers first in both; only the not-found wording differs.

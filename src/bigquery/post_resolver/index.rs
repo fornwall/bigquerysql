@@ -150,7 +150,7 @@ fn search_index_columns(
             continue;
         }
         let types = types.as_deref().unwrap_or_default();
-        reject_if(refused_column(&column.name, &column.ty, &own, types))?;
+        reject_value_if(refused_column(&column.name, &column.ty, &own, types))?;
     }
     let mut columns = create.table_scan.table.columns.iter();
     if let Some(types) = types
@@ -158,7 +158,7 @@ fn search_index_columns(
         && create.index_item_list.is_empty()
         && !columns.any(|column| holds_a_type_to_index(&column.ty, &types))
     {
-        reject!("{NO_COLUMN_TO_INDEX}");
+        return reject_value(NO_COLUMN_TO_INDEX);
     }
     Ok(())
 }

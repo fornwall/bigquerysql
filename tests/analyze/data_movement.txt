@@ -510,57 +510,57 @@ EXPORT MODEL ds.no_such_model OPTIONS(uri = 'gs://b/m')
 # BigQuery reads a bucket of three characters or more, which begins and ends with a letter or a
 # digit, and an object in it with one asterisk at most.
 CREATE EXTERNAL TABLE d.e (x INT64) OPTIONS (format = 'CSV', uris = [''])
-  Invalid source URI: 
+  InvalidValue: Invalid source URI: 
 CREATE EXTERNAL TABLE d.e (x STRUCT<>) OPTIONS (format = 'CSV', uris = [''])
   Cannot store struct 'x' with no fields
 CREATE EXTERNAL TABLE d.e (`a!b` INT64) OPTIONS (format = 'ICEBERG', uris = [''])
   Illegal field name: a!b
 CREATE EXTERNAL TABLE d.e (x INT64) OPTIONS (format = 'CSV', uris = ['gs://'])
-  Invalid source URI: gs://
+  InvalidValue: Invalid source URI: gs://
 CREATE EXTERNAL TABLE d.e (x INT64) OPTIONS (format = 'CSV', uris = ['gs://bucket'])
-  Invalid source URI: gs://bucket
+  InvalidValue: Invalid source URI: gs://bucket
 CREATE EXTERNAL TABLE d.e (x INT64) OPTIONS (format = 'CSV', uris = ['gs://bucket/'])
-  Invalid source URI: gs://bucket/
+  InvalidValue: Invalid source URI: gs://bucket/
 CREATE EXTERNAL TABLE d.e (x INT64) OPTIONS (format = 'CSV', uris = ['gs://bu/a.csv'])
-  Invalid source URI: gs://bu/a.csv
+  InvalidValue: Invalid source URI: gs://bu/a.csv
 CREATE EXTERNAL TABLE d.e (x INT64) OPTIONS (format = 'CSV', uris = ['gs://-bucket/a.csv'])
-  Invalid source URI: gs://-bucket/a.csv
+  InvalidValue: Invalid source URI: gs://-bucket/a.csv
 CREATE EXTERNAL TABLE d.e (x INT64) OPTIONS (format = 'CSV', uris = ['gs://bucket_/a'])
-  Invalid source URI: gs://bucket_/a
+  InvalidValue: Invalid source URI: gs://bucket_/a
 CREATE EXTERNAL TABLE d.e (x INT64) OPTIONS (format = 'CSV', uris = ['gs://bucket./a'])
-  Invalid source URI: gs://bucket./a
+  InvalidValue: Invalid source URI: gs://bucket./a
 CREATE EXTERNAL TABLE d.e (x INT64) OPTIONS (format = 'CSV', uris = ['gs://buc*/a.csv'])
-  Invalid source URI: gs://buc*/a.csv
+  InvalidValue: Invalid source URI: gs://buc*/a.csv
 CREATE EXTERNAL TABLE d.e (x INT64) OPTIONS (format = 'CSV', uris = ['gs://buc ket/a.csv'])
-  Invalid source URI: gs://buc ket/a.csv
+  InvalidValue: Invalid source URI: gs://buc ket/a.csv
 CREATE EXTERNAL TABLE d.e (x INT64) OPTIONS (format = 'CSV', uris = ['gs://bucké/a.csv'])
-  Invalid source URI: gs://bucké/a.csv
+  InvalidValue: Invalid source URI: gs://bucké/a.csv
 CREATE EXTERNAL TABLE d.e (x INT64) OPTIONS (format = 'CSV', uris = [' gs://bucket/a.csv'])
-  Invalid source URI:  gs://bucket/a.csv
+  InvalidValue: Invalid source URI:  gs://bucket/a.csv
 CREATE EXTERNAL TABLE d.e (x INT64) OPTIONS (format = 'CSV', uris = ['http://bucket/a.csv'])
-  Invalid source URI: http://bucket/a.csv
+  InvalidValue: Invalid source URI: http://bucket/a.csv
 CREATE EXTERNAL TABLE d.e (x INT64) OPTIONS (format = 'CSV', uris = ['https://drive.google.com/open?id='])
-  Invalid source URI: https://drive.google.com/open?id=
+  InvalidValue: Invalid source URI: https://drive.google.com/open?id=
 CREATE EXTERNAL TABLE d.e (x INT64) OPTIONS (format = 'CSV', uris = ['https://drive.google.com/file/d/abc/view'])
-  Invalid source URI: https://drive.google.com/file/d/abc/view
+  InvalidValue: Invalid source URI: https://drive.google.com/file/d/abc/view
 CREATE EXTERNAL TABLE d.e (x INT64) OPTIONS (format = 'CSV', uris = ['https://docs.google.com/document/d/abc'])
-  Invalid source URI: https://docs.google.com/document/d/abc
+  InvalidValue: Invalid source URI: https://docs.google.com/document/d/abc
 CREATE EXTERNAL TABLE d.e (x INT64) OPTIONS (format = 'CSV', uris = ['https://storage.googleapis.com/bucket'])
-  Invalid source URI: https://storage.googleapis.com/bucket
+  InvalidValue: Invalid source URI: https://storage.googleapis.com/bucket
 CREATE EXTERNAL TABLE d.e (x INT64) OPTIONS (format = 'CSV', uris = ['https://foo.googleapis.com/abc'])
-  Invalid source URI: https://foo.googleapis.com/abc
+  InvalidValue: Invalid source URI: https://foo.googleapis.com/abc
 CREATE EXTERNAL TABLE d.e (x INT64) OPTIONS (format = 'CSV', uris = ['S3://bucket/a.csv'])
-  Invalid source URI: S3://bucket/a.csv
+  InvalidValue: Invalid source URI: S3://bucket/a.csv
 CREATE EXTERNAL TABLE d.e (x INT64) OPTIONS (format = 'CSV', uris = ['gs://bucket*/a*'])
-  Invalid source URI: gs://bucket*/a*
+  InvalidValue: Invalid source URI: gs://bucket*/a*
 
 # The first URI of the first rule that refuses one is named
 CREATE EXTERNAL TABLE d.e (x INT64) OPTIONS (format = 'CSV', uris = ['gs://bucket/a.csv', 'abc', 'def'])
-  Invalid source URI: abc
+  InvalidValue: Invalid source URI: abc
 CREATE EXTERNAL TABLE d.e (x INT64) OPTIONS (format = 'CSV', uris = ['abc', 'gs://bucket/a*b*.csv'])
-  Using multiple asterisks in Google Cloud Storage source URI is not supported: gs://bucket/a*b*.csv
+  InvalidValue: Using multiple asterisks in Google Cloud Storage source URI is not supported: gs://bucket/a*b*.csv
 CREATE EXTERNAL TABLE d.e (x INT64) OPTIONS (format = 'CSV', uris = ['https://storage.googleapis.com/bucket/a*b*'])
-  Using multiple asterisks in Google Cloud Storage source URI is not supported: https://storage.googleapis.com/bucket/a*b*
+  InvalidValue: Using multiple asterisks in Google Cloud Storage source URI is not supported: https://storage.googleapis.com/bucket/a*b*
 CREATE EXTERNAL TABLE d.e (x INT64) OPTIONS (format = 'CSV', uris = ['abc', 's3://bucket/a.csv'])
   Cannot load AWS S3 files without connection. Please load S3 files using WITH CONNECTION clause.
 CREATE EXTERNAL TABLE d.e (x INT64) OPTIONS (format = 'CSV', uris = ['azure://abc', 's3://bucket/a*b*'])
@@ -568,59 +568,59 @@ CREATE EXTERNAL TABLE d.e (x INT64) OPTIONS (format = 'CSV', uris = ['azure://ab
 
 # Each format has files of its own
 CREATE EXTERNAL TABLE d.e (x INT64) OPTIONS (format = 'GOOGLE_SHEETS', uris = ['gs://bucket/a'])
-  Google Sheets format is only allowed for Google Drive URIs: gs://bucket/a
+  InvalidValue: Google Sheets format is only allowed for Google Drive URIs: gs://bucket/a
 CREATE EXTERNAL TABLE d.e OPTIONS (format = 'DATASTORE_BACKUP', uris = ['abc'])
-  Source URI must be a Google Cloud Storage location: abc
+  InvalidValue: Source URI must be a Google Cloud Storage location: abc
 CREATE EXTERNAL TABLE d.e OPTIONS (object_metadata = 'SIMPLE', uris = ['https://drive.google.com/open?id=abc'])
-  Source URI must be a Google Cloud Storage location: https://drive.google.com/open?id=abc
+  InvalidValue: Source URI must be a Google Cloud Storage location: https://drive.google.com/open?id=abc
 CREATE EXTERNAL TABLE d.e (x INT64) OPTIONS (format = 'DELTA_LAKE', uris = ['https://drive.google.com/open?id=abc'])
-  Invalid Delta Lake parent directory: https://drive.google.com/open?id=abc
+  InvalidValue: Invalid Delta Lake parent directory: https://drive.google.com/open?id=abc
 CREATE EXTERNAL TABLE d.e (x INT64) OPTIONS (format = 'ICEBERG', uris = ['https://drive.google.com/open?id=abc'])
-  Invalid source URI: https://drive.google.com/open?id=abc
+  InvalidValue: Invalid source URI: https://drive.google.com/open?id=abc
 CREATE EXTERNAL TABLE d.e (x INT64) OPTIONS (format = 'ICEBERG', uris = ['gs://bucket/a'])
   Specifying a schema is disallowed for STORAGE_FORMAT_ICEBERG
 
 # The files come after the annotations of the columns and before the schema of the table
 CREATE EXTERNAL TABLE d.e (x INT64 DEFAULT 1) OPTIONS (format = 'CSV', uris = ['abc'])
-  Invalid source URI: abc
+  InvalidValue: Invalid source URI: abc
 CREATE EXTERNAL TABLE d.e (_PARTITION_x STRING) OPTIONS (format = 'CSV', uris = ['abc'])
-  Invalid source URI: abc
+  InvalidValue: Invalid source URI: abc
 CREATE EXTERNAL TABLE d.e (x STRING COLLATE 'und:ci') OPTIONS (format = 'CSV', uris = ['abc'])
-  Invalid source URI: abc
+  InvalidValue: Invalid source URI: abc
 CREATE EXTERNAL TABLE d.e (x INT64) OPTIONS (format = 'JSON', quote = 'a', uris = ['abc'])
   quote option not valid for format JSON.
 
 # LOAD DATA checks its paths before every other option
 LOAD DATA INTO d.n FROM FILES (format = 'CSV', uris = [''])
-  Invalid path: 
+  InvalidValue: Invalid path: 
 LOAD DATA INTO d.n FROM FILES (format = 'CSV', uris = ['gs://bu/a.csv'])
-  Invalid path: gs://bu/a.csv
+  InvalidValue: Invalid path: gs://bu/a.csv
 LOAD DATA INTO d.n FROM FILES (format = 'CSV', uris = ['gs://bucket*'])
-  Invalid path: gs://bucket*
+  InvalidValue: Invalid path: gs://bucket*
 LOAD DATA INTO d.n FROM FILES (format = 'CSV', uris = ['http://bucket/a.csv'])
-  Invalid path: http://bucket/a.csv
+  InvalidValue: Invalid path: http://bucket/a.csv
 LOAD DATA INTO d.n FROM FILES (format = 'CSV', uris = ['azure://a/b'])
-  Invalid path: azure://a/b
+  InvalidValue: Invalid path: azure://a/b
 LOAD DATA INTO d.n FROM FILES (format = 'CSV', uris = ['azure://Account.blob.core.windows.net/c/a'])
-  Invalid path: azure://Account.blob.core.windows.net/c/a
+  InvalidValue: Invalid path: azure://Account.blob.core.windows.net/c/a
 LOAD DATA INTO d.n FROM FILES (format = 'CSV', uris = ['s3://bucket'])
-  Invalid path: s3://bucket
+  InvalidValue: Invalid path: s3://bucket
 LOAD DATA INTO d.n FROM FILES (format = 'CSV', uris = ['s3://bucket/'])
-  Invalid path: s3://bucket/
+  InvalidValue: Invalid path: s3://bucket/
 LOAD DATA INTO d.n FROM FILES (format = 'CSV', uris = ['s3://Bucket/a.csv'])
-  Invalid path: s3://Bucket/a.csv
+  InvalidValue: Invalid path: s3://Bucket/a.csv
 LOAD DATA INTO d.n FROM FILES (format = 'CSV', uris = ['s3://buc_ket/a'])
-  Invalid path: s3://buc_ket/a
+  InvalidValue: Invalid path: s3://buc_ket/a
 LOAD DATA INTO d.n FROM FILES (format = 'CSV', uris = ['S3://bucket/a'])
-  Invalid path: S3://bucket/a
+  InvalidValue: Invalid path: S3://bucket/a
 LOAD DATA INTO d.n FROM FILES (format = 'CSV', uris = ['https://storage.googleapis.com/bucket'])
-  Invalid path: https://storage.googleapis.com/bucket
+  InvalidValue: Invalid path: https://storage.googleapis.com/bucket
 LOAD DATA INTO d.n FROM FILES (format = 'CSV', uris = ['gs://bucket/a.csv', 'abc'], quote = 'ab')
-  Invalid path: abc
+  InvalidValue: Invalid path: abc
 LOAD DATA INTO d.n FROM FILES (format = 'CSV', uris = ['s3://bucket/a.csv', 'abc'])
-  Invalid path: abc
+  InvalidValue: Invalid path: abc
 LOAD DATA INTO d.n (x NOPE) FROM FILES (format = 'CSV', uris = ['abc'])
-  Invalid path: abc
+  InvalidValue: Invalid path: abc
 
 # LOAD DATA reads the files after the other options and before the columns
 LOAD DATA INTO d.n FROM FILES (format = 'CSV', uris = ['gs://bucket'], quote = 'ab')

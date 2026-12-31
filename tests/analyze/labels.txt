@@ -118,9 +118,9 @@ ALTER SCHEMA sq_scratch SET OPTIONS(labels=[('A','b')], max_time_travel_hours=1)
 
 # A schemas short table expiration is reported before created labels and after altered ones
 CREATE SCHEMA zz_lps OPTIONS(labels=[('A','b')], default_table_expiration_days=0.001)
-  Table expiration is less than 3600000ms
+  InvalidValue: Table expiration is less than 3600000ms
 CREATE SCHEMA zz_lps OPTIONS(default_table_expiration_days=0.001, labels=[('A','b')])
-  Table expiration is less than 3600000ms
+  InvalidValue: Table expiration is less than 3600000ms
 ALTER SCHEMA IF EXISTS zz_no_such_ds SET OPTIONS(labels=[('A','b')], default_table_expiration_days=0.001)
   InvalidValue: Label key "A" has invalid characters.
 

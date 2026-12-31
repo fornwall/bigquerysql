@@ -60,7 +60,7 @@ pub(super) fn altered_schema(
 
 fn added_replica(options: &[r::ResolvedOption], values: &mut OptionValueChecker<'_>) -> Result<()> {
     if options.is_empty() {
-        reject!("Invalid REPLICA location ''");
+        return reject_value("Invalid REPLICA location ''");
     }
     let target = OptionTarget::Replica;
     let options = values.check_options(options, &target.into())?;
@@ -74,7 +74,7 @@ fn shortest_table_expiration(options: &OptionValues<'_>) -> Result<()> {
     if let Some(r::Value::Float64(days)) = options.value("default_table_expiration_days")
         && days * MILLISECONDS_PER_DAY < SHORTEST_TABLE_EXPIRATION_MILLISECONDS
     {
-        reject!("Table expiration is less than 3600000ms");
+        return reject_value("Table expiration is less than 3600000ms");
     }
     Ok(())
 }
@@ -84,19 +84,19 @@ fn time_travel(options: &OptionValues<'_>) -> Result<()> {
         return Ok(());
     };
     if !TIME_TRAVEL_HOURS.contains(hours) {
-        reject!(
+        return reject_value(format!(
             "Invalid max_time_travel_hours: The provided value \"{hours}\" is outside the allowed \
              range. Please use a value between \"{}\" and \"{}\", in multiples of \
              {TIME_TRAVEL_HOURS_STEP}.",
             TIME_TRAVEL_HOURS.start(),
             TIME_TRAVEL_HOURS.end()
-        );
+        ));
     }
     if hours % TIME_TRAVEL_HOURS_STEP != 0 {
-        reject!(
+        return reject_value(format!(
             "Invalid max_time_travel_hours: \"{hours}\" has to be multiple of \
              {TIME_TRAVEL_HOURS_STEP}."
-        );
+        ));
     }
     Ok(())
 }

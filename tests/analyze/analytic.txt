@@ -506,7 +506,7 @@ CREATE OR REPLACE TABLE FUNCTION sq_scratch.zz_anz_tf() AS SELECT SUM(x) OVER (O
 ASSERT (SELECT COUNT(*) FROM (SELECT SUM(x) OVER (ORDER BY x ASC NULLS LAST) AS a FROM UNNEST([3, NULL, 1]) x)) > 0
   NULLS LAST not supported with ascending sort order in RANGE clauses of analytic functions.
 CREATE TEMP TABLE zz_anz_tt AS SELECT SUM(x) OVER (ORDER BY x ASC NULLS LAST) AS a FROM UNNEST([3, NULL, 1]) x
-  Use of CREATE TEMPORARY TABLE requires a script or session
+  InvalidValue: Use of CREATE TEMPORARY TABLE requires a script or session
 # The referenced table's primary key is checked before this rule.
 CREATE TABLE sq_scratch.zz_anz_ctas (a INT64, b INT64, FOREIGN KEY (b) REFERENCES sq_scratch.gt_person(id) NOT ENFORCED) AS SELECT SUM(x) OVER (ORDER BY x ASC NULLS LAST) AS a, 1 AS b FROM UNNEST([3, NULL, 1]) x
   Table sq_scratch.gt_person does not have Primary Key constraints

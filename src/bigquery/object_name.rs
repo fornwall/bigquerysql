@@ -297,10 +297,10 @@ pub fn target_error(statement: &Statement, in_script_or_session: bool) -> Option
         return None;
     }
     if role == PathRole::CreatedTemporary && !in_script_or_session {
-        return Some(invalid!(
+        return Some(Error::invalid_value(format!(
             "Use of CREATE TEMPORARY {} requires a script or session",
             kind.noun().to_upper()
-        ));
+        )));
     }
     // The dataset of a table or a model is looked up, or refused by analysis if that creates it.
     if matches!(kind, ObjectKind::Routine | ObjectKind::PropertyGraph) && is_session_path(path) {

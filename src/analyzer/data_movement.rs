@@ -113,7 +113,7 @@ impl Analyzer<'_> {
         }
         let uris = files.uris();
         if let Some(error) = uris.iter().find_map(|uri| load_data_path_error(uri)) {
-            reject!("{error}");
+            return Err(Error::invalid_value(error));
         }
         files
             .check(

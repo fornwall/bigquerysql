@@ -45,7 +45,7 @@ pub(super) fn source_uris(
 ) -> Result<()> {
     let format = files.format().unwrap_or_default();
     let has_connection = create.base.connection.is_some();
-    reject_if(external_table_error(&files.uris(), format, has_connection))
+    external_table_error(&files.uris(), format, has_connection).map_or(Ok(()), Err)
 }
 
 /// Refuses a schema where the format has its own, and columns that an external table cannot have.

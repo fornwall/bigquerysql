@@ -514,7 +514,7 @@ CREATE MODEL sq_scratch.zz_aid_m OPTIONS(model_type='linear_reg', input_label_co
 CREATE MATERIALIZED VIEW sq_scratch.zz_aid_mv AS SELECT ARRAY_IS_DISTINCT(CAST(NULL AS ARRAY<FLOAT64>)) AS b, COUNT(*) AS c FROM sq_scratch.gt_person GROUP BY 1
   Type ARRAY<DOUBLE> is not supported by ARRAY_IS_DISTINCT function.
 CREATE TEMP TABLE zz_aid_tt AS SELECT ARRAY_IS_DISTINCT(CAST(NULL AS ARRAY<FLOAT64>)) AS b
-  Use of CREATE TEMPORARY TABLE requires a script or session
+  InvalidValue: Use of CREATE TEMPORARY TABLE requires a script or session
 # The referenced table's primary key is checked before this rule.
 CREATE TABLE sq_scratch.zz_aid_fk2 (a INT64, b BOOL, FOREIGN KEY (a) REFERENCES sq_scratch.gt_person(id) NOT ENFORCED) AS SELECT 1 AS a, ARRAY_IS_DISTINCT(CAST(NULL AS ARRAY<FLOAT64>)) AS b
   Table sq_scratch.gt_person does not have Primary Key constraints

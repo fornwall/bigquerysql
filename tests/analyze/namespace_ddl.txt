@@ -386,7 +386,7 @@ ALTER SCHEMA sq_scratch ADD REPLICA IF NOT EXISTS r OPTIONS(LOCATION='us-east1')
 ALTER SCHEMA sq_scratch DROP REPLICA IF EXISTS r, DROP REPLICA IF EXISTS s
 ALTER SCHEMA sq_scratch ADD REPLICA r OPTIONS(location=UPPER('eu'))
 ALTER SCHEMA sq_scratch ADD REPLICA r
-  Invalid REPLICA location ''
+  InvalidValue: Invalid REPLICA location ''
 ALTER SCHEMA sq_scratch ADD REPLICA r OPTIONS(location='')
   REPLICA OPTION 'location' cannot be set to NULL or empty.
 ALTER SCHEMA sq_scratch ADD REPLICA r OPTIONS(location=NULL)

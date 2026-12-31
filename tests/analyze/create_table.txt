@@ -381,7 +381,7 @@ CREATE OR REPLACE TABLE sq_scratch.t1 (x NUMERIC NOT NULL OPTIONS(rounding_mode=
 
 # A lone temp table wants a script or session and says so without a position
 CREATE OR REPLACE TEMP TABLE t1 (x INT64 NOT NULL OPTIONS(rounding_mode='ROUND_HALF_EVEN')) OPTIONS(description='q')
-  Use of CREATE TEMPORARY TABLE requires a script or session
+  InvalidValue: Use of CREATE TEMPORARY TABLE requires a script or session
 
 # A created table may not name the session dataset
 CREATE TABLE _SESSION.t1 (x INT64)

@@ -1,5 +1,6 @@
 //! The URIs of the files that `LOAD DATA` and `CREATE EXTERNAL TABLE` read.
 
+use crate::Error;
 use crate::ascii::AsciiCase as _;
 use crate::bigquery::file_options::OBJECT_TABLE_FORMAT;
 
@@ -127,15 +128,15 @@ pub(crate) fn external_table_error(
     uris: &[&str],
     format: &str,
     has_connection: bool,
-) -> Option<String> {
+) -> Option<Error> {
     let mut errors = uris.iter().filter_map(|uri| without_connection(uri));
     if let Some(error) = errors.next() {
-        return (!has_connection).then_some(error);
+        return (!has_connection).then(|| invalid!("{error}"));
     }
     if let Some(uri) = (uris.iter()).find(|uri| object(uri).is_some_and(has_wildcards)) {
-        return Some(format!(
+        return Some(Error::invalid_value(format!(
             "Using multiple asterisks in Google Cloud Storage source URI is not supported: {uri}"
-        ));
+        )));
     }
     let is_drive = |uri: &str| FileUri::parse(uri) == Some(FileUri::Drive);
     let is_object = |uri: &str| object(uri).is_some();
@@ -161,5 +162,5 @@ pub(crate) fn external_table_error(
             "Invalid source URI",
         ),
     };
-    refused.map(|uri| format!("{reason}: {uri}"))
+    refused.map(|uri| Error::invalid_value(format!("{reason}: {uri}")))
 }

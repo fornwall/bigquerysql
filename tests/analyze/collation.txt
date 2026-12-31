@@ -4,9 +4,9 @@ SELECT x, ROW_NUMBER() OVER (ORDER BY x COLLATE 'und:ci') FROM UNNEST(['a']) AS 
 
 # A temp table outside a script is rejected before its collation
 CREATE TEMP TABLE zz_tmp (x STRING COLLATE 'binary')
-  Use of CREATE TEMPORARY TABLE requires a script or session
+  InvalidValue: Use of CREATE TEMPORARY TABLE requires a script or session
 CREATE TEMP TABLE zz_tmp AS SELECT COLLATE('a','binary') AS x
-  Use of CREATE TEMPORARY TABLE requires a script or session
+  InvalidValue: Use of CREATE TEMPORARY TABLE requires a script or session
 
 # BigQuery collation specs are the empty one and und ci
 CREATE TABLE tt (x STRING COLLATE '')
