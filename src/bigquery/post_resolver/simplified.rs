@@ -376,7 +376,7 @@ impl<'a> Simplifier<'a> {
         self.narrows |= self.may_reject_nulls(node);
         self.row_drops += usize::from(match node {
             Node::ComputedColumn(r::ComputedColumn { column, expr }) => {
-                let mut simplified = self.simplify(expr, inside_expression(ancestors));
+                let mut simplified = self.simplify(expr, true);
                 // Only a projection's expression replaces the column.
                 if simplified.varies()
                     && matches!(ancestors.last(), Some(Node::Scan(scan)) if !matches!(scan, r::Scan::Project(_)))
@@ -567,8 +567,8 @@ impl<'a> Simplifier<'a> {
         })
     }
 
-    /// What is left of `expr`. `inside_expression` is whether `expr` is in a subquery or a `WITH`
-    /// expression, or BigQuery reads it after replacing its columns.
+    /// What is left of `expr`. `inside_expression` is whether BigQuery reads `expr` after replacing its
+    /// columns, as it does in a subquery, a `WITH` expression and what an inner query computes.
     fn simplify<'e>(&self, expr: &'e r::Expr, inside_expression: bool) -> Simplified<'e>
     where
         'a: 'e,
