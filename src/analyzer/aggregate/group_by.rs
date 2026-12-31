@@ -295,7 +295,8 @@ impl Analyzer<'_> {
         }
 
         let aggregation = self.aggregation();
-        let existing = if !from_grouping_set {
+        // A select item that is no field path has a key of its own, whatever other key it equals.
+        let existing = if !from_grouping_set || selected.is_some() {
             aggregation.field_path_key(&key)
         } else if select_list.is_some() {
             aggregation.expression_key(&key)

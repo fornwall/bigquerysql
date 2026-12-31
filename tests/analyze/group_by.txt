@@ -43,6 +43,8 @@ SELECT x+1 AS x1, GROUPING(x+1) FROM t GROUP BY GROUPING SETS(1, x+1, x1) ORDER 
   tree: output_column=$grouping_call.$grouping_call1
 SELECT x+1 AS x1, GROUPING(x+1) FROM t GROUP BY ROLLUP(1, x+1, label) ORDER BY GROUPING(x+1)
   tree: output_column=$grouping_call.$grouping_call1
+SELECT x+1 AS a, x+1 AS b, x+1 AS c FROM t GROUP BY CUBE(a, b) ORDER BY a
+  SELECT list expression references column x which is neither grouped nor aggregated at [1:28]
 SELECT x+1 AS x1, GROUPING(x+1) FROM t GROUP BY CUBE(1, x1, label) ORDER BY GROUPING(x1)
   tree: output_column=$grouping_call.$grouping_call1
 SELECT x+1 AS x1, GROUPING(x+2) FROM t GROUP BY 1 ORDER BY x1
