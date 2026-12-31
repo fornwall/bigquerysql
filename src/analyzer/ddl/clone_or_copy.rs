@@ -29,10 +29,8 @@ impl Analyzer<'_> {
             let predicate = self.resolve_expr_in("WHERE clause", &where_clause.expr, &scope)?;
             self.coerce_to_bool(predicate, "WHERE clause", where_clause.expr.span())?;
             let clause = source.keyword();
-            self.deferred_errors.defer(
-                Before::Query,
-                invalid!("CREATE TABLE {clause} from partition not supported"),
-            );
+            let error = invalid!("CREATE TABLE {clause} from partition not supported");
+            self.deferred_errors.defer(Before::Query, error);
         }
         Ok(Box::new(table_scan))
     }
@@ -64,6 +62,7 @@ pub(super) fn reject_conflicting_sources(stmt: &ast::CreateTableStatement) -> Re
     let Some(source) = stmt.clone_or_copy_source() else {
         return Ok(());
     };
+    let source = source.keyword();
     for (span, clause) in [
         (stmt.query.as_ref().map(|q| q.span), "AS SELECT"),
         (stmt.partition_by.as_ref().map(|p| p.span), "PARTITION BY"),
@@ -72,8 +71,7 @@ pub(super) fn reject_conflicting_sources(stmt: &ast::CreateTableStatement) -> Re
         if span.is_some() {
             reject!(
                 span,
-                "CREATE TABLE {} cannot be used together with {clause}",
-                source.keyword()
+                "CREATE TABLE {source} cannot be used together with {clause}"
             );
         }
     }

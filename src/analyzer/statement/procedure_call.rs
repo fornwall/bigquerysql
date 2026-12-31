@@ -77,9 +77,8 @@ impl Analyzer<'_> {
         } = argument;
         let expr = argument_value(written);
         let Some(target) = &parameter.ty else {
-            return Err(Error::unsupported(
-                "calling a procedure with an ANY TYPE parameter",
-            ));
+            let what = "calling a procedure with an ANY TYPE parameter";
+            return Err(Error::unsupported(what));
         };
         let variable = variable_name(expr);
         let in_step = |error: Error| error.in_a_script_step_at(expr.span());
@@ -114,13 +113,12 @@ fn output_variable(
         Some(AnalysisKind::NameNotFound) => invalid!(span, "Undeclared variable: {name}"),
         _ => error,
     })?;
-    if !type_is_assignable(target, variable.ty()) {
+    let (argument, ty) = (&parameter.name, variable.ty());
+    if !type_is_assignable(target, ty) {
         reject!(
             span,
-            "Variable {name} cannot be passed as output argument {}, for argument type {target:#} cannot \
-             be coerced to variable type {} when procedure exits",
-            parameter.name,
-            variable.ty().short_type_name()
+            "Variable {name} cannot be passed as output argument {argument}, for argument type \
+             {target:#} cannot be coerced to variable type {ty:#} when procedure exits"
         );
     }
     Ok(variable)
@@ -210,11 +208,11 @@ fn check_output_arguments(arguments: &[BoundArgument<'_>]) -> Result<()> {
 }
 
 fn argument_count_error(ast: &ast::CallStatement, expected: &dyn std::fmt::Display) -> Error {
+    let (name, count) = (ast.name.to_sql(), ast.args.len());
+    let at = ast.name.span;
     invalid!(
-        ast.name.span,
-        "Procedure {} expects {expected} argument(s), {} provided",
-        ast.name.to_sql(),
-        ast.args.len()
+        at,
+        "Procedure {name} expects {expected} argument(s), {count} provided"
     )
 }
 
@@ -230,5 +228,5 @@ fn argument_expression(argument: &ast::TvfArgument) -> Result<&ast::Expr> {
     reject!(
         argument.span,
         "{kind} typed procedure argument is not supported"
-    );
+    )
 }

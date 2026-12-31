@@ -9,39 +9,34 @@ impl Analyzer<'_> {
         let Some(name) = &stmt.name else {
             reject!("Missing policy id");
         };
-        let statement = if stmt.has_access_keyword {
-            "CREATE ROW ACCESS POLICY"
+        let access = if stmt.has_access_keyword {
+            "ACCESS "
         } else {
-            "CREATE ROW POLICY"
+            ""
         };
-        let create_mode = create_mode(stmt.span, stmt.head, statement)?;
+        let statement = format!("CREATE ROW {access}POLICY");
+        let create_mode = create_mode(stmt.span, stmt.head, &statement)?;
         reject_policy_syntax_mismatch(stmt)?;
 
         let predicate = &stmt.filter_using.predicate;
-        let (table_scan, target_scope) = self.scan_table_operand(&stmt.target, None)?;
-        let resolved = self.resolve_expr_in(
-            "CREATE ROW ACCESS POLICY statement",
-            predicate,
-            &target_scope,
-        )?;
+        let (table_scan, scope) = self.scan_table_operand(&stmt.target, None)?;
+        let clause = "CREATE ROW ACCESS POLICY statement";
+        let resolved = self.resolve_expr_in(clause, predicate, &scope)?;
         let predicate_expr = self.coerce_to_bool(resolved, "USING clause", predicate.span())?;
-        let predicate_str = expression_sql(self.src, predicate);
         let grantee_expr_list = match &stmt.grant_to {
             Some(grant_to) => self.resolve_grantees(&grant_to.grantees)?,
             None => Vec::new(),
         };
-
-        Ok(r::Statement::CreateRowAccessPolicy(
-            r::CreateRowAccessPolicyStmt {
-                create_mode,
-                name: policy_name(name),
-                target_name_path: identifier_vector(&stmt.target),
-                grantee_expr_list,
-                table_scan,
-                predicate: predicate_expr,
-                predicate_str,
-            },
-        ))
+        let statement = r::CreateRowAccessPolicyStmt {
+            create_mode,
+            name: policy_name(name),
+            target_name_path: identifier_vector(&stmt.target),
+            grantee_expr_list,
+            table_scan,
+            predicate: predicate_expr,
+            predicate_str: expression_sql(self.src, predicate),
+        };
+        Ok(r::Statement::CreateRowAccessPolicy(statement))
     }
 }
 
@@ -90,11 +85,10 @@ pub(crate) fn resolve_drop_all_row_access_policies(
     if !stmt.has_access_keyword {
         return Err(missing_access_keyword(stmt.span));
     }
-    Ok(r::Statement::DropRowAccessPolicy(
-        r::DropRowAccessPolicyStmt {
-            is_if_exists: false,
-            name: None,
-            target_name_path: identifier_vector(&stmt.target),
-        },
-    ))
+    let statement = r::DropRowAccessPolicyStmt {
+        is_if_exists: false,
+        name: None,
+        target_name_path: identifier_vector(&stmt.target),
+    };
+    Ok(r::Statement::DropRowAccessPolicy(statement))
 }

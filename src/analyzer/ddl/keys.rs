@@ -65,21 +65,17 @@ impl Analyzer<'_> {
             if columns.is_empty() {
                 continue;
             }
-            column_offset_list.push(column_offset(columns, name).ok_or_else(|| {
-                not_found!(
-                    at,
-                    "Unsupported primary key column {name} either does not exist or is a \
-                     pseudocolumn"
-                )
-            })?);
+            let Some(offset) = column_offset(columns, name) else {
+                return Err(unsupported_key_column("primary", name, at));
+            };
+            column_offset_list.push(offset);
         }
         let options =
             self.resolve_options_list(pk.options.as_ref(), OptionTarget::TableConstraint)?;
         self.defer_primary_key_error(pk.enforced, !options.is_empty());
         if pk.constraint_name.is_some() {
-            let message = "Named primary key constraint is not supported.";
-            self.deferred_errors
-                .defer(Before::Names, Error::invalid_value(message));
+            let error = Error::invalid_value("Named primary key constraint is not supported.");
+            self.deferred_errors.defer(Before::Names, error);
         }
         Ok(r::PrimaryKey {
             column_offset_list,
@@ -146,20 +142,17 @@ impl Analyzer<'_> {
                         else {
                             continue;
                         };
+                        let at = reference.columns.span;
                         if reference.columns.len() != 1 {
                             reject!(
-                                reference.columns.span,
+                                at,
                                 "Foreign key definition must include exactly one column name"
                             );
                         }
-                        let key = self.resolve_foreign_key(
-                            constraint_name.as_ref(),
-                            std::slice::from_ref(&column.name),
-                            reference,
-                            None,
-                            columns,
-                        )?;
-                        resolved.push((key, constraint_name.as_ref(), *span));
+                        let name = constraint_name.as_ref();
+                        let from = std::slice::from_ref(&column.name);
+                        let key = self.resolve_foreign_key(name, from, reference, None, columns)?;
+                        resolved.push((key, name, *span));
                     }
                 }
             }
@@ -200,7 +193,7 @@ impl Analyzer<'_> {
         let referenced = &reference.columns;
         if referencing.len() != referenced.len() {
             reject!(
-                reference.columns.span,
+                referenced.span,
                 "Number of foreign columns does not match the number of referenced columns"
             );
         }
@@ -227,11 +220,7 @@ impl Analyzer<'_> {
                 reject!(to_span, "Duplicate referenced column name");
             }
             let Some(offset) = column_offset(columns, from) else {
-                return Err(not_found!(
-                    from_span,
-                    "Unsupported foreign key column {from} either does not exist or is a \
-                     pseudocolumn"
-                ));
+                return Err(unsupported_key_column("foreign", from, from_span));
             };
             let (name, referencing_type) = columns[offset];
             key.referencing_column_offset_list.push(offset);
@@ -239,17 +228,16 @@ impl Analyzer<'_> {
 
             let is_named = |at: &usize| table.columns[*at].name.eq_ignore_case(to);
             let mut matches = (0..table.columns.len()).filter(is_named);
-            let referenced_offset = match (matches.next(), matches.next()) {
-                (Some(offset), None) => offset,
-                (Some(_), Some(_)) => reject!(
+            let Some(referenced_offset) = matches.next() else {
+                let message = format!("Column name {to} not found in {table_name}");
+                return Err(not_found!(to_span, "{message}"));
+            };
+            if matches.next().is_some() {
+                reject!(
                     to_span,
                     "Column name {to} found more than once in {table_name}"
-                ),
-                (None, _) => {
-                    let message = format!("Column name {to} not found in {table_name}");
-                    return Err(not_found!(to_span, "{message}"));
-                }
-            };
+                );
+            }
             key.referenced_column_offset_list.push(referenced_offset);
 
             let referenced_type = &table.columns[referenced_offset].ty;
@@ -288,23 +276,27 @@ fn unreferenced_primary_key(key: &r::ForeignKey) -> Option<Error> {
             "Table {table} does not have Primary Key constraints"
         ));
     }
-    if referenced.len() != primary.len() {
+    let [count, keys] = [referenced.len(), primary.len()];
+    if count != keys {
+        let [s, keys_s] = [count, keys].map(plural);
         return Some(invalid!(
-            "{name} references {} column{}, but the referenced table {table} has {} primary key{}",
-            referenced.len(),
-            plural(referenced.len()),
-            primary.len(),
-            plural(primary.len())
+            "{name} references {count} column{s}, but the referenced table {table} has {keys} \
+             primary key{keys_s}"
         ));
     }
-    let other = referenced.iter().find(|offset| !primary.contains(offset));
-    other.map(|&offset| {
-        invalid!(
-            "{name} references the column {} but it is not a Primary Key column in the table \
-             {table}",
-            columns[offset].name
-        )
-    })
+    let other = referenced.iter().find(|offset| !primary.contains(offset))?;
+    let column = &columns[*other].name;
+    Some(invalid!(
+        "{name} references the column {column} but it is not a Primary Key column in the table \
+         {table}"
+    ))
+}
+
+fn unsupported_key_column(key: &str, name: &str, at: Span) -> Error {
+    not_found!(
+        at,
+        "Unsupported {key} key column {name} either does not exist or is a pseudocolumn"
+    )
 }
 
 /// Where the last of `columns` with this name is.

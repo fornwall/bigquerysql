@@ -50,15 +50,14 @@ impl Analyzer<'_> {
             .transpose()?;
         let option_list =
             self.resolve_options_list(Some(&stmt.options), OptionTarget::ExternalSchema)?;
-        Ok(r::Statement::CreateExternalSchema(
-            r::CreateExternalSchemaStmt {
-                name_path: identifier_vector(&stmt.name),
-                is_temp,
-                create_mode,
-                connection,
-                option_list,
-            },
-        ))
+        let statement = r::CreateExternalSchemaStmt {
+            name_path: identifier_vector(&stmt.name),
+            is_temp,
+            create_mode,
+            connection,
+            option_list,
+        };
+        Ok(r::Statement::CreateExternalSchema(statement))
     }
 
     pub(crate) fn resolve_undrop(&mut self, stmt: &ast::UndropStatement) -> Result<r::Statement> {

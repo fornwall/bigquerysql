@@ -46,9 +46,7 @@ pub(super) fn literal_debug_string(value: &r::Value, ty: &Type) -> String {
         V::Range(range) => range.sql_text(0, 0),
         V::DatePart(part) => part.name().to_owned(),
         V::Enum(value) => match ty {
-            Type::Enum(ty) => ty
-                .find_name(*value)
-                .map_or_else(|| value.to_string(), str::to_owned),
+            Type::Enum(ty) if let Some(name) = ty.find_name(*value) => name.to_owned(),
             _ => value.to_string(),
         },
     }
@@ -64,12 +62,11 @@ fn literal_double_debug_string(value: f64) -> String {
     let scientific = format!("{value:e}");
     let (mantissa, exponent) = scientific
         .split_once('e')
-        .expect("scientific notation carries an exponent");
-    let (sign, digits) = match exponent.strip_prefix('-') {
-        Some(digits) => ('-', digits),
-        None => ('+', exponent),
-    };
-    format!("{mantissa}e{sign}{digits:0>2}")
+        .expect("`{:e}` writes an exponent");
+    match exponent.strip_prefix('-') {
+        Some(digits) => format!("{mantissa}e-{digits:0>2}"),
+        None => format!("{mantissa}e+{exponent:0>2}"),
+    }
 }
 
 /// What converting a literal reads besides its value.

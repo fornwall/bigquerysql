@@ -11,30 +11,26 @@ fn reject_entity_alter_action(entity: &Entity, action: &ast::AlterAction) -> Res
     {
         reject!(*span, "ALTER SET AS requires JSON or TEXT body literal");
     }
+    use AlterActions::*;
     let alter_actions = entity.alter_actions;
     let allowed = match action {
-        ast::AlterAction::SetOptions { .. } => alter_actions != AlterActions::OnlySetAs,
-        ast::AlterAction::SetAs { .. } => matches!(
-            alter_actions,
-            AlterActions::OnlySetAs | AlterActions::SetOptionsOrSetAs
-        ),
-        ast::AlterAction::SetCondition { .. } => alter_actions == AlterActions::DataPolicy,
+        ast::AlterAction::SetOptions { .. } => alter_actions != OnlySetAs,
+        ast::AlterAction::SetAs { .. } => matches!(alter_actions, OnlySetAs | SetOptionsOrSetAs),
+        ast::AlterAction::SetCondition { .. } => alter_actions == DataPolicy,
         _ => false,
     };
     if allowed {
         return Ok(());
     }
-    let restriction = match alter_actions {
-        AlterActions::OnlySetOptions => "only supports SET OPTIONS operation".to_string(),
-        AlterActions::OnlySetAs => "only supports SET AS operation".to_string(),
-        AlterActions::SetOptionsOrSetAs
-        | AlterActions::DataPolicy
-        | AlterActions::ExactlyOneSetOptions => {
-            format!("does not support {}", alter::action_name(action))
+    let (at, name) = (action.span(), entity.sql);
+    match alter_actions {
+        OnlySetOptions => reject!(at, "ALTER {name} only supports SET OPTIONS operation"),
+        OnlySetAs => reject!(at, "ALTER {name} only supports SET AS operation"),
+        SetOptionsOrSetAs | DataPolicy | ExactlyOneSetOptions => {
+            let action = alter::action_name(action);
+            reject!(at, "ALTER {name} does not support {action}")
         }
-    };
-    let name = entity.sql;
-    Err(invalid!(action.span(), "ALTER {name} {restriction}"))
+    }
 }
 
 impl Analyzer<'_> {
@@ -44,30 +40,30 @@ impl Analyzer<'_> {
     ) -> Result<r::Statement> {
         let entity = entity_of(&stmt.entity_type);
         entity.check_statement("CREATE", stmt.span)?;
-        let statement = format!("CREATE {}", stmt.entity_type.name);
+        let entity_type = &stmt.entity_type.name;
+        let statement = format!("CREATE {entity_type}");
         let create_mode = create_mode(stmt.span, stmt.head, &statement)?;
         if is_temp(stmt.span, stmt.head, &statement)? {
-            let entity = &stmt.entity_type.name;
-            reject!(stmt.span, "CREATE TEMP {entity} is not supported");
+            reject!(stmt.span, "CREATE TEMP {entity_type} is not supported");
         }
-        let body = (stmt.body.as_ref())
+        let body = stmt.body.as_ref();
+        let body = body
             .map(|body| self.resolve_entity_body(body))
             .transpose()?;
+        let option_list =
+            self.resolve_options_list(stmt.options.as_ref(), entity.create_options)?;
+        let no_parameters = "Query parameters cannot be used inside WITH CONDITION expression of \
+                             CREATE DATA_POLICY statement";
+        let condition = (stmt.with_condition.as_ref()).map(|clause| {
+            self.resolve_data_policy_condition(&clause.expr, "WITH CONDITION", no_parameters)
+        });
         Ok(r::Statement::CreateEntity(r::CreateEntityStmt {
             name_path: identifier_vector(&stmt.name),
             create_mode,
-            entity_type: stmt.entity_type.name.to_string(),
+            entity_type: entity_type.to_string(),
             body,
-            option_list: self.resolve_options_list(stmt.options.as_ref(), entity.create_options)?,
-            condition: match &stmt.with_condition {
-                Some(clause) => Some(self.resolve_data_policy_condition(
-                    &clause.expr,
-                    "WITH CONDITION",
-                    "Query parameters cannot be used inside WITH CONDITION expression of CREATE \
-                     DATA_POLICY statement",
-                )?),
-                None => None,
-            },
+            option_list,
+            condition: condition.transpose()?,
         }))
     }
 
@@ -106,23 +102,21 @@ impl Analyzer<'_> {
         stmt: &ast::AlterEntityStatement,
     ) -> Result<r::Statement> {
         let entity = entity_of(&stmt.entity_type);
-        let actions = &stmt.actions;
+        let (name, actions) = (entity.sql, &stmt.actions);
         if entity.alter_actions == AlterActions::ExactlyOneSetOptions
             && !matches!(actions[..], [ast::AlterAction::SetOptions { .. }])
         {
             reject!(
                 stmt.span,
-                "ALTER {} statements accept and require exactly one action which must be SET \
+                "ALTER {name} statements accept and require exactly one action which must be SET \
                  OPTIONS. A single SET OPTIONS action may contain multiple comma-delimited option \
-                 assignments.",
-                entity.sql
+                 assignments."
             );
         }
         if stmt.name.is_none() && entity.alter_requires_name() {
             reject!(
-                stmt.actions.span,
-                "ALTER {} statements require a path expression.",
-                entity.sql
+                actions.span,
+                "ALTER {name} statements require a path expression."
             );
         }
         for action in actions {
