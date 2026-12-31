@@ -135,18 +135,6 @@ pub use crate::function::{
 /// # Ok::<(), bigquerysql::Error>(())
 /// ```
 pub trait Catalog {
-    /// Computes the output columns of an `EXTERNAL_QUERY` call from its connection, query and
-    /// options arguments. The default returns `NotFound`, which analysis reports as
-    /// unsupported.
-    fn resolve_external_query(
-        &self,
-        _connection_id: &Expr,
-        _query: &Expr,
-        _options: Option<&Expr>,
-    ) -> Result<Vec<Column>, CatalogError> {
-        Err(CatalogError::NotFound)
-    }
-
     /// Looks up a table-valued function by its identifier path.
     fn find_table_valued_function(
         &self,

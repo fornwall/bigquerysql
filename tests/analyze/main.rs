@@ -18,7 +18,6 @@ mod dml;
 mod dml_writability;
 mod dot_star;
 mod expr_subquery_and_constructor;
-mod external_query_catalog;
 mod from_clause;
 mod function_call;
 mod generated_column;

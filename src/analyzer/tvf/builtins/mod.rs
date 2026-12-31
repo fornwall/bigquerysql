@@ -7,7 +7,6 @@ use crate::catalog::PropertyGraph;
 use crate::resolved::TableValuedFunctionIdentity as Identity;
 
 mod external_object_transform;
-mod external_query;
 mod gap_fill;
 mod graph_expand;
 mod history;
@@ -41,7 +40,9 @@ impl Analyzer<'_> {
         let graph = match name {
             _ if declared.is_empty() => return Err(unsupported(name)),
             "EXTERNAL_QUERY" => {
-                external_query::check_connection(self, tvf)?;
+                if let Some(connection) = self.constant_string_argument(tvf)? {
+                    connection::check_name(&connection)?;
+                }
                 None
             }
             "GRAPH_EXPAND" => self.graph_to_expand(tvf)?,
@@ -53,36 +54,30 @@ impl Analyzer<'_> {
             declared: &declared,
             arguments: &arguments,
         };
-        let (identity, result_schema) = self
-            .builtin_tvf_result(call, graph.as_deref())
-            .map_err(|error| invalid_tvf(tvf, error))?;
+        let (identity, result_schema) =
+            result(call, graph.as_deref()).map_err(|error| invalid_tvf(tvf, error))?;
         Ok(ResolvedTvfCall {
             identity,
             arguments,
             result_schema,
         })
     }
+}
 
-    fn builtin_tvf_result(
-        &self,
-        call: Call<'_>,
-        graph: Option<&PropertyGraph>,
-    ) -> Result<(Identity, Vec<Column>)> {
-        let columns = match call.name {
-            "APPENDS" | "CHANGES" => history::resolve(call)?,
-            "EXTERNAL_OBJECT_TRANSFORM" => external_object_transform::resolve(call)?,
-            "EXTERNAL_QUERY" => external_query::resolve(self, call)?,
-            "GAP_FILL" => return gap_fill::resolve(call),
-            "GRAPH_EXPAND" => return graph_expand::resolve(call, graph),
-            "RANGE_SESSIONIZE" => return range_sessionize::resolve(call),
-            "VECTOR_SEARCH" => vector_search::resolve(call)?,
-            _ => match call.arguments.first() {
-                Some(r::TvfArgument::Model(model)) => model::result(call, model)?,
-                _ => table::result(call)?,
-            },
-        };
-        Ok((Identity::Builtin(call.name), columns))
-    }
+fn result(call: Call<'_>, graph: Option<&PropertyGraph>) -> Result<(Identity, Vec<Column>)> {
+    let columns = match call.name {
+        "APPENDS" | "CHANGES" => history::resolve(call)?,
+        "EXTERNAL_OBJECT_TRANSFORM" => external_object_transform::resolve(call)?,
+        "GAP_FILL" => return gap_fill::resolve(call),
+        "GRAPH_EXPAND" => return graph_expand::resolve(call, graph),
+        "RANGE_SESSIONIZE" => return range_sessionize::resolve(call),
+        "VECTOR_SEARCH" => vector_search::resolve(call)?,
+        _ => match call.arguments.first() {
+            Some(r::TvfArgument::Model(model)) => model::result(call, model)?,
+            _ => table::result(call)?,
+        },
+    };
+    Ok((Identity::Builtin(call.name), columns))
 }
 
 /// Refuses what BigQuery refuses in a call of one of its own functions only once it plans the

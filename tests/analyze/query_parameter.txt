@@ -23,6 +23,17 @@ default: SELECT x FROM t WHERE x = ?
 ?…: SELECT @p
   Named parameters are not supported at [1:8]
 
+# A parameter is checked as the connection of EXTERNAL_QUERY before it is resolved
+# Measured on BigQuery.
+?INT64: SELECT * FROM EXTERNAL_QUERY(?, nosuch)
+  Unexpected TVF argument, query parameter `#1` should be of type STRING at [1:30]
+?STRING: SELECT ?, * FROM EXTERNAL_QUERY(?, 'q')
+  Unexpected TVF argument, query parameter `#2` not found at [1:33]
+?…: SELECT * FROM EXTERNAL_QUERY(?, 'q')
+  Positional parameters are not supported at [1:30]
+@connection STRING, query STRING: SELECT * FROM EXTERNAL_QUERY(@connection, @query)
+  unsupported: table function EXTERNAL_QUERY
+
 # A string parameter casts into a temporal slot
 @p STRING: SELECT ARRAY<DATE>[@p]
   tree: FunctionCall($make_array, args=[Cast(Parameter(@p, STRING), DATE)], ARRAY<DATE>)
