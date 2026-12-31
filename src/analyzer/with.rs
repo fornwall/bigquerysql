@@ -212,9 +212,13 @@ impl Analyzer<'_> {
                 "Recursive reference is not allowed in non-recursive UNION term"
             );
         }
-        let mut names = HashMap::default();
-        for named in subquery.namelist.iter() {
-            names.get_or_insert_with(named.column.id, || &named.name);
+        let column_ids = subquery.column_list.iter().map(|old| old.id);
+        let positions: HashMap<usize, usize> = column_ids.zip(0..).collect();
+        let mut names = Vec::from_iter(subquery.column_list.iter().map(|old| &old.name));
+        for named in subquery.namelist.iter().rev() {
+            if let Some(&at) = positions.get(&named.column.id) {
+                names[at] = &named.name;
+            }
         }
         let producer: Arc<str> = subquery.unique_alias.as_str().into();
         let first_id = self.next_column_id;
@@ -225,19 +229,17 @@ impl Analyzer<'_> {
                 r::ResolvedColumn::new_with_collation(
                     id,
                     Arc::clone(&producer),
-                    (*names.get(&old.id).unwrap_or(&&old.name)).clone(),
+                    Arc::clone(names[*positions.get(&old.id).expect("a listed column")]),
                     old.ty.clone(),
                     old.collation.clone(),
                 )
             })
             .collect();
         self.recorded_column_access.extend(&columns);
-        let column_ids = subquery.column_list.iter().map(|old| old.id);
-        let renewed: HashMap<usize, &r::ResolvedColumn> = column_ids.zip(&columns).collect();
         let is_value_table = subquery.namelist.is_value_table();
         let namelist = shared_names(subquery.namelist.iter().map(|named| {
-            let column = renewed.get(&named.column.id).copied();
-            let column = column.unwrap_or(&named.column).clone();
+            let position = positions.get(&named.column.id);
+            let column = position.map_or(&named.column, |&at| &columns[at]).clone();
             if is_value_table {
                 named.with_column(column)
             } else {

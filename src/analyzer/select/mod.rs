@@ -538,10 +538,9 @@ impl Analyzer<'_> {
         {
             self.literal_column_spans.insert(column.id, item.span());
         }
-        let named = if is_explicit {
-            NamedColumn::explicit(name, column)
-        } else {
-            NamedColumn::implicit(name, column)
+        let named = NamedColumn {
+            is_explicit,
+            ..NamedColumn::explicit(name, column)
         };
         (named, computed)
     }
