@@ -1,7 +1,7 @@
 use super::stub_function::{TemplatedFunction, templated_function};
 use super::{catalog, resolved};
 use bigquerysql::catalog::{Table, UserDefinedFunction};
-use bigquerysql::{Catalog, ErrorKind, Result, analyze};
+use bigquerysql::{Catalog, Result, analyze};
 use std::cell::Cell;
 use std::sync::Arc;
 
@@ -12,21 +12,6 @@ fn a_parenthesized_query_resolves_as_the_query_inside_it() {
         resolved("SELECT a FROM ((SELECT 1 AS a))"),
         resolved("SELECT a FROM (SELECT 1 AS a)"),
     );
-}
-
-#[test]
-fn deeply_nested_expression_subqueries_are_bounded_by_the_parser() {
-    super::stack_budget::on_the_parser_stack_budget(|| {
-        let nested =
-            |depth: usize| format!("SELECT {}1{}", "(SELECT ".repeat(depth), ")".repeat(depth));
-        assert_eq!(resolved(&nested(19)).matches("SubqueryExpr").count(), 19);
-        assert_eq!(
-            analyze(&nested(5_000), &catalog())
-                .map_err(|error| error.kind())
-                .err(),
-            Some(ErrorKind::Parse)
-        );
-    });
 }
 
 #[test]

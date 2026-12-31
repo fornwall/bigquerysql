@@ -53,9 +53,12 @@ tvf 125 statement SELECT * FROM f(«TABLE f(»1«)»)
 pipe_tvf 125 statement SELECT * FROM t |> CALL f(«TABLE f(»1«)»)
 procedure 125 statement CREATE PROCEDURE p() BEGIN «BEGIN »SELECT 1; «END; »END
 script 126 script «BEGIN »SELECT 1; «END; »
+if_block 126 script «IF TRUE THEN »SELECT 1;« END IF;»
+labeled_loop 126 script «l: LOOP »SELECT 1;« END LOOP;»
 braced_value 126 statement SELECT «{a:»1«}»
 braced_omitted 126 statement SELECT «{a: 1 b »{}«}»
 new_braced_omitted 126 statement SELECT NEW T«{a: 1 b »{}«}»
+graph_edge_paren 63 statement GRAPH g MATCH «(»-«)» RETURN *
 graph_path 64 statement GRAPH g MATCH «(»a«)» RETURN *
 graph_label_not 127 statement GRAPH g MATCH (a IS «!»%) RETURN *
 graph_label_paren 127 statement GRAPH g MATCH (a IS «(»A«)») RETURN *

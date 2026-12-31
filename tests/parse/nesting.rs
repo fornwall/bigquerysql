@@ -1,4 +1,4 @@
-use crate::nestings::{nest, nesting, nestings, parse_as};
+use crate::nestings::{nest, nesting, nestings};
 use crate::stack_budget::on_the_parser_stack_budget;
 use bigquerysql::ast::visit::Visitable as _;
 use bigquerysql::{Error, ErrorKind, parse};
@@ -93,6 +93,7 @@ fn each_exists_nesting_takes_a_branch_of_its_own() {
     }
 }
 
+/// The limit is ours: BigQuery accepts 1000 parentheses.
 #[test]
 fn each_nesting_is_accepted_up_to_its_depth_within_the_stack_budget() {
     on_the_parser_stack_budget(|| {
@@ -102,7 +103,7 @@ fn each_nesting_is_accepted_up_to_its_depth_within_the_stack_budget() {
                     panic!("{} at {levels} levels: {error}", nesting.name);
                 }
             }
-            for levels in [nesting.depth + 1, 200] {
+            for levels in [nesting.depth + 1, 200, 20_000] {
                 assert_too_deep(&nesting.parse(&nesting.sql(levels)).unwrap_err());
             }
         }
@@ -118,29 +119,6 @@ fn assert_too_deep(error: &Error) {
 }
 
 #[test]
-fn deeply_nested_input_is_an_error_instead_of_overflowing_the_stack() {
-    on_the_parser_stack_budget(|| {
-        for levels in [200, 5_000, 20_000] {
-            for (root, template) in [
-                ("statement", "SELECT «(»1«)»"),
-                ("statement", "SELECT * FROM «(»SELECT 1«)»"),
-                ("statement", "SELECT * FROM «(»t«)»"),
-                ("statement", "SELECT «{a: 1 b »{}«}»"),
-                ("statement", "select 1 from t« join t»« on c»"),
-                ("statement", "GRAPH g MATCH «(»-«)» RETURN *"),
-                ("statement", "GRAPH g MATCH (a IS «!»L) RETURN *"),
-                ("statement", "GRAPH g MATCH (a IS «(»L«)») RETURN *"),
-                ("script", "«BEGIN »SELECT 1;« END;»"),
-                ("script", "«IF TRUE THEN »SELECT 1;« END IF;»"),
-                ("script", "«l: LOOP »SELECT 1;« END LOOP;»"),
-            ] {
-                assert_too_deep(&parse_as(root, &nest(template, levels)).unwrap_err());
-            }
-        }
-    });
-}
-
-#[test]
 fn joins_whose_conditions_all_follow_them_nest() {
     let sql = |joins| nest("select 1 from t« join t»« on c»", joins);
     for joins in [3, 20, 60, 100, 127] {
@@ -150,18 +128,4 @@ fn joins_whose_conditions_all_follow_them_nest() {
     let error = parse(&sql).unwrap_err();
     assert_too_deep(&error);
     assert_eq!(error.span().unwrap().start, sql.len());
-}
-
-/// BigQuery accepts all of these, and 1000 parentheses too: the limit is ours.
-#[test]
-fn nesting_that_bigquery_accepts_is_accepted_up_to_100_levels() {
-    on_the_parser_stack_budget(|| {
-        for (template, levels) in [
-            ("SELECT «(»1«)»", 100),
-            ("SELECT * FROM «(»SELECT 1«)»", 100),
-            ("SELECT «1 + (»1«)»", 60),
-        ] {
-            parse(&nest(template, levels)).unwrap();
-        }
-    });
 }

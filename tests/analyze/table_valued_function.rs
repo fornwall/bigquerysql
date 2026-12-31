@@ -4,7 +4,7 @@ use bigquerysql::catalog::{
     TableValuedFunctionArgumentKind as Kind, TableValuedFunctionSignature as Signature,
 };
 use bigquerysql::types::StructField;
-use bigquerysql::{Column, ErrorKind, SimpleCatalog, SimpleTable, Type, parse};
+use bigquerysql::{Column, SimpleCatalog, SimpleTable, Type};
 
 pub(crate) fn catalog() -> SimpleCatalog {
     let any_table = || Argument::new(Kind::AnyRelation);
@@ -147,17 +147,4 @@ fn fixed(
         result: Some(schema(output)),
     };
     SimpleTableValuedFunction::new([name], signature)
-}
-
-#[test]
-fn nested_relation_arguments_are_bounded_by_the_parsers_depth_guard() {
-    // The depth limit must refuse it, not the stack budget, which depends on the build profile.
-    crate::stack_budget::on_the_parser_stack_budget(|| {
-        let mut deep = String::from("SELECT * FROM KeyValue");
-        for _ in 0..600 {
-            deep = format!("tvf_one_relation_arg_with_fixed_output(TABLE {deep})");
-        }
-        let error = parse(&format!("SELECT * FROM {deep}")).expect_err("too deep");
-        assert_eq!(error.kind(), ErrorKind::Parse, "{error:?}");
-    });
 }
