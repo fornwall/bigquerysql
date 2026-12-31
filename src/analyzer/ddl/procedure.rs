@@ -3,7 +3,9 @@ use super::*;
 use crate::analyzer::expr::{
     binary_operator_function, quantified_like_function, unary_operator_function,
 };
-use crate::analyzer::hint_or_option::{OPTION_CLAUSE, option_entries, unknown_option_message};
+use crate::analyzer::hint_or_option::{
+    OPTION_CLAUSE, option_entries, reject_change_of_option, unknown_option_message,
+};
 use crate::bigquery::ddl_option::{self, DdlOption};
 use crate::bigquery::object_name::{
     ObjectKind, created_routine_error, qualifier_error, undivided_path_error,
@@ -194,6 +196,10 @@ impl Analyzer<'_> {
         let entries = option_entries(list).iter();
         let options = entries.map(|entry| {
             if is_checked {
+                if entry.op != ast::AssignmentOp::Assign {
+                    let operator = entry.op.label();
+                    reject!(entry.name.span, "Operator `{operator}` is not supported");
+                }
                 reject_call_or_parameter(&entry.value)?;
             }
             Ok(r::ResolvedOption {
@@ -253,6 +259,7 @@ impl Analyzer<'_> {
                 &entry.value,
                 &declared,
             )?;
+            reject_change_of_option(entry)?;
             declared_options.push(declared);
         }
         reject_unsupported_parameter(stmt)?;

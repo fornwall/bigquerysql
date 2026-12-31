@@ -104,6 +104,12 @@ despite: use_hints_allowlist
 + Unknown option: * [at *]
 
 [ignored configuration]
+the option is registered only by GetAllowedHintsAndOptions (run_analyzer_test.cc:206-220); BigQuery refuses each `+=` in the options of a procedure before it reads the option's name (bigquerytest-503519, dry runs, 2026-12-31)
+file: typed_hints_and_options.test
+despite: use_hints_allowlist
++ Operator `+=` is not supported [at *]
+
+[ignored configuration]
 {ours} exercises GetAllowedHintsAndOptions' synthetic hint registry (run_analyzer_test.cc:222-244); BigQuery rejects these names with Unexpected identifier instead of applying that registry's types or qualifier policy (bigquerytest-503519, dry runs and execution, 2026-11-03)
 file: typed_hints_and_options.test
 despite: use_hints_allowlist

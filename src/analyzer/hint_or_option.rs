@@ -122,14 +122,9 @@ impl Analyzer<'_> {
         let is_default_of_regions =
             matches!(target, OptionTarget::Project | OptionTarget::Organization);
         if (option.is_some() || is_default_of_regions)
-            && entry.op != ast::AssignmentOp::Assign
             && !(self.enclosing.altered_option && name.name.eq_ignore_case("tags"))
         {
-            reject!(
-                name.span,
-                "Operators '+=' and '-=' are not allowed for option {}",
-                name.name
-            );
+            reject_change_of_option(entry)?;
         }
         Ok(r::ResolvedOption {
             qualifier: None,
@@ -222,6 +217,18 @@ impl Analyzer<'_> {
         self.coerce_expr_to_type(value, &ty, Some(ast_value.span()), &mismatch)
             .map_err(|error| error.reclassified_as(AnalysisKind::Invalid))
     }
+}
+
+/// Rejects the `+=` or `-=` of an option that only `=` sets.
+pub(super) fn reject_change_of_option(entry: &ast::OptionsEntry) -> Result<()> {
+    if entry.op != ast::AssignmentOp::Assign {
+        reject!(
+            entry.name.span,
+            "Operators '+=' and '-=' are not allowed for option {}",
+            entry.name.name
+        );
+    }
+    Ok(())
 }
 
 /// `error` of the option `name`, set before analysis to the value of `entry`, as BigQuery says it.

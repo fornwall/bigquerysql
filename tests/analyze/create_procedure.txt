@@ -85,6 +85,20 @@ CREATE PROCEDURE ds.p() OPTIONS(strict_mode=false, description=CAST(RAND() AS ST
 CREATE PROCEDURE ds.p() OPTIONS(strict_mode=false, description=(SELECT 'a')) BEGIN SELECT 1; END
   Query error: Expected constant expression but found unsupported statement or clause; failed to evaluate 'description' in procedure OPTIONS at [1:1]
 
+# No option of a procedure takes `+=` or `-=`: a strict one refuses each before anything else of it
+CREATE PROCEDURE ds.p(x ANY TYPE) OPTIONS(description='x', nope-=ABS(1)) BEGIN SELECT nope; END
+  Operator `-=` is not supported at [1:60]
+CREATE PROCEDURE ds.p() OPTIONS(nope=ABS(1), description+='x') BEGIN END
+  Function not found: ABS at [1:38]
+CREATE PROCEDURE ds.p() OPTIONS(strict_mode+=TRUE) BEGIN END
+  Operator `+=` is not supported at [1:33]
+CREATE PROCEDURE ds.p() OPTIONS(strict_mode=FALSE, description+='x', nope=1) BEGIN END
+  Query error: Operators '+=' and '-=' are not allowed for option description at [1:52]
+CREATE PROCEDURE ds.p() OPTIONS(strict_mode=FALSE, description+=1) BEGIN END
+  Query error: Option description value has type INT64 which cannot be coerced to expected type STRING at [1:65]
+CREATE PROCEDURE ds.p() OPTIONS(engine+='SPARK') LANGUAGE python AS 'x'
+  Query error: Operators '+=' and '-=' are not allowed for option engine at [1:33]
+
 # BigQuery creates no procedure in `_SESSION`. The error of a strict one is of no step of a script (dry runs of 2026-12-31)
 CREATE PROCEDURE _SESSION.`p!`(x INT64, x INT64) OPTIONS (nosuch=1) BEGIN SELECT nope; END
   Use of _SESSION is not allowed here
