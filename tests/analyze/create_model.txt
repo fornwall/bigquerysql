@@ -45,10 +45,9 @@ CREATE MODEL m TRANSFORM (a) OPTIONS(l1_reg=1, model_type=NULL) AS SELECT nope
   Option MODEL_TYPE must be specified in the model training.
 CREATE MODEL m REMOTE OPTIONS(ENDPOINT='text-embedding-005')
   REMOTE WITH CONNECTION clause is required for vertex models.
-CREATE MODEL m OPTIONS(model_type='Arima_Plus', time_series_id_col=['a'], holiday_region='US', auto_arima=FALSE, non_seasonal_order=(1, 2, 3), time_series_data_col='d', time_series_timestamp_col='t', horizon=NULL) AS SELECT 'x' AS a, DATE '2020-01-01' AS t, 1 AS d
+CREATE MODEL m OPTIONS(model_type='Arima_Plus', holiday_region='US', auto_arima=FALSE, non_seasonal_order=(1, 2, 3), time_series_data_col='d', time_series_timestamp_col='t', horizon=NULL) AS SELECT DATE '2020-01-01' AS t, 1 AS d
   tree: CreateModelStmt name_path=[m]
     option_list: name=model_type value=Literal(String("Arima_Plus"), STRING)
-    option_list: name=time_series_id_col value=Literal(Array([String("a")]), ARRAY<STRING>)
     option_list: name=holiday_region value=Literal(String("US"), STRING)
     option_list: name=auto_arima value=Literal(Bool(false), BOOL)
     option_list: name=non_seasonal_order value=Literal(Struct([Int64(1), Int64(2), Int64(3)]), STRUCT<p INT64, d INT64, q INT64>)
@@ -56,13 +55,11 @@ CREATE MODEL m OPTIONS(model_type='Arima_Plus', time_series_id_col=['a'], holida
     option_list: name=time_series_timestamp_col value=Literal(String("t"), STRING)
     option_list: name=horizon value=Literal(Null, INT64)
     query:
-      output_columns: name=a column=$create_as.a#1 STRING
-      output_columns: name=t column=$create_as.t#2 DATE
-      output_columns: name=d column=$create_as.d#3 INT64
-      query: ProjectScan column_list=[$create_as.a#1, $create_as.t#2, $create_as.d#3]
-        exprs: column=$create_as.a#1 STRING expr=Literal(String("x"), STRING)
-        exprs: column=$create_as.t#2 DATE expr=Literal(Date(18262), DATE, has_explicit_type)
-        exprs: column=$create_as.d#3 INT64 expr=Literal(Int64(1), INT64)
+      output_columns: name=t column=$create_as.t#1 DATE
+      output_columns: name=d column=$create_as.d#2 INT64
+      query: ProjectScan column_list=[$create_as.t#1, $create_as.d#2]
+        exprs: column=$create_as.t#1 DATE expr=Literal(Date(18262), DATE, has_explicit_type)
+        exprs: column=$create_as.d#2 INT64 expr=Literal(Int64(1), INT64)
         input: SingleRowScan
 
 # Hyperparameter tuning searches a range or candidates
@@ -770,3 +767,45 @@ CREATE MODEL sq_scratch.m OPTIONS(model_type='MATRIX_FACTORIZATION') AS SELECT 1
   'rating' column should be numerical in query statement.
 CREATE MODEL sq_scratch.m TRANSFORM(user, item) OPTIONS(model_type='MATRIX_FACTORIZATION') AS SELECT 1 user, 2 item, 3.0 rating
   Transform clause is not supported for the model type MATRIX_FACTORIZATION
+
+# The objective of an AutoML model comes after its budget and before its TRANSFORM (dry runs of 2026-12-31)
+CREATE MODEL sq_scratch.m OPTIONS(model_type='AUTOML_REGRESSOR', optimization_objective='zz', budget_hours=1) AS SELECT 1 a, 2 label
+  Invalid OPTIMIZATION_OBJECTIVE ZZ. For AUTOML_REGRESSOR, valid options are: MINIMIZE_RMSE (default), MINIMIZE_MAE, and MINIMIZE_RMSLE.
+CREATE MODEL sq_scratch.m OPTIONS(model_type='AUTOML_REGRESSOR', optimization_objective='maximize_au_roc') AS SELECT 1 a, 2 label
+  Invalid OPTIMIZATION_OBJECTIVE MAXIMIZE_AU_ROC. For AUTOML_REGRESSOR, valid options are: MINIMIZE_RMSE (default), MINIMIZE_MAE, and MINIMIZE_RMSLE.
+CREATE MODEL sq_scratch.m OPTIONS(model_type='AUTOML_REGRESSOR', optimization_objective='minimize_rmsle') AS SELECT 1 a, 2 label
+  tree: CreateModelStmt
+CREATE MODEL sq_scratch.m OPTIONS(model_type='AUTOML_CLASSIFIER', optimization_objective='zz') AS SELECT 1 a, 2 label
+  Invalid OPTIMIZATION_OBJECTIVE ZZ. For binary AUTOML_CLASSIFIER, valid options are: MAXIMIZE_AU_ROC (default), MINIMIZE_LOG_LOSS, MAXIMIZE_AU_PRC, MAXIMIZE_PRECISION_AT_RECALL and MAXIMIZE_RECALL_AT_PRECISION. For multiclass AUTOML_CLASSIFIER, only MINIMIZE_LOG_LOSS is supported.
+CREATE MODEL sq_scratch.m OPTIONS(model_type='AUTOML_CLASSIFIER', optimization_objective='Minimize_Log_Loss') AS SELECT 1 a, 2 label
+  tree: CreateModelStmt
+CREATE MODEL sq_scratch.m OPTIONS(model_type='AUTOML_CLASSIFIER', optimization_objective='MAXIMIZE_RECALL_AT_PRECISION') AS SELECT 1 a, 2 label
+  While OPTIMIZATION_OBJECTIVE is MAXIMIZE_RECALL_AT_PRECISION or MAXIMIZE_PRECISION_AT_RECALL, it should be supplied via a struct along with a double value.…
+CREATE MODEL sq_scratch.m OPTIONS(model_type='AUTOML_CLASSIFIER', optimization_objective=STRUCT('MAXIMIZE_RECALL_AT_PRECISION', 0.5)) AS SELECT 1 a, 2 label
+  tree: CreateModelStmt
+CREATE MODEL sq_scratch.m OPTIONS(model_type='AUTOML_REGRESSOR', optimization_objective='zz', budget_hours=0) AS SELECT 1 a, 2 label
+  Invalid budget_hours 0. Must be between 1 and 72, inclusive.
+CREATE MODEL sq_scratch.m TRANSFORM (a, label) OPTIONS(model_type='AUTOML_REGRESSOR', optimization_objective='zz') AS SELECT 1 a, 2 label
+  Invalid OPTIMIZATION_OBJECTIVE ZZ. For AUTOML_REGRESSOR, valid options are: MINIMIZE_RMSE (default), MINIMIZE_MAE, and MINIMIZE_RMSLE.
+
+# Several time series call for auto-ARIMA
+CREATE MODEL sq_scratch.m OPTIONS(model_type='ARIMA_PLUS', time_series_timestamp_col='d', time_series_data_col='x', auto_arima=FALSE, non_seasonal_order=(1,1,1), time_series_id_col='i', horizon=20000) AS SELECT DATE '2020-01-01' d, 1 x, 'a' i
+  Training option 'TIME_SERIES_ID_COL' presents in the query, which indicates you want to forecast multiple time series. In this case, the auto-ARIMA algorithm must be performed for each time series, hence the non_seasonal_order option is disabled.
+CREATE MODEL sq_scratch.m OPTIONS(model_type='ARIMA_PLUS', time_series_timestamp_col='d', time_series_data_col='x', auto_arima=FALSE, time_series_id_col=['i']) AS SELECT DATE '2020-01-01' d, 1 x, 'a' i
+  Training option 'TIME_SERIES_ID_COL' presents in the query, which indicates you want to forecast multiple time series. In this case, the auto-ARIMA algorithm must be performed for each time series, hence the auto_arima option (default to true) cannot be set to false.
+CREATE MODEL sq_scratch.m OPTIONS(model_type='ARIMA_PLUS_XREG', time_series_timestamp_col='d', time_series_data_col='x', auto_arima=FALSE, non_seasonal_order=(1,1,1), include_drift=TRUE) AS SELECT DATE '2020-01-01' d, 1 x, 'a' i
+  tree: CreateModelStmt
+
+# The version of XGBoost comes after the bounds of a tree, and the number of trials after all else
+CREATE MODEL sq_scratch.m OPTIONS(model_type='BOOSTED_TREE_CLASSIFIER', xgboost_version='1.1') AS SELECT 1 a, 2 label
+  XGBoost version 1.1 is not supported. Here is the supported XGBoost version list: 0.9, 2.1.
+CREATE MODEL sq_scratch.m OPTIONS(model_type='RANDOM_FOREST_REGRESSOR', xgboost_version='0.90', num_trials=0) AS SELECT 1 a, 2 label
+  XGBoost version 0.90 is not supported. Here is the supported XGBoost version list: 0.9, 2.1.
+CREATE MODEL sq_scratch.m OPTIONS(model_type='BOOSTED_TREE_REGRESSOR', xgboost_version='2.1') AS SELECT 1 a, 2 label
+  tree: CreateModelStmt
+CREATE MODEL sq_scratch.m OPTIONS(model_type='RANDOM_FOREST_CLASSIFIER', xgboost_version='0.9') AS SELECT 1 a, 2 label
+  tree: CreateModelStmt
+CREATE MODEL sq_scratch.m OPTIONS(model_type='BOOSTED_TREE_REGRESSOR', xgboost_version='1.1', subsample=2) AS SELECT 1 a, 2 label
+  Option `subsample` should be less than or equal to 1 and greater than 0, but was 2.
+CREATE MODEL sq_scratch.m OPTIONS(model_type='KMEANS', num_clusters=0, num_trials=0) AS SELECT 1 a, 2 b
+  Option `num_clusters` should be greater than 0, but was 0.

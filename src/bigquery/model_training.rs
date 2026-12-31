@@ -98,8 +98,8 @@ objective tweedie_variance_power: BOOSTED_TREE_REGRESSOR RANDOM_FOREST_REGRESSOR
 ///
 /// `name` says that an option is set, `name=A|B` that it has one of these values, and `!` that it is
 /// not so. Bounds are for the value itself, and for each element of an array; they say the error if
-/// the line has none. In an error, `{}` is the value of the option and `{split}` the method that
-/// splits the data.
+/// the line has none. In an error, `{}` is the value of the option, `{upper}` that in upper case, and
+/// `{split}` the method that splits the data.
 const REQUIREMENTS: &str = "\
 * ; vertex_ai_model_id vertex_ai_model_version_aliases ; model_registry=VERTEX_AI ; vertex_ai_model_id or vertex_ai_model_version_aliases can only be set when model_registry is set to 'vertex_ai'.
 * ; max_iterations ; > 0 ;
@@ -121,7 +121,6 @@ LINEAR_REG LOGISTIC_REG DNN* AUTOENCODER ; learn_rate ; > 0 ;
 * ; ls_init_learn_rate ; > 0 ;
 * ; class_weights ; !auto_class_weights=TRUE ; class_weights can't be set at the same time as auto_class_weights.
 * ; calculate_p_values=TRUE ; category_encoding_method=DUMMY_ENCODING ; Please specify `CATEGORY_ENCODING_METHOD=DUMMY_ENCODING` to enable p_values calculation.
-* ; num_trials ; <= 100 >= 1 ; NUM_TRIALS option {} should be in the range of [1, 100]. If you need to run more trials, please contact support at https://cloud.google.com/bigquery/support
 * ; num_clusters ; > 0 ;
 * ; num_clusters ; <= 100 ; num_clusters must be no larger than 100. If you need more clusters, please contact support at https://cloud.google.com/bigquery/support.
 * ; kmeans_init_col ; kmeans_init_method=CUSTOM ; Training option KMEANS_INIT_COL can be used only when KMEANS_INIT_METHOD is set to 'CUSTOM'.
@@ -141,14 +140,20 @@ RANDOM_FOREST* ; num_parallel_tree ; >= 2 ;
 * ; max_tree_depth ; <= 20 > 0 ;
 BOOSTED_TREE* ; subsample ; <= 1 > 0 ;
 RANDOM_FOREST* ; subsample ; < 1 > 0 ;
+* ; xgboost_version ; xgboost_version=0.9|2.1 ; XGBoost version {} is not supported. Here is the supported XGBoost version list: 0.9, 2.1.
 * ; objective ; objective=REG:SQUARED_ERROR|REG:SQUAREDERROR|COUNT:POISSON|REG:GAMMA|REG:TWEEDIE ; Invalid objective {}. Valid choices are: reg:squared_error, count:poisson, reg:gamma, reg:tweedie.
 * ; tweedie_variance_power ; objective=REG:TWEEDIE ; Option tweedie_variance_power can only be set when objective is TWEEDIE.
 * ; tweedie_variance_power ; < 2 > 1 ;
 * ; num_principal_components ; > 0 ;
 * ; pca_explained_variance_ratio ; < 1 > 0 ;
 * ; budget_hours ; <= 72 >= 1 ; Invalid budget_hours {}. Must be between 1 and 72, inclusive.
+* ; optimization_objective=MAXIMIZE_PRECISION_AT_RECALL|MAXIMIZE_RECALL_AT_PRECISION ; optimization_objective_struct ; While OPTIMIZATION_OBJECTIVE is MAXIMIZE_RECALL_AT_PRECISION or MAXIMIZE_PRECISION_AT_RECALL, it should be supplied via a struct along with a double value.\x20
+AUTOML_REGRESSOR ; optimization_objective ; optimization_objective=MINIMIZE_RMSE|MINIMIZE_MAE|MINIMIZE_RMSLE ; Invalid OPTIMIZATION_OBJECTIVE {upper}. For AUTOML_REGRESSOR, valid options are: MINIMIZE_RMSE (default), MINIMIZE_MAE, and MINIMIZE_RMSLE.
+AUTOML_CLASSIFIER ; optimization_objective ; optimization_objective=MAXIMIZE_AU_ROC|MINIMIZE_LOG_LOSS|MAXIMIZE_AU_PRC ; Invalid OPTIMIZATION_OBJECTIVE {upper}. For binary AUTOML_CLASSIFIER, valid options are: MAXIMIZE_AU_ROC (default), MINIMIZE_LOG_LOSS, MAXIMIZE_AU_PRC, MAXIMIZE_PRECISION_AT_RECALL and MAXIMIZE_RECALL_AT_PRECISION. For multiclass AUTOML_CLASSIFIER, only MINIMIZE_LOG_LOSS is supported.
 * ; non_seasonal_order ; auto_arima=FALSE ; Auto-ARIMA is enabled (by default), in this case non_seasonal_order option is not allowed. To use non_seasonal_order option, please specify auto_arima=false in the query.
 * ; include_drift ; auto_arima=FALSE ; Auto-ARIMA is enabled (by default), in this case the include_drift option is not allowed, so please remove this option from the query. Model with drift is always considered in finding the best model via Auto-ARIMA.
+* ; time_series_id_col time_series_id_cols ; !non_seasonal_order ; Training option 'TIME_SERIES_ID_COL' presents in the query, which indicates you want to forecast multiple time series. In this case, the auto-ARIMA algorithm must be performed for each time series, hence the non_seasonal_order option is disabled.
+* ; time_series_id_col time_series_id_cols ; !auto_arima=FALSE ; Training option 'TIME_SERIES_ID_COL' presents in the query, which indicates you want to forecast multiple time series. In this case, the auto-ARIMA algorithm must be performed for each time series, hence the auto_arima option (default to true) cannot be set to false.
 * ; auto_arima=FALSE ; non_seasonal_order ; Auto-ARIMA is disabled, please specify non_seasonal_order in the query.
 * ; auto_arima_max_order ; !auto_arima=FALSE ; Auto-ARIMA is disabled, in this case auto_arima_max_order is not allowed.
 * ; auto_arima_min_order ; !auto_arima=FALSE ; Auto-ARIMA is disabled, in this case auto_arima_min_order is not allowed.
@@ -162,7 +167,8 @@ RANDOM_FOREST* ; subsample ; < 1 > 0 ;
 * ; max_time_series_length ; > 3 ;
 * ; min_apriori_support ; !top_k_insights_by_apriori_support ; Model options MIN_APRIORI_SUPPORT and TOP_K_INSIGHTS_BY_APRIORI_SUPPORT are both present in the query. Please specify only one of the MIN_APRIORI_SUPPORT or TOP_K_INSIGHTS_BY_APRIORI_SUPPORT options.
 * ; min_apriori_support ; <= 1 >= 0 ;
-* ; top_k_insights_by_apriori_support ; <= 1000000 > 0 ;";
+* ; top_k_insights_by_apriori_support ; <= 1000000 > 0 ;
+* ; num_trials ; <= 100 >= 1 ; NUM_TRIALS option {} should be in the range of [1, 100]. If you need to run more trials, please contact support at https://cloud.google.com/bigquery/support";
 
 /// As [`REQUIREMENTS`], for what BigQuery checks after the columns of the query.
 const REQUIREMENTS_TO_TRAIN: &str = "\
@@ -284,7 +290,9 @@ impl<'a> Training<'a> {
                     None if self.is("MATRIX_FACTORIZATION") => "NO_SPLIT",
                     None => "AUTO_SPLIT",
                 };
-                let error = error.replace("{split}", &split.to_upper());
+                let error = error
+                    .replace("{split}", &split.to_upper())
+                    .replace("{upper}", &value.to_upper());
                 reject!("{}", error.replace("{}", &value));
             }
         }
