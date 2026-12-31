@@ -1,3 +1,4 @@
+use super::data_movement::Evaluates;
 use super::{request, tree};
 use crate::schema::table;
 use bigquerysql::ErrorKind;
@@ -252,41 +253,25 @@ fn request_option_literals_use_the_evaluators_time_zone() {
 
 #[test]
 fn an_evaluated_option_must_keep_its_composite_type() {
-    struct TypedCatalog(r::Value);
-    impl Catalog for TypedCatalog {
-        fn find_table(&self, _path: &[&str]) -> Result<Arc<dyn Table>, CatalogError> {
-            Ok(Arc::new(table("source", "x INT64")))
-        }
-        fn evaluate_constant(
-            &self,
-            _value: &r::Expr,
-            _evaluator: ConstantEvaluator,
-        ) -> Result<ConstantEvaluation, CatalogError> {
-            Ok(ConstantEvaluation::Evaluated(self.0.clone()))
-        }
-    }
-    let sql = "CREATE MATERIALIZED VIEW d.mv OPTIONS(labels=IF(TRUE, [('key', 'value')], NULL)) AS SELECT x FROM source";
-    for value in [
-        r::Value::String("wrong".to_owned()),
-        r::Value::Array(vec![r::Value::Struct(vec![r::Value::String(
-            "key".to_owned(),
-        )])]),
-        r::Value::Array(vec![r::Value::Struct(vec![
-            r::Value::String("key".to_owned()),
-            r::Value::Int64(1),
-        ])]),
+    let sql = "CREATE MATERIALIZED VIEW d.mv OPTIONS(labels=IF(TRUE, [('key', 'value')], NULL)) \
+               AS SELECT Key FROM KeyValue";
+    let reply_to = |value| {
+        let evaluates = Evaluates(ConstantEvaluation::Evaluated(value));
+        request(sql, &evaluates)
+            .err()
+            .map(|error| error.to_string())
+    };
+    let text = |text: &str| r::Value::String(text.to_owned());
+    let label = |parts| r::Value::Array(vec![r::Value::Struct(parts)]);
+    for wrong in [
+        text("wrong"),
+        label(vec![text("key")]),
+        label(vec![text("key"), r::Value::Int64(1)]),
     ] {
         assert_eq!(
-            request(sql, &TypedCatalog(value)).unwrap_err().to_string(),
-            "The catalog evaluated a constant to a value of another type"
+            reply_to(wrong).as_deref(),
+            Some("The catalog evaluated a constant to a value of another type")
         );
     }
-    request(
-        sql,
-        &TypedCatalog(r::Value::Array(vec![r::Value::Struct(vec![
-            r::Value::String("key".to_owned()),
-            r::Value::String("value".to_owned()),
-        ])])),
-    )
-    .unwrap();
+    assert_eq!(reply_to(label(vec![text("key"), text("value")])), None);
 }

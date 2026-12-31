@@ -1,20 +1,7 @@
+use super::data_movement::Evaluates;
 use super::{catalog, request};
-use bigquerysql::Catalog;
-use bigquerysql::catalog::{CatalogError, ConstantEvaluation, ConstantEvaluator};
+use bigquerysql::catalog::ConstantEvaluation;
 use bigquerysql::resolved as r;
-
-/// Evaluates every option that is no literal to the value it holds.
-struct EvaluatesTo(r::Value);
-
-impl Catalog for EvaluatesTo {
-    fn evaluate_constant(
-        &self,
-        _value: &r::Expr,
-        _evaluator: ConstantEvaluator,
-    ) -> Result<ConstantEvaluation, CatalogError> {
-        Ok(ConstantEvaluation::Evaluated(self.0.clone()))
-    }
-}
 
 #[test]
 fn a_computed_option_of_a_dataset_follows_the_rules_of_its_value() {
@@ -49,7 +36,8 @@ fn a_computed_option_of_a_dataset_follows_the_rules_of_its_value() {
             None,
         ),
     ] {
-        let error = request(sql, &EvaluatesTo(value)).err();
+        let evaluates = Evaluates(ConstantEvaluation::Evaluated(value));
+        let error = request(sql, &evaluates).err();
         assert_eq!(
             error.map(|error| error.to_string()).as_deref(),
             reply,

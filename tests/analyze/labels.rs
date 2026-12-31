@@ -1,6 +1,7 @@
+use super::data_movement::Evaluates;
 use super::*;
 use bigquerysql::ErrorKind;
-use bigquerysql::catalog::{CatalogError, ConstantEvaluation, ConstantEvaluator};
+use bigquerysql::catalog::ConstantEvaluation;
 use bigquerysql::resolved as r;
 
 const UPPER_KEY: &str = "Label key \"A\" has invalid characters.";
@@ -24,22 +25,12 @@ fn a_refused_label_is_an_invalid_value() {
     );
 }
 
-/// Evaluates every computed DDL option to one label whose key and value are given, `None`
-/// standing for `NULL`.
-struct EvaluatesToOneLabel(Option<&'static str>, Option<&'static str>);
-
-impl Catalog for EvaluatesToOneLabel {
-    fn evaluate_constant(
-        &self,
-        _value: &r::Expr,
-        _evaluator: ConstantEvaluator,
-    ) -> Result<ConstantEvaluation, CatalogError> {
-        let text =
-            |text: Option<&str>| text.map_or(r::Value::Null, |text| r::Value::String(text.into()));
-        Ok(ConstantEvaluation::Evaluated(r::Value::Array(vec![
-            r::Value::Struct(vec![text(self.0), text(self.1)]),
-        ])))
-    }
+/// Evaluates every computed option to one label, of which a `None` is NULL.
+fn one_label(key: Option<&str>, value: Option<&str>) -> Evaluates {
+    let text =
+        |text: Option<&str>| text.map_or(r::Value::Null, |text| r::Value::String(text.into()));
+    let label = r::Value::Struct(vec![text(key), text(value)]);
+    Evaluates(ConstantEvaluation::Evaluated(r::Value::Array(vec![label])))
 }
 
 #[test]
@@ -48,17 +39,17 @@ fn a_computed_label_value_is_checked_once_the_catalog_evaluates_it() {
     let cases = [
         (
             "CREATE TABLE zz_lp (a INT64) OPTIONS(labels=IF(TRUE, [('A','b')], NULL))",
-            EvaluatesToOneLabel(Some("A"), Some("b")),
+            one_label(Some("A"), Some("b")),
             UPPER_KEY,
         ),
         (
             "CREATE TABLE zz_lp (a INT64) OPTIONS(labels=[(CAST(NULL AS STRING),'b')])",
-            EvaluatesToOneLabel(None, Some("b")),
+            one_label(None, Some("b")),
             "Label key \"\" has invalid characters.",
         ),
         (
             "CREATE TABLE zz_lp (a INT64) OPTIONS(labels=[('A',CAST(NULL AS STRING))])",
-            EvaluatesToOneLabel(Some("A"), None),
+            one_label(Some("A"), None),
             UPPER_KEY,
         ),
     ];
@@ -70,7 +61,7 @@ fn a_computed_label_value_is_checked_once_the_catalog_evaluates_it() {
     }
     let accepted = request(
         "CREATE TABLE zz_lp (a INT64) OPTIONS(labels=[('a',CAST(NULL AS STRING))])",
-        &EvaluatesToOneLabel(Some("a"), None),
+        &one_label(Some("a"), None),
     );
     assert!(accepted.is_ok(), "{accepted:?}");
 }

@@ -1,6 +1,7 @@
 use super::{catalog, tree};
-use bigquerysql::catalog::{CatalogError, ConstantEvaluation, ConstantEvaluator};
+use bigquerysql::catalog::{CatalogError, ConstantEvaluation, ConstantEvaluator, Table};
 use bigquerysql::{Catalog, ErrorKind, Type, resolved as r};
+use std::sync::Arc;
 
 fn load(options: &str) -> String {
     format!("LOAD DATA INTO ds.t FROM FILES(uris = ['gs://bucket/x'], {options})")
@@ -70,10 +71,14 @@ fn load_data_takes_only_the_options_of_its_format() {
     }
 }
 
-/// Evaluates every computed constant to this.
+/// Evaluates every computed constant to this, over the tables of the fixture.
 pub(crate) struct Evaluates(pub(crate) ConstantEvaluation);
 
 impl Catalog for Evaluates {
+    fn find_table(&self, path: &[&str]) -> Result<Arc<dyn Table>, CatalogError> {
+        catalog().find_table(path)
+    }
+
     fn evaluate_constant(
         &self,
         _value: &r::Expr,
