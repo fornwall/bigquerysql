@@ -1,8 +1,6 @@
 use crate::nestings::{Parsed, nest, parse_as};
-use crate::sink::Sink;
 use bigquerysql::ast::visit::Visitable as _;
 use bigquerysql::parse;
-use std::fmt::Write as _;
 
 /// A start symbol, and SQL whose length does not nest: its chains and lists are read, copied and
 /// dropped in loops.
@@ -47,17 +45,13 @@ fn check_chain(root: &str, template: &'static str) {
     drop(parse(50_000));
     let (plain, dumped, pretty) = (parse(10_000), parse(2_000), parse(300));
     let render = move || {
-        let mut sink = Sink(0);
-        write!(sink, "{plain:?}").unwrap();
-        assert!(sink.0 > 10_000 * 20, "{template}");
+        assert!(format!("{plain:?}").len() > 10_000 * 20, "{template}");
         if let Parsed::Statement(statement) = &plain {
             assert!(statement.descendants().count() > 10_000, "{template}");
         }
         let dump = dumped.debug_string(&nest(template, 2_000));
         assert!(dump.lines().count() > 2_000, "{template}");
-        let mut sink = Sink(0);
-        write!(sink, "{pretty:#?}").unwrap();
-        assert!(sink.0 > 300 * 20, "{template}");
+        assert!(format!("{pretty:#?}").len() > 300 * 20, "{template}");
     };
     let thread = std::thread::Builder::new().stack_size(128 * 1024);
     thread.spawn(render).unwrap().join().unwrap();

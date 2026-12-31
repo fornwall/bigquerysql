@@ -48,8 +48,6 @@ mod row_access_policy;
 mod schema;
 mod script;
 mod set_operation;
-#[path = "../support/sink.rs"]
-mod sink;
 #[path = "../support/stack_budget.rs"]
 mod stack_budget;
 mod star_and_pseudo_columns;

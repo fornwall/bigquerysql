@@ -1,5 +1,3 @@
-use std::fmt::Write as _;
-
 use bigquerysql::{
     Analysis, AnalysisKind, AnalyzeOptions, Column, Error, ErrorKind, SimpleCatalog, SimpleTable,
     Type, analyze, analyze_expression, analyze_parsed, analyze_type, catalog::PropertyGraph, parse,
@@ -8,10 +6,7 @@ use bigquerysql::{
 
 #[path = "support/nestings.rs"]
 mod nestings;
-#[path = "support/sink.rs"]
-mod sink;
 use nestings::{Nesting, nest, nesting, nestings};
-use sink::Sink;
 
 const REQUIRED_KIB: usize = bigquerysql::REQUIRED_STACK_SIZE / 1024;
 const _: () = assert!(REQUIRED_KIB <= 2 * 1024);
@@ -179,7 +174,7 @@ fn nestings_need_no_more_stack_per_level_on_a_larger_stack() {
                 eprintln!("parse {}", nesting.name);
                 let sql = nesting.sql(TIMES * nesting.depth);
                 let tree = nesting.parse(&sql).unwrap();
-                debug_to_sink(&tree);
+                check_debug(&tree);
                 drop(tree);
                 let error = nesting.parse(&nesting.sql(20_000)).unwrap_err();
                 let message = "Syntax error: input nests deeper than 1024 levels";
@@ -213,7 +208,7 @@ fn types_resolve_on_the_required_stack() {
     with_stack(REQUIRED_KIB, || {
         let sql = nest("«STRUCT<f »INT64«>»", 127);
         let ty = analyze_type(&parse_type(&sql).unwrap(), &sql).unwrap();
-        debug_to_sink(&ty);
+        check_debug(&ty);
         let copy = ty.clone();
         assert_eq!(copy, ty);
         assert!(!ty.ty.type_name().is_empty());
@@ -226,17 +221,15 @@ fn catalog() -> SimpleCatalog {
         .with_table(SimpleTable::new("t", vec![Column::new("x", Type::Int64)]))
 }
 
-fn debug_to_sink(value: &impl std::fmt::Debug) {
-    let mut sink = Sink(0);
-    write!(sink, "{value:?}").unwrap();
-    assert!(sink.0 > 0);
+fn check_debug(value: &impl std::fmt::Debug) {
+    assert!(!format!("{value:?}").is_empty());
 }
 
 fn check_parsing(nesting: &Nesting) {
     eprintln!("parse {} at {} levels", nesting.name, nesting.depth);
     let sql = nesting.sql(nesting.depth);
     let tree = nesting.parse(&sql).unwrap();
-    debug_to_sink(&tree);
+    check_debug(&tree);
     assert!(!tree.debug_string(&sql).is_empty());
     drop(tree);
 
@@ -271,7 +264,7 @@ fn check_tree(analysis: &Analysis) {
     assert!(resolved::validate::validate(analysis.statement()).is_empty());
     let copy = analysis.clone().into_statement();
     assert_eq!(copy.debug_string(), analysis.statement().debug_string());
-    debug_to_sink(analysis);
+    check_debug(analysis);
 }
 
 fn check_syntax_error(error: &Error, sql: &str) {

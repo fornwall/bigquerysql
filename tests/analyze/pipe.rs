@@ -1,5 +1,4 @@
 use super::{analyzed, catalog};
-use crate::sink::Sink;
 use bigquerysql::analyze;
 
 #[test]
@@ -24,12 +23,10 @@ fn a_deep_pipe_chain_survives_a_small_stack() {
                 copy.debug_string() == stmt.debug_string(),
                 "a clone of a deep pipe chain differs from it"
             );
-            let mut sink = Sink(0);
-            std::fmt::write(&mut sink, format_args!("{stmt:?}")).expect("Debug renders");
+            let rendered = format!("{stmt:?}").len();
             assert!(
-                sink.0 > links * 20,
-                "the rendering is truncated: {} bytes for {links} scans",
-                sink.0
+                rendered > links * 20,
+                "the rendering is truncated: {rendered} bytes for {links} scans"
             );
             drop(copy);
             drop(stmt);
