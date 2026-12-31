@@ -10,35 +10,21 @@ impl Analyzer<'_> {
         rhs: &ast::PredicateRhs,
         scope: &Scope,
     ) -> Result<r::Expr> {
-        match op {
-            ast::QuantifiedOp::Compare(cmp) => Err(invalid!(
-                op_loc,
-                "Quantified comparisons ({} {}) are not supported",
-                cmp.symbol(),
-                quantifier.keyword()
-            )),
-            ast::QuantifiedOp::Like { negated } => {
-                self.resolve_like_quantified(left, negated, quantifier, op_loc, rhs, scope)
-            }
-        }
-    }
-
-    fn resolve_like_quantified(
-        &mut self,
-        left: &ast::Expr,
-        negated: bool,
-        quantifier: ast::AnySomeAll,
-        like_loc: Span,
-        rhs: &ast::PredicateRhs,
-        scope: &Scope,
-    ) -> Result<r::Expr> {
         let op_type = quantifier.keyword();
+        let negated = match op {
+            ast::QuantifiedOp::Like { negated } => negated,
+            ast::QuantifiedOp::Compare(cmp) => reject!(
+                op_loc,
+                "Quantified comparisons ({} {op_type}) are not supported",
+                cmp.symbol()
+            ),
+        };
         match rhs {
             ast::PredicateRhs::List(list) => {
                 let operands = CallArguments::new(Some(left), list);
                 let args = self.resolve_arguments(operands, scope)?;
                 let function = quantified_like_function(quantifier, negated, false);
-                self.resolve_operator(function, args, operands.into(), like_loc)
+                self.resolve_operator(function, args, operands.into(), op_loc)
             }
             ast::PredicateRhs::Subquery(query) => Err(invalid!(
                 query.span,
@@ -53,7 +39,7 @@ impl Analyzer<'_> {
                 if !matches!(args[1].ty(), Type::Array(_)) && !types::is_untyped_parameter(&args[1])
                 {
                     return Err(mismatch!(
-                        like_loc,
+                        op_loc,
                         "Second argument of LIKE ANY|SOME|ALL UNNEST must be an array but was \
                              {}",
                         functions::argument_debug_string(&args[1])
@@ -61,7 +47,7 @@ impl Analyzer<'_> {
                 }
                 let function = quantified_like_function(quantifier, negated, true);
                 let operands = CallArguments::pair(left, array);
-                self.resolve_operator(function, args, operands.into(), like_loc)
+                self.resolve_operator(function, args, operands.into(), op_loc)
             }
         }
     }

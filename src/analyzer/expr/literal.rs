@@ -1,7 +1,7 @@
 use super::*;
 use crate::analyzer::types::range_element;
 use crate::encoding::decimal::{self, DecimalKind};
-use crate::encoding::{interval, temporal};
+use crate::encoding::{interval, json, temporal};
 
 fn prefixed_literal_type_name(src: &str, span: Span) -> String {
     let bytes = src.as_bytes();
@@ -58,10 +58,6 @@ pub(super) fn float_literal_text<'s>(
             _ => return None,
         }
     }
-}
-
-fn invalid_temporal_literal(spelling: &str, span: Span) -> Error {
-    invalid!(span, "Invalid {spelling} literal")
 }
 
 impl Analyzer<'_> {
@@ -159,59 +155,52 @@ impl Analyzer<'_> {
         value: &ast::Expr,
         span: Span,
     ) -> Result<r::Expr> {
+        use ast::TypedLiteralKind as Kind;
         let text = value.string_literal_text();
-        match kind {
-            ast::TypedLiteralKind::Date => value::parse_date(text)
-                .map(|days| r::Expr::typed_literal(r::Value::Date(days), Type::Date))
-                .ok_or_else(|| invalid_temporal_literal("DATE", span)),
-            ast::TypedLiteralKind::Timestamp => {
-                match value::parse_timestamp(text, self.fold_env()) {
-                    Ok(micros) => Ok(r::Expr::typed_literal(
-                        r::Value::Timestamp(micros),
-                        Type::Timestamp,
-                    )),
+        let (value, ty) = match kind {
+            Kind::Date => (value::parse_date(text).map(r::Value::Date), Type::Date),
+            Kind::Timestamp => {
+                let micros = match value::parse_timestamp(text, self.fold_env()) {
+                    Ok(micros) => Some(micros),
+                    Err(value::TextFailure::Invalid(_)) => None,
                     Err(value::TextFailure::NeedsZoneOffsets(zone)) => {
-                        Err(value::needs_zone_offsets("`TIMESTAMP '…'`", &zone))
+                        return Err(value::needs_zone_offsets("`TIMESTAMP '…'`", &zone));
                     }
-                    Err(value::TextFailure::Invalid(_)) => {
-                        Err(invalid_temporal_literal("TIMESTAMP", span))
-                    }
-                }
+                };
+                (micros.map(r::Value::Timestamp), Type::Timestamp)
             }
-            ast::TypedLiteralKind::Time => temporal::time_micros(text)
-                .map(|micros| r::Expr::typed_literal(r::Value::Time(micros), Type::Time))
-                .ok_or_else(|| invalid_temporal_literal("TIME", span)),
-            ast::TypedLiteralKind::Datetime => temporal::datetime_micros(text)
-                .map(|micros| r::Expr::typed_literal(r::Value::Datetime(micros), Type::Datetime))
-                .ok_or_else(|| invalid_temporal_literal("DATETIME", span)),
-            ast::TypedLiteralKind::Numeric | ast::TypedLiteralKind::BigNumeric => {
-                let (decimal, ty) = if kind == ast::TypedLiteralKind::Numeric {
+            Kind::Time => (temporal::time_micros(text).map(r::Value::Time), Type::Time),
+            Kind::Datetime => {
+                let micros = temporal::datetime_micros(text);
+                (micros.map(r::Value::Datetime), Type::Datetime)
+            }
+            Kind::Numeric | Kind::BigNumeric => {
+                let (decimal, ty) = if kind == Kind::Numeric {
                     (DecimalKind::Numeric, Type::Numeric)
                 } else {
                     (DecimalKind::BigNumeric, Type::BigNumeric)
                 };
-                match decimal::from_string_strict(text, decimal) {
-                    Some(image) => Ok(r::Expr::typed_literal(r::Value::Decimal(image), ty)),
-                    None => Err(invalid!(
+                let Some(image) = decimal::from_string_strict(text, decimal) else {
+                    reject!(
                         span,
                         "Invalid {} literal: {}",
                         prefixed_literal_type_name(self.src, span),
                         crate::encoding::literal::to_string_literal(text)
-                    )),
-                }
+                    );
+                };
+                (Some(r::Value::Decimal(image)), ty)
             }
-            ast::TypedLiteralKind::Json => match crate::encoding::json::normalize(
-                text,
-                crate::encoding::json::WideNumberMode::Round,
-            ) {
-                Ok(image) => Ok(r::Expr::typed_literal(r::Value::Json(image), Type::Json)),
-                Err(message) => Err(invalid!(span, "Invalid JSON literal: {message}")),
+            Kind::Json => match json::normalize(text, json::WideNumberMode::Round) {
+                Ok(image) => (Some(r::Value::Json(image)), Type::Json),
+                Err(message) => reject!(span, "Invalid JSON literal: {message}"),
             },
+        };
+        match value {
+            Some(value) => Ok(r::Expr::typed_literal(value, ty)),
+            None => Err(invalid!(span, "Invalid {} literal", ty.short_type_name())),
         }
     }
-}
 
-impl Analyzer<'_> {
     /// Resolves an integer or float literal, or one after a minus sign; `None` for any other
     /// expression.
     pub(super) fn resolve_number_literal(

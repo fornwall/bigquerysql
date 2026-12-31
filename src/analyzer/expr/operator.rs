@@ -24,16 +24,6 @@ impl Analyzer<'_> {
             }
         }
         let inner = self.resolve_expr(operand, scope)?;
-        self.resolve_unary(op, inner, operand, span)
-    }
-
-    fn resolve_unary(
-        &self,
-        op: UnaryOp,
-        inner: r::Expr,
-        operand: &ast::Expr,
-        span: Span,
-    ) -> Result<r::Expr> {
         let is_unknown = matches!(op, UnaryOp::IsUnknown | UnaryOp::IsNotUnknown);
         let operands = CallArguments::new(Some(operand), &[]);
         let null_operand = if is_unknown {

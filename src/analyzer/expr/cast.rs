@@ -275,21 +275,16 @@ impl Analyzer<'_> {
     }
 }
 
-fn explicit_where_type_agrees(e: r::Expr, target: &Type) -> r::Expr {
-    match e {
-        r::Expr::Literal {
-            value,
-            ty,
-            has_explicit_type: false,
-            float_literal_id,
-        } if ty.equals(target) => r::Expr::Literal {
-            value,
-            ty,
-            has_explicit_type: true,
-            float_literal_id,
-        },
-        other => other,
+fn explicit_where_type_agrees(mut e: r::Expr, target: &Type) -> r::Expr {
+    if let r::Expr::Literal {
+        ty,
+        has_explicit_type,
+        ..
+    } = &mut e
+    {
+        *has_explicit_type |= ty.equals(target);
     }
+    e
 }
 
 fn struct_constructor_field_expressions(source: &ast::Expr) -> Option<Vec<&ast::Expr>> {
@@ -310,15 +305,16 @@ fn infer_untyped_struct_fields(operand: r::Expr, target: &Type, is_safe: bool) -
     let Type::Struct(wanted) = target else {
         return operand;
     };
-    let r::Expr::MakeStruct { fields, ty } = operand else {
+    let r::Expr::MakeStruct {
+        fields,
+        ty: Type::Struct(named),
+    } = operand
+    else {
         return operand;
     };
-    let unchanged = |fields, ty| r::Expr::MakeStruct { fields, ty };
-    let Type::Struct(named) = &ty else {
-        return unchanged(fields, ty);
-    };
-    if fields.len() != wanted.len() || named.len() != wanted.len() {
-        return unchanged(fields, ty);
+    if fields.len() != wanted.len() {
+        let ty = Type::Struct(named);
+        return r::Expr::MakeStruct { fields, ty };
     }
     let inferred: Vec<r::Expr> = fields
         .into_iter()
@@ -335,7 +331,7 @@ fn infer_untyped_struct_fields(operand: r::Expr, target: &Type, is_safe: bool) -
             }
         })
         .collect();
-    make_struct_named_like(named, inferred)
+    make_struct_named_like(&named, inferred)
 }
 
 fn make_struct_named_like(named: &[StructField], fields: Vec<r::Expr>) -> r::Expr {

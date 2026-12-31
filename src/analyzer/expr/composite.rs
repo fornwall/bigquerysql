@@ -6,28 +6,6 @@ use crate::analyzer::types::{
 };
 
 impl Analyzer<'_> {
-    pub(super) fn resolve_array_element_expr(
-        &mut self,
-        array: &ast::Expr,
-        position: &ast::Expr,
-        bracket_loc: Span,
-        span: Span,
-        scope: &Scope,
-    ) -> Result<r::Expr> {
-        let base = self.resolve_expr(array, scope)?;
-        self.resolve_subscript(base, position.unparenthesized(), bracket_loc, span, scope)
-    }
-
-    pub(super) fn resolve_field_access_expr(
-        &mut self,
-        expr: &ast::Expr,
-        name: &ast::Identifier,
-        scope: &Scope,
-    ) -> Result<r::Expr> {
-        let base = self.resolve_expr(expr, scope)?;
-        self.resolve_field_access(base, name)
-    }
-
     pub(super) fn resolve_array_constructor(
         &mut self,
         declared_type: Option<&ast::Type>,

@@ -215,9 +215,14 @@ impl Analyzer<'_> {
                 position,
                 bracket_loc,
                 span,
-            } => self.resolve_array_element_expr(array, position, bracket_loc.span, *span, scope),
+            } => {
+                let base = self.resolve_expr(array, scope)?;
+                let position = position.unparenthesized();
+                self.resolve_subscript(base, position, bracket_loc.span, *span, scope)
+            }
             E::DotIdentifier { expr, name, .. } => {
-                self.resolve_field_access_expr(expr, name, scope)
+                let base = self.resolve_expr(expr, scope)?;
+                self.resolve_field_access(base, name)
             }
             E::DotGeneralizedField { expr, path, .. } => {
                 self.reject_generalized_field_access(expr, path, scope)
