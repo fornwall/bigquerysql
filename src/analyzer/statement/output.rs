@@ -11,31 +11,23 @@ pub(super) fn reject_unreturnable_types(statement: &r::Statement, span: Span) ->
 }
 
 fn reject_type(ty: &Type, span: Span) -> Result<()> {
-    let mut remaining = Vec::new();
-    let mut next = Some(ty);
-    while let Some(ty) = next.take().or_else(|| remaining.pop()) {
-        match ty {
-            Type::GraphElement(_) | Type::GraphPath(_) => {
-                reject!(
-                    span,
-                    "Returning expressions of type {} is not allowed",
-                    ty.internal_name()
-                );
-            }
-            Type::Measure(_) => reject!(
-                span,
-                "Returning expressions of type MEASURE is not allowed. Use AGG to aggregate \
-                 MEASURE types."
-            ),
-            Type::Array(element) => next = Some(element),
-            Type::Struct(fields) => {
-                if let Some((first, rest)) = fields.split_first() {
-                    next = Some(&first.ty);
-                    remaining.extend(rest.iter().rev().map(|field| &field.ty));
-                }
-            }
-            _ => {}
-        }
+    let is_unreturnable = |ty: &Type| {
+        matches!(
+            ty,
+            Type::GraphElement(_) | Type::GraphPath(_) | Type::Measure(_)
+        )
+    };
+    match ty.find_leaf(true, &mut { is_unreturnable }) {
+        None => Ok(()),
+        Some(Type::Measure(_)) => Err(invalid!(
+            span,
+            "Returning expressions of type MEASURE is not allowed. Use AGG to aggregate MEASURE \
+             types."
+        )),
+        Some(ty) => Err(invalid!(
+            span,
+            "Returning expressions of type {} is not allowed",
+            ty.internal_name()
+        )),
     }
-    Ok(())
 }

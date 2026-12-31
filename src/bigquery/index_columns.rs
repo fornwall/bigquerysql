@@ -9,15 +9,12 @@ pub const NO_COLUMN_TO_INDEX: &str =
 
 /// Whether a column of the type `ty` is, or holds, a value of one of `types`.
 pub fn holds_a_type_to_index(ty: &Type, types: &[Type]) -> bool {
-    match ty {
+    let is_indexed = &mut |held: &Type| match held {
         // Any JSON value may hold a string or an integer.
         Type::Json => (types.iter()).any(|ty| matches!(ty, Type::String | Type::Int64)),
-        Type::Array(element) => holds_a_type_to_index(element, types),
-        Type::Struct(fields) => {
-            (fields.iter()).any(|field| holds_a_type_to_index(&field.ty, types))
-        }
-        ty => types.contains(ty),
-    }
+        held => types.contains(held),
+    };
+    ty.find_leaf(true, is_indexed).is_some()
 }
 
 /// Why a search index does not take the column `name`, if it does not. The types to index are

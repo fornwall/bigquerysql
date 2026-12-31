@@ -135,14 +135,7 @@ pub(crate) fn reject_sql_argument_annotations(
 }
 
 fn type_supports_collation(ty: &Type) -> bool {
-    match ty {
-        Type::String => true,
-        Type::Array(element) => type_supports_collation(element),
-        Type::Struct(fields) => fields
-            .iter()
-            .any(|field| type_supports_collation(&field.ty)),
-        _ => false,
-    }
+    ty.find_leaf(true, &mut |ty| *ty == Type::String).is_some()
 }
 
 pub(super) fn resolve_call_collations(
