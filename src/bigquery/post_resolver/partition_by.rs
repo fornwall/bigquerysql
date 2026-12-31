@@ -158,7 +158,7 @@ pub(super) fn loaded_partitions(load: &r::LoadDataStmt, catalog: &dyn Catalog) -
     let partition_column = match &load.partition_by_list[..] {
         [entry, ..] => partition_by(entry, |_, _| true).map(|(column, _)| &*column.name),
         [] => {
-            existing = catalog.find_table(&path).ok();
+            existing = catalog.find_table(&path).ok().flatten();
             let partitioning = existing
                 .as_ref()
                 .and_then(|table| table.partitioning.as_ref());

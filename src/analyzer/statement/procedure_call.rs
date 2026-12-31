@@ -10,8 +10,8 @@ impl Analyzer<'_> {
         if let Some(procedure) = r::SystemProcedure::from_path(&path) {
             return self.resolve_system_call(ast, procedure);
         }
-        let Some(parameter_list) =
-            catalog_hit(self.catalog.find_procedure(&path), Some(ast.name.span))?
+        let Some(parameter_list) = (self.catalog.find_procedure(&path))
+            .map_err(|error| error.or_at(Some(ast.name.span)))?
         else {
             if is_empty_path(&ast.name) {
                 reject!(ast.name.span, "routine name cannot be empty");

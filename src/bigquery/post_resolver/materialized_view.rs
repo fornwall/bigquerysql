@@ -20,7 +20,7 @@ pub(super) fn refresh_options(
             let path = Vec::from_iter(alter.name_path.iter().map(String::as_str));
             match &*alter.alter_action_list {
                 [r::AlterAction::SetOptions { option_list }]
-                    if catalog.find_table(&path).is_ok() =>
+                    if let Ok(Some(_)) = catalog.find_table(&path) =>
                 {
                     (option_list, false)
                 }

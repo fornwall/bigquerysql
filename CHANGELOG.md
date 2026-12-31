@@ -31,8 +31,9 @@ and what is new. How each answer moved closer to BigQuery's is in the history of
   with their parts, as `FunctionCall` does.
 - The measures and definitions of a `MatchRecognizeClause` and the variables of a `WithExpression`
   in the parse tree are `NamedExpr`s, whose alias is always there, and not `SelectColumn`s.
-- `Catalog::evaluate_constant`, `read_table_snapshot`, `check_procedure_body` and
-  `check_dataset_of_created` fail with a `CatalogFailure`: they look nothing up that may not be found.
+- The lookups of a `Catalog` give an `Option`, and every method of it fails with an `Error`:
+  `CatalogError` and `CatalogFailure` are gone. `Error::from_catalog` keeps the error of a caller,
+  and `Error::catalog_cause` gives it back.
 - `types::CollationName` is gone: a `collation_name` is the string of the `COLLATE`, if there is one,
   and `Collation::named` tells which collation it stands for.
 - `Catalog::resolve_external_query` is gone. `EXTERNAL_QUERY` is unsupported once its arguments are

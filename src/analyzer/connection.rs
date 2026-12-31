@@ -35,7 +35,7 @@ impl Analyzer<'_> {
             return Ok(());
         };
         let path = name.name_strs();
-        if catalog_hit(self.catalog.find_connection(&path), None)?.is_some() {
+        if self.catalog.find_connection(&path)?.is_some() {
             return Ok(());
         }
         let written = path.join(".");
@@ -94,10 +94,13 @@ impl Analyzer<'_> {
         span: Span,
         written: impl FnOnce() -> String,
     ) -> Result<String> {
-        catalog_hit(self.catalog.find_connection(path), Some(span))?.ok_or_else(|| {
-            let missing = format!("Connection not found: {}", written());
-            Error::analysis_of(AnalysisKind::ConnectionNotFound, span, missing)
-        })
+        let found = self.catalog.find_connection(path);
+        found
+            .map_err(|error| error.or_at(Some(span)))?
+            .ok_or_else(|| {
+                let missing = format!("Connection not found: {}", written());
+                Error::analysis_of(AnalysisKind::ConnectionNotFound, span, missing)
+            })
     }
 }
 

@@ -115,11 +115,9 @@ impl Analyzer<'_> {
             _ => None,
         };
         let lookup = owned.as_ref().map_or(path, |path| path.as_slice());
-        let found = catalog_hit(
-            self.catalog.find_table_valued_function(lookup),
-            Some(tvf.name.span),
-        )?;
-        let function = found.ok_or_else(|| table_function_not_found(&tvf.name))?;
+        let function = (self.catalog.find_table_valued_function(lookup))
+            .map_err(|error| error.or_at(Some(tvf.name.span)))?
+            .ok_or_else(|| table_function_not_found(&tvf.name))?;
         let declared = &function.signature.arguments;
         let arguments = self.resolve_tvf_arguments(tvf, scope, declared, name, input)?;
         self.catalog
@@ -284,14 +282,17 @@ impl Analyzer<'_> {
 
     pub(super) fn find_model(&self, path: &ast::PathExpression) -> Result<Arc<Model>> {
         let names = path.name_strs();
-        catalog_hit(self.catalog.find_model(&names), Some(path.span))?.ok_or_else(|| {
-            Error::analysis_of(
-                AnalysisKind::ModelNotFound,
-                path.span,
-                format!("Model not found: {}", names.join(".")),
-            )
-            .with_object_path(names.iter().copied())
-        })
+        let found = self.catalog.find_model(&names);
+        found
+            .map_err(|error| error.or_at(Some(path.span)))?
+            .ok_or_else(|| {
+                Error::analysis_of(
+                    AnalysisKind::ModelNotFound,
+                    path.span,
+                    format!("Model not found: {}", names.join(".")),
+                )
+                .with_object_path(names.iter().copied())
+            })
     }
 
     fn resolve_tvf_table_clause(

@@ -1,5 +1,5 @@
 use super::*;
-use bigquerysql::catalog::{CatalogFailure, ConstantEvaluation, ConstantEvaluator};
+use bigquerysql::catalog::{ConstantEvaluation, ConstantEvaluator};
 use bigquerysql::resolved as r;
 
 /// `case` is a column type and a default value.
@@ -16,7 +16,7 @@ impl Catalog for RefusesToCast {
         &self,
         value: &r::Expr,
         _evaluator: ConstantEvaluator,
-    ) -> Result<ConstantEvaluation, CatalogFailure> {
+    ) -> bigquerysql::Result<ConstantEvaluation> {
         let r::Expr::Cast { expr, .. } = value else {
             return Ok(ConstantEvaluation::NotEvaluated);
         };

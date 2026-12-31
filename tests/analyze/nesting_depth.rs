@@ -1,7 +1,7 @@
 use super::stub_function::{TemplatedFunction, templated_function};
 use super::{catalog, resolved};
-use bigquerysql::catalog::{CatalogError, Table, UserDefinedFunction};
-use bigquerysql::{Catalog, ErrorKind, analyze};
+use bigquerysql::catalog::{Table, UserDefinedFunction};
+use bigquerysql::{Catalog, ErrorKind, Result, analyze};
 use std::cell::Cell;
 use std::sync::Arc;
 
@@ -130,10 +130,10 @@ fn table_lookups(sql: &str) -> (bool, usize) {
     struct CountingCatalog(Cell<usize>);
 
     impl Catalog for CountingCatalog {
-        fn find_table(&self, path: &[&str]) -> Result<Arc<dyn Table>, CatalogError> {
+        fn find_table(&self, path: &[&str]) -> Result<Option<Arc<dyn Table>>> {
             assert_eq!(path, ["t"]);
             self.0.set(self.0.get() + 1);
-            Ok(Arc::new(super::schema::table("t", "x INT64")))
+            Ok(Some(Arc::new(super::schema::table("t", "x INT64"))))
         }
     }
 
@@ -151,13 +151,12 @@ fn templates_that_each_call_the_two_before_resolve_once() {
     struct Chain(Vec<Arc<TemplatedFunction>>, Cell<usize>);
 
     impl Catalog for Chain {
-        fn find_function(
-            &self,
-            path: &[&str],
-        ) -> Result<Arc<dyn UserDefinedFunction>, CatalogError> {
+        fn find_function(&self, path: &[&str]) -> Result<Option<Arc<dyn UserDefinedFunction>>> {
             let number = path[path.len() - 1].trim_start_matches('f');
             self.1.set(self.1.get() + 1);
-            Ok(self.0[number.parse::<usize>().expect("a number")].clone())
+            Ok(Some(
+                self.0[number.parse::<usize>().expect("a number")].clone(),
+            ))
         }
     }
 

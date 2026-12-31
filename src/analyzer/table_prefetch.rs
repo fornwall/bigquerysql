@@ -122,19 +122,21 @@ impl Analyzer<'_> {
     /// Reports a graph that no longer resolves ahead of the statement's own names. A missing graph
     /// is reported where the statement names it.
     fn read_graph(&self, path: &ast::PathExpression) -> Result<()> {
-        catalog_hit(self.catalog.find_property_graph(&path.name_strs()), None).map(|_| ())
+        (self.catalog.find_property_graph(&path.name_strs())).map(drop)
     }
 
     fn read_routine(&self, name: &ast::PathExpression, is_table_function: bool) -> Result<()> {
         let names = name.name_strs();
-        if is_table_function && let Ok(function) = self.catalog.find_table_valued_function(&names) {
+        if is_table_function
+            && let Ok(Some(function)) = self.catalog.find_table_valued_function(&names)
+        {
             return self
                 .catalog
                 .read_stored_body(StoredBodyRead::CalledTableFunction(&*function));
         }
         let builtin = BuiltinFunction::lookup(&names);
         match self.find_function(&names) {
-            Ok(function) if builtin.is_none() => self
+            Ok(Some(function)) if builtin.is_none() => self
                 .catalog
                 .read_stored_body(StoredBodyRead::CalledFunction(&*function)),
             _ => Ok(()),

@@ -3,10 +3,8 @@ use super::{request, tree};
 use crate::schema::table;
 use bigquerysql::ErrorKind;
 use bigquerysql::{
-    Analysis, Catalog, SimpleCatalog, Type,
-    catalog::{
-        CatalogError, CatalogFailure, ConstantEvaluation, ConstantEvaluator, Table, TableSnapshot,
-    },
+    Analysis, AnalysisKind, Catalog, Error, Result, SimpleCatalog, Type,
+    catalog::{ConstantEvaluation, ConstantEvaluator, Table, TableSnapshot},
     resolved as r,
 };
 use std::cell::RefCell;
@@ -15,12 +13,12 @@ use std::sync::Arc;
 
 /// A catalog whose tables did not exist at any snapshot time.
 struct RequestCatalog {
-    values: RefCell<VecDeque<Result<r::Value, CatalogFailure>>>,
+    values: RefCell<VecDeque<Result<r::Value>>>,
     events: RefCell<Vec<String>>,
 }
 
 impl RequestCatalog {
-    fn answering(values: Vec<Result<r::Value, CatalogFailure>>) -> Self {
+    fn answering(values: Vec<Result<r::Value>>) -> Self {
         Self {
             values: RefCell::new(values.into()),
             events: RefCell::new(Vec::new()),
@@ -29,33 +27,33 @@ impl RequestCatalog {
 }
 
 impl Catalog for RequestCatalog {
-    fn find_table(&self, path: &[&str]) -> Result<Arc<dyn Table>, CatalogError> {
+    fn find_table(&self, path: &[&str]) -> Result<Option<Arc<dyn Table>>> {
         self.events
             .borrow_mut()
             .push(format!("table:{}", path.join(".")));
         if path == ["missing"] {
-            return Err(CatalogError::NotFound);
+            return Ok(None);
         }
-        Ok(Arc::new(table(&path.join("."), "x INT64")))
+        Ok(Some(Arc::new(table(&path.join("."), "x INT64"))))
     }
 
-    fn read_table_snapshot(&self, snapshot: &TableSnapshot<'_>) -> Result<(), CatalogFailure> {
+    fn read_table_snapshot(&self, snapshot: &TableSnapshot<'_>) -> Result<()> {
         let table = snapshot.table_path.join(".");
         self.events.borrow_mut().push(format!("time:{table}"));
         Ok(())
     }
 
-    fn find_table_at(&self, snapshot: &TableSnapshot<'_>) -> Result<Arc<dyn Table>, CatalogError> {
+    fn find_table_at(&self, snapshot: &TableSnapshot<'_>) -> Result<Option<Arc<dyn Table>>> {
         let window = format!("window:{}", snapshot.table_path.join("."));
         self.events.borrow_mut().push(window.clone());
-        Err(CatalogError::Failed(window.into()))
+        Err(Error::analysis(AnalysisKind::CatalogFailure, window))
     }
 
     fn evaluate_constant(
         &self,
         value: &r::Expr,
         evaluator: ConstantEvaluator,
-    ) -> Result<ConstantEvaluation, CatalogFailure> {
+    ) -> Result<ConstantEvaluation> {
         assert_eq!(value.ty(), &Type::String);
         assert_eq!(evaluator, ConstantEvaluator::Request);
         self.events.borrow_mut().push(format!("key:{value:?}"));
@@ -69,17 +67,14 @@ impl Catalog for RequestCatalog {
 
 /// Analyzes a request whose computed constants have these `values`, and gives what the catalog was
 /// asked.
-fn answered(
-    sql: &str,
-    values: Vec<Result<r::Value, CatalogFailure>>,
-) -> (bigquerysql::Result<Analysis>, Vec<String>) {
+fn answered(sql: &str, values: Vec<Result<r::Value>>) -> (Result<Analysis>, Vec<String>) {
     let catalog = RequestCatalog::answering(values);
     let result = request(sql, &catalog);
     (result, catalog.events.into_inner())
 }
 
 /// Analyzes a request whose encryption key holds `expression`, which must not reach the evaluator.
-pub(crate) fn unevaluated_key(expression: &str) -> bigquerysql::Result<String> {
+pub(crate) fn unevaluated_key(expression: &str) -> Result<String> {
     let sql = format!(
         "CREATE TABLE d.t OPTIONS(kms_key_name=IF({expression} IS NULL,'','bad')) AS SELECT nope"
     );
@@ -129,7 +124,12 @@ fn a_location_that_is_no_literal_is_evaluated_before_analysis() {
 #[test]
 fn a_key_is_evaluated_and_checked_before_the_rest_of_the_statement() {
     let bad = || Ok(r::Value::String("bad".to_owned()));
-    let failed = || Err("key runtime failure".into());
+    let failed = || {
+        Err(Error::analysis(
+            AnalysisKind::CatalogFailure,
+            "key runtime failure",
+        ))
+    };
     let malformed = "KMS key should be in the following format: projects/[project]/";
     for (sql, value, message) in [
         (
@@ -220,7 +220,7 @@ fn request_option_literals_use_the_evaluators_time_zone() {
             &self,
             value: &r::Expr,
             _evaluator: ConstantEvaluator,
-        ) -> Result<ConstantEvaluation, CatalogFailure> {
+        ) -> Result<ConstantEvaluation> {
             assert!(
                 r::visit::Node::Expr(value)
                     .descendants()

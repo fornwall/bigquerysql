@@ -6,8 +6,8 @@ use bigquerysql::ErrorKind;
 use bigquerysql::column_schema::DatasetRef;
 use bigquerysql::encoding::project::numbered_table;
 use bigquerysql::{
-    AnalysisKind, AnalyzeOptions, Error, SimpleCatalog, SimpleTable,
-    catalog::{CatalogError, StoredBodyRead, Table, TableKind},
+    AnalysisKind, AnalyzeOptions, Error, Result, SimpleCatalog, SimpleTable,
+    catalog::{StoredBodyRead, Table, TableKind},
 };
 use std::cell::Cell;
 use std::sync::Arc;
@@ -22,17 +22,17 @@ struct FailingView {
 }
 
 impl Catalog for FailingView {
-    fn find_table(&self, path: &[&str]) -> Result<Arc<dyn Table>, CatalogError> {
+    fn find_table(&self, path: &[&str]) -> Result<Option<Arc<dyn Table>>> {
         match path {
-            ["v"] => Ok(Arc::new(SimpleTable {
+            ["v"] => Ok(Some(Arc::new(SimpleTable {
                 kind: TableKind::View,
                 ..table("v", "a INT64")
-            })),
-            _ => Err(CatalogError::NotFound),
+            }))),
+            _ => Ok(None),
         }
     }
 
-    fn read_stored_body(&self, body: StoredBodyRead<'_>) -> bigquerysql::Result<()> {
+    fn read_stored_body(&self, body: StoredBodyRead<'_>) -> Result<()> {
         let view = match body {
             StoredBodyRead::View(view) => view,
             StoredBodyRead::NamedView { .. } => return Ok(()),

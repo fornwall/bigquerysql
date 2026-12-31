@@ -137,14 +137,14 @@ fn the_sample_catalog_has_the_table_names_and_signatures_of_the_recorded_trees()
         let text = catalog::with_bigquery_type_names(&text);
         for rest in text.split("table=").skip(1) {
             let recorded = rest.split([',', ')', '\n']).next().unwrap_or(rest);
-            if let Ok(table) = sample.find_table(&[recorded])
+            if let Ok(Some(table)) = sample.find_table(&[recorded])
                 && table.name != *recorded
             {
                 wrong.insert(format!("{recorded}: {}", table.name));
             }
         }
         for (name, recorded) in recorded_call_signatures(&text) {
-            let Ok(function) = sample.find_table_valued_function(&[name]) else {
+            let Ok(Some(function)) = sample.find_table_valued_function(&[name]) else {
                 continue;
             };
             let signature = &function.signature;

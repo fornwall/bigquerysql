@@ -1,4 +1,6 @@
+use std::any::Any;
 use std::fmt::{self, Write as _};
+use std::sync::Arc;
 
 /// A range of bytes in the SQL text that was parsed, from `start` up to but not including
 /// `end`.
@@ -280,11 +282,23 @@ struct Fields {
     details: Option<Box<Details>>,
 }
 
+/// What a catalog failed with; equal to its clones only.
+#[derive(Debug, Clone)]
+struct Cause(Arc<dyn Any + Send + Sync>);
+
+impl PartialEq for Cause {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl Eq for Cause {}
+
 /// What an analysis error knows beyond its message, kept out of line because few errors have it.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 struct Details {
     object_path: Option<Box<[Box<str>]>>,
-    catalog_failure: Option<crate::catalog::CatalogFailure>,
+    catalog_cause: Option<Cause>,
     /// Whether the message already names the stored view or routine body it arose in.
     names_its_stored_body: bool,
     /// Whether that stored body is a table function's.
@@ -304,20 +318,7 @@ impl fmt::Display for Error {
     }
 }
 
-impl std::error::Error for Error {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        self.catalog_cause().map(|failure| failure as _)
-    }
-}
-
-/// Wraps a [`Catalog`](crate::Catalog) failure in an unpositioned
-/// [`AnalysisKind::CatalogFailure`] error that keeps the failure as its
-/// [`catalog_cause`](Error::catalog_cause).
-impl From<crate::catalog::CatalogFailure> for Error {
-    fn from(failure: crate::catalog::CatalogFailure) -> Self {
-        Error::from_catalog_failure(None, failure)
-    }
-}
+impl std::error::Error for Error {}
 
 /// The result type of parsing and analysis.
 pub type Result<T> = std::result::Result<T, Error>;
@@ -381,11 +382,11 @@ impl Error {
         self.0.details.as_ref()?.object_path.as_deref()
     }
 
-    /// The failure a [`Catalog`](crate::Catalog) lookup returned, for an
-    /// [`AnalysisKind::CatalogFailure`] error.
+    /// The error that [`Error::from_catalog`] was given, if it is an `E`.
     #[must_use]
-    pub fn catalog_cause(&self) -> Option<&crate::catalog::CatalogFailure> {
-        self.0.details.as_ref()?.catalog_failure.as_ref()
+    pub fn catalog_cause<E: Any + Send + Sync>(&self) -> Option<Arc<E>> {
+        let Cause(cause) = self.0.details.as_ref()?.catalog_cause.clone()?;
+        cause.downcast().ok()
     }
 
     /// The error as [`Display`](fmt::Display) renders it, followed by the line of `sql` the
@@ -415,6 +416,17 @@ impl Error {
     #[must_use]
     pub fn analysis(kind: AnalysisKind, message: impl Into<String>) -> Error {
         Error::analysis_of(kind, None, message)
+    }
+
+    /// An [`AnalysisKind::CatalogFailure`] with the text of `cause`, the error that kept a
+    /// [`Catalog`](crate::Catalog) from answering. Its [`catalog_cause`](Self::catalog_cause) is
+    /// `cause`.
+    #[cold]
+    #[must_use]
+    pub fn from_catalog(cause: impl std::error::Error + Send + Sync + 'static) -> Error {
+        let mut error = Error::analysis(AnalysisKind::CatalogFailure, cause.to_string());
+        error.details_mut().catalog_cause = Some(Cause(Arc::new(cause)));
+        error
     }
 
     #[cold]
@@ -472,16 +484,6 @@ impl Error {
 
     pub(crate) fn is_unsupported(&self) -> bool {
         self.0.kind == ErrorKind::Unsupported
-    }
-
-    #[cold]
-    pub(crate) fn from_catalog_failure(
-        span: Option<Span>,
-        failure: crate::catalog::CatalogFailure,
-    ) -> Self {
-        let mut error = Error::analysis_of(AnalysisKind::CatalogFailure, span, failure.message());
-        error.details_mut().catalog_failure = Some(failure);
-        error
     }
 
     /// This error of what a script step evaluates at `at`. An object that is missing stays one, and

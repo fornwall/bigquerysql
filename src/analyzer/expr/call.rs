@@ -394,7 +394,7 @@ impl Analyzer<'_> {
             }
             _ => self.find_function(names),
         };
-        let Some(function) = catalog_hit(function, None)? else {
+        let Some(function) = function? else {
             return Ok(None);
         };
         self.uses.stored_body = true;
@@ -463,7 +463,10 @@ impl Analyzer<'_> {
         let is_table_valued = !before_analysis
             && (table_function::signature(&written.join(".")).is_some()
                 || !matches!(written[..], [single] if !single.contains('.'))
-                    && self.catalog.find_table_valued_function(&written).is_ok());
+                    && matches!(
+                        self.catalog.find_table_valued_function(&written),
+                        Ok(Some(_))
+                    ));
         let not_found = if is_table_valued {
             invalid!(
                 span,
@@ -723,7 +726,7 @@ impl Analyzer<'_> {
             None => {
                 !before_analysis
                     && looked_up.len() > 1
-                    && self.catalog.find_function(looked_up).is_ok()
+                    && matches!(self.catalog.find_function(looked_up), Ok(Some(_)))
             }
         };
         if !exists {

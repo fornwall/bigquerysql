@@ -4,7 +4,7 @@ use crate::bigquery::ddl_option::OptionTarget;
 use crate::bigquery::deferred_errors::{self, Before};
 use crate::bigquery::post_resolver::StatementUses;
 use crate::bigquery::{not_supported, refuse};
-use crate::catalog::{Catalog, CatalogError, UserDefinedFunction, path_segments};
+use crate::catalog::{Catalog, UserDefinedFunction, path_segments};
 use crate::error::{AnalysisKind, Error, Result, Span};
 use crate::function::BuiltinFunction;
 use crate::hash::HashMap;
@@ -119,17 +119,6 @@ struct EnclosingConstruct {
     projecting_query: Option<Span>,
 }
 
-fn catalog_hit<T>(
-    found: std::result::Result<T, CatalogError>,
-    at: Option<Span>,
-) -> Result<Option<T>> {
-    match found {
-        Ok(value) => Ok(Some(value)),
-        Err(CatalogError::NotFound) => Ok(None),
-        Err(CatalogError::Failed(message)) => Err(Error::from_catalog_failure(at, message)),
-    }
-}
-
 /// What the select list being resolved, and the clauses after it, have computed so far. Empty
 /// outside of them, so also while FROM and WHERE resolve.
 #[derive(Default)]
@@ -217,13 +206,10 @@ struct Analyzer<'a> {
 impl<'a> Analyzer<'a> {
     /// The function that a call of `path` finds: a temporary one of the script, or one of the
     /// catalog.
-    fn find_function(
-        &self,
-        path: &[&str],
-    ) -> std::result::Result<Arc<dyn UserDefinedFunction>, CatalogError> {
+    fn find_function(&self, path: &[&str]) -> Result<Option<Arc<dyn UserDefinedFunction>>> {
         match *path_segments(path) {
             [name] if let Some(found) = self.analyze_options.temporary_function(name) => {
-                Ok(Arc::clone(found))
+                Ok(Some(Arc::clone(found)))
             }
             _ => self.catalog.find_function(path),
         }

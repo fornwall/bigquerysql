@@ -99,20 +99,19 @@ impl Analyzer<'_> {
         self.reject_hidden_table(path)?;
         let lookup = self.table_lookup_path(path)?;
         let found = match snapshot {
-            Some(snapshot) => snapshot.table.clone().ok_or(CatalogError::NotFound),
+            Some(snapshot) => Ok(snapshot.table.clone()),
             None => self.catalog.find_table(&lookup),
         };
-        catalog_hit(found, Some(path.span))
-            .and_then(|table| {
-                table.ok_or_else(|| {
-                    Error::analysis_of(
-                        AnalysisKind::TableNotFound,
-                        path.span,
-                        self.table_not_found_sentence(path),
-                    )
-                })
+        let not_found = || {
+            let message = self.table_not_found_sentence(path);
+            Error::analysis_of(AnalysisKind::TableNotFound, path.span, message)
+        };
+        found
+            .and_then(|table| table.ok_or_else(not_found))
+            .map_err(|error| {
+                let error = error.or_at(Some(path.span));
+                error.with_object_path(lookup.iter().copied())
             })
-            .map_err(|error| error.with_object_path(lookup.iter().copied()))
     }
 
     /// The items before the one that `self` resolves a subquery of whose name is the first of
@@ -174,17 +173,10 @@ impl Analyzer<'_> {
         };
         self.catalog
             .table_path_in_project(&names, project)
-            .map_err(|error| match error {
-                CatalogError::NotFound => Error::analysis_of(
-                    AnalysisKind::TableNotFound,
-                    path.span,
-                    format!("Table not found: {}", path.to_sql()),
-                ),
-                CatalogError::Failed(message) => {
-                    Error::from_catalog_failure(Some(path.span), message)
-                }
+            .map_err(|error| {
+                let error = error.or_at(Some(path.span));
+                error.with_object_path(names.iter().copied())
             })
-            .map_err(|error| error.with_object_path(names.iter().copied()))
     }
 
     pub(super) fn table_not_found_sentence(&self, path: &ast::PathExpression) -> String {

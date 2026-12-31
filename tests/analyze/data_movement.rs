@@ -1,8 +1,6 @@
 use super::{catalog, tree};
-use bigquerysql::catalog::{
-    CatalogError, CatalogFailure, ConstantEvaluation, ConstantEvaluator, Table,
-};
-use bigquerysql::{Catalog, ErrorKind, Type, resolved as r};
+use bigquerysql::catalog::{ConstantEvaluation, ConstantEvaluator, Table};
+use bigquerysql::{Catalog, ErrorKind, Result, Type, resolved as r};
 use std::sync::Arc;
 
 fn load(options: &str) -> String {
@@ -77,7 +75,7 @@ fn load_data_takes_only_the_options_of_its_format() {
 pub(crate) struct Evaluates(pub(crate) ConstantEvaluation);
 
 impl Catalog for Evaluates {
-    fn find_table(&self, path: &[&str]) -> Result<Arc<dyn Table>, CatalogError> {
+    fn find_table(&self, path: &[&str]) -> Result<Option<Arc<dyn Table>>> {
         catalog().find_table(path)
     }
 
@@ -85,7 +83,7 @@ impl Catalog for Evaluates {
         &self,
         _value: &r::Expr,
         _evaluator: ConstantEvaluator,
-    ) -> Result<ConstantEvaluation, CatalogFailure> {
+    ) -> Result<ConstantEvaluation> {
         Ok(self.0.clone())
     }
 }

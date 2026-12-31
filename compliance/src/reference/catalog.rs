@@ -470,7 +470,7 @@ fn property_graph(catalog: &SimpleCatalog, entries: &[Entry]) -> PropertyGraph {
         }
         let list = |word| split_list(entry.clause(word).map_or("", |(_, list)| list));
         let table = entry.clause("of").map_or(entry.name, |(table, _)| table);
-        let table = catalog.find_table(&[table]).expect(entry.line);
+        let table = catalog.find_table(&[table]).unwrap().expect(entry.line);
         let definition = |text: &str| {
             let (name, column) = text.split_once(" = ").unwrap_or((text, text));
             let column = column_indexes(&table, std::iter::once(column))[0];
@@ -524,9 +524,9 @@ fn no_missing_object_is_in_the_catalog_or_built_in() {
     for MissingObject { kind, name, .. } in &*MISSING {
         let path: Vec<&str> = name.split('.').collect();
         let is_found = match *kind {
-            "table" => catalog.find_table(&path).is_ok(),
-            "property graph" => catalog.find_property_graph(&path).is_ok(),
-            "table-valued function" => catalog.find_table_valued_function(&path).is_ok(),
+            "table" => catalog.find_table(&path).unwrap().is_some(),
+            "property graph" => catalog.find_property_graph(&path).unwrap().is_some(),
+            "table-valued function" => catalog.find_table_valued_function(&path).unwrap().is_some(),
             "function" => {
                 let call = bigquerysql::analyze(&format!("SELECT {name}()"), &catalog);
                 !call.is_err_and(|error| error.message().starts_with("Function not found: "))

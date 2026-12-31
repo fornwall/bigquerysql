@@ -41,9 +41,11 @@ impl Analyzer<'_> {
     /// Reports a catalog failure to look up the table to create, which need not exist.
     pub(super) fn report_lookup_failure(&self, name: &ast::PathExpression) -> Result<()> {
         let names = name.name_strs();
-        catalog_hit(self.catalog.find_table(&names), Some(name.span))
-            .map_err(|error| error.with_object_path(names.iter().copied()))?;
-        Ok(())
+        let found = self.catalog.find_table(&names);
+        found.map(drop).map_err(|error| {
+            let error = error.or_at(Some(name.span));
+            error.with_object_path(names.iter().copied())
+        })
     }
 }
 

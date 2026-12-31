@@ -1,13 +1,13 @@
 use super::tree_with;
 use bigquerysql::ast::ProcedureParameterMode::{self, In, InOut, Out};
 use bigquerysql::resolved::ProcedureSignatureArgument;
-use bigquerysql::{AnalyzeOptions, Catalog, Error, Type, Variable, catalog::CatalogError};
+use bigquerysql::{AnalyzeOptions, Catalog, Result, Type, Variable};
 
 /// The procedures `out_x`, `inout_x` and `three` over INT64 and `pair` over an INT64 and a STRING.
 struct Script;
 
 /// Analyzes a call in a script that declares a variable of each type under the name of the type.
-pub(crate) fn tree(sql: &str) -> Result<String, Error> {
+pub(crate) fn tree(sql: &str) -> Result<String> {
     let mut options = AnalyzeOptions::default();
     for (name, ty) in [
         ("int64", Type::Int64),
@@ -24,18 +24,15 @@ pub(crate) fn tree(sql: &str) -> Result<String, Error> {
 }
 
 impl Catalog for Script {
-    fn find_procedure(
-        &self,
-        path: &[&str],
-    ) -> Result<Vec<ProcedureSignatureArgument>, CatalogError> {
+    fn find_procedure(&self, path: &[&str]) -> Result<Option<Vec<ProcedureSignatureArgument>>> {
         let parameters: &[(&str, ProcedureParameterMode)] = match path {
             ["out_x"] => &[("x", Out)],
             ["inout_x"] => &[("x", InOut)],
             ["three"] => &[("a", In), ("b", Out), ("c", InOut)],
             ["pair"] => &[("a", In), ("b", In)],
-            _ => return Err(CatalogError::NotFound),
+            _ => return Ok(None),
         };
-        Ok(parameters
+        let parameters = parameters
             .iter()
             .map(|(name, mode)| ProcedureSignatureArgument {
                 name: (*name).to_owned(),
@@ -46,6 +43,7 @@ impl Catalog for Script {
                     Type::Int64
                 }),
             })
-            .collect())
+            .collect();
+        Ok(Some(parameters))
     }
 }

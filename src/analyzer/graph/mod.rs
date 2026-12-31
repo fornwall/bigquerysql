@@ -137,8 +137,8 @@ impl Analyzer<'_> {
         names: &[&str],
         span: Option<Span>,
     ) -> Result<Arc<PropertyGraph>> {
-        let found = catalog_hit(self.catalog.find_property_graph(names), span)
-            .map_err(|error| error.with_object_path(names.iter().copied()))?;
+        let found = (self.catalog.find_property_graph(names))
+            .map_err(|error| error.or_at(span).with_object_path(names.iter().copied()))?;
         found.ok_or_else(|| {
             Error::analysis(
                 AnalysisKind::PropertyGraphNotFound,

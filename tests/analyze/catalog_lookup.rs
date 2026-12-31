@@ -1,12 +1,9 @@
 use super::analyzed_against;
 use crate::schema::table;
-use bigquerysql::catalog::{
-    CatalogError, CatalogFailure, ConstantEvaluation, ConstantEvaluator, Table, TableSnapshot,
-};
+use bigquerysql::catalog::{ConstantEvaluation, ConstantEvaluator, Table, TableSnapshot};
 use bigquerysql::resolved as r;
 use bigquerysql::resolved::visit::{Node, Visitable as _};
-use bigquerysql::{AnalysisKind, Catalog, ErrorKind, SimpleCatalog, analyze};
-use std::error::Error as _;
+use bigquerysql::{AnalysisKind, Catalog, Error, ErrorKind, Result, SimpleCatalog, analyze};
 use std::fmt;
 use std::sync::Arc;
 
@@ -31,11 +28,11 @@ enum CallSite {
 
 struct FailingCatalog {
     site: CallSite,
-    failure: CatalogFailure,
+    failure: Error,
 }
 
 impl FailingCatalog {
-    fn check(&self, site: CallSite) -> Result<(), CatalogFailure> {
+    fn check(&self, site: CallSite) -> Result<()> {
         if self.site == site {
             Err(self.failure.clone())
         } else {
@@ -45,16 +42,16 @@ impl FailingCatalog {
 }
 
 impl Catalog for FailingCatalog {
-    fn find_table(&self, _path: &[&str]) -> Result<Arc<dyn Table>, CatalogError> {
+    fn find_table(&self, _path: &[&str]) -> Result<Option<Arc<dyn Table>>> {
         self.check(CallSite::Table)?;
-        Ok(Arc::new(table("t", "x INT64")))
+        Ok(Some(Arc::new(table("t", "x INT64"))))
     }
 
-    fn read_table_snapshot(&self, _snapshot: &TableSnapshot<'_>) -> Result<(), CatalogFailure> {
+    fn read_table_snapshot(&self, _snapshot: &TableSnapshot<'_>) -> Result<()> {
         self.check(CallSite::Snapshot)
     }
 
-    fn find_table_at(&self, snapshot: &TableSnapshot<'_>) -> Result<Arc<dyn Table>, CatalogError> {
+    fn find_table_at(&self, snapshot: &TableSnapshot<'_>) -> Result<Option<Arc<dyn Table>>> {
         self.check(CallSite::TableAtSnapshot)?;
         self.find_table(snapshot.table_path)
     }
@@ -63,7 +60,7 @@ impl Catalog for FailingCatalog {
         &self,
         _value: &r::Expr,
         evaluator: ConstantEvaluator,
-    ) -> Result<ConstantEvaluation, CatalogFailure> {
+    ) -> Result<ConstantEvaluation> {
         self.check(CallSite::Constant(evaluator))?;
         Ok(ConstantEvaluation::NotEvaluated)
     }
@@ -95,7 +92,7 @@ fn a_catalog_failure_keeps_the_callers_error_through_cloning() {
         ),
     ] {
         let errors = [1, 2].map(|number| {
-            let failure = CatalogFailure::from_error(Refusal(number));
+            let failure = Error::from_catalog(Refusal(number));
             super::request(sql, &FailingCatalog { site, failure }).unwrap_err()
         });
         assert_eq!(errors[0].message(), errors[1].message(), "for `{sql}`");
@@ -105,11 +102,9 @@ fn a_catalog_failure_keeps_the_callers_error_through_cloning() {
             assert_eq!(error.kind(), failed, "for `{sql}`: {error}");
             let clone = error.clone();
             drop(error);
-            let cause: &Refusal = clone.catalog_cause().unwrap().downcast_ref().unwrap();
+            let cause = clone.catalog_cause::<Refusal>().unwrap();
             assert_eq!(cause.0, number, "for `{sql}`");
-            let source = clone.source().unwrap().source().unwrap();
-            let source: &Refusal = source.downcast_ref().unwrap();
-            assert_eq!(source.0, number, "for `{sql}`");
+            assert!(clone.catalog_cause::<fmt::Error>().is_none());
         }
     }
 }
@@ -123,7 +118,7 @@ fn a_table_scan_holds_the_table_the_catalog_returned() {
         _ => None,
     });
     // SimpleCatalog resolves by the final component, so both paths share one handle.
-    let found = catalog.find_table(&["dataset", "T"]).unwrap();
+    let found = catalog.find_table(&["dataset", "T"]).unwrap().unwrap();
     assert!(Arc::ptr_eq(scanned.expect("a table scan"), &found));
 }
 
@@ -165,7 +160,7 @@ fn a_failed_table_lookup_carries_the_path_the_catalog_was_asked_for() {
             "CREATE TABLE ds.copy CLONE ds.t FOR SYSTEM_TIME AS OF CURRENT_TIMESTAMP()",
         ),
     ] {
-        let failure = CatalogFailure::from_error(Refusal(1));
+        let failure = Error::from_catalog(Refusal(1));
         let err = analyze(sql, &FailingCatalog { site, failure }).expect_err("the lookup fails");
         assert_eq!(
             err.object_path(),
@@ -179,12 +174,12 @@ fn a_failed_table_lookup_carries_the_path_the_catalog_was_asked_for() {
 fn a_missing_partition_filter_comes_before_the_errors_of_a_result() {
     struct RequiresFilters;
     impl Catalog for RequiresFilters {
-        fn find_table(&self, _path: &[&str]) -> Result<Arc<dyn Table>, CatalogError> {
-            Ok(Arc::new(table("t", "x INT64")))
+        fn find_table(&self, _path: &[&str]) -> Result<Option<Arc<dyn Table>>> {
+            Ok(Some(Arc::new(table("t", "x INT64"))))
         }
 
-        fn check_partition_filters(&self, _statement: &r::Statement) -> bigquerysql::Result<()> {
-            Err(CatalogFailure::from("no filter").into())
+        fn check_partition_filters(&self, _statement: &r::Statement) -> Result<()> {
+            Err(Error::analysis(AnalysisKind::CatalogFailure, "no filter"))
         }
     }
 

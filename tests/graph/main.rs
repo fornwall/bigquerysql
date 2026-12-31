@@ -48,7 +48,7 @@ fn case_files_have_their_recorded_outcomes() {
 #[test]
 fn a_property_the_graph_does_not_declare_is_a_catalog_failure() {
     let graph = catalogs::elements().find_property_graph(&["g"]);
-    let mut graph = PropertyGraph::clone(&graph.expect("the graph exists"));
+    let mut graph = PropertyGraph::clone(&graph.unwrap().expect("the graph exists"));
     graph.property_declarations.clear();
     let catalog = SimpleCatalog::new().with_property_graph(graph);
     for (sql, column) in [

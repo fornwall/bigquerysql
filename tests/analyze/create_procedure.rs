@@ -1,17 +1,19 @@
 use super::cluster_by::{request_tree_against, script_options};
 use super::script::dry_run_against;
-use bigquerysql::catalog::CatalogFailure;
 use bigquerysql::service::script::check_script_step;
-use bigquerysql::{Catalog, Error, parse};
+use bigquerysql::{AnalysisKind, Catalog, Error, parse};
 
 /// Has no dataset but `ds`.
 struct Procedures;
 
 impl Catalog for Procedures {
-    fn check_dataset_of_created(&self, name_path: &[&str]) -> Result<(), CatalogFailure> {
+    fn check_dataset_of_created(&self, name_path: &[&str]) -> bigquerysql::Result<()> {
         match name_path {
             ["ds", _] => Ok(()),
-            _ => Err("the dataset does not exist".into()),
+            _ => {
+                let message = "the dataset does not exist";
+                Err(Error::analysis(AnalysisKind::CatalogFailure, message))
+            }
         }
     }
 }

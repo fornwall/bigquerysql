@@ -441,8 +441,9 @@ impl Analyzer<'_> {
             _ => None,
         });
         for name in calls {
-            let function = self.find_function(&name);
-            if function.is_ok_and(|function| function.is_temporary) {
+            if let Ok(Some(function)) = self.find_function(&name)
+                && function.is_temporary
+            {
                 named.functions.insert(name.join("."));
             }
         }

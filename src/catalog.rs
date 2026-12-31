@@ -11,13 +11,10 @@ use crate::ascii::AsciiCase as _;
 use crate::column_schema::{DatasetId, PartitionKind};
 use crate::resolved::{Expr, ProcedureSignatureArgument, Value};
 use crate::types::{Collation, CollationNameTree, Type, TypeParameterTree};
-use crate::{AnalysisKind, Error};
+use crate::{AnalysisKind, Error, Result};
 use std::any::Any;
 use std::fmt;
 use std::sync::Arc;
-
-mod failure;
-pub use failure::CatalogFailure;
 
 /// Implements what the objects of a catalog have in common. Each prints as its name.
 macro_rules! catalog_objects {
@@ -78,33 +75,20 @@ pub use crate::function::{
     WindowOrdering, WindowSupport,
 };
 
-/// The objects a statement may name, as analysis looks them up.
+/// The objects a statement may name, looked up by the identifier path written in the SQL:
+/// `["shop", "orders"]` for `shop.orders`, and `["shop.orders"]` for `` `shop.orders` ``.
 ///
-/// Analysis asks the catalog for tables and views, user-defined and table-valued functions,
-/// procedures, models, connections and property graphs, each by the identifier path
-/// written in the SQL: `["shop", "orders"]` for `shop.orders`, and `["shop.orders"]` for
-/// `` `shop.orders` ``. A lookup returns [`CatalogError::NotFound`] when nothing has that name,
-/// which analysis reports as BigQuery's "not found" error, and [`CatalogError::Failed`] when the
-/// lookup itself failed, which stops analysis with an [`AnalysisKind::CatalogFailure`] error.
+/// A lookup returns `None` if nothing has that name, which analysis reports as BigQuery does. An
+/// error, such as one of [`Error::from_catalog`], stops the analysis. By default the lookups find
+/// nothing, and the hooks for what analysis cannot know without data or a clock check nothing.
 ///
-/// Every method has a default, so an implementation overrides only the lookups it needs:
-/// lookups find nothing, and the hooks for what analysis cannot know without data or a clock,
-/// such as snapshot times and computed option values, leave those checks out.
-///
-/// [`SimpleCatalog`] is an in-memory implementation for tests and small tools. To analyze
-/// against your own metadata, implement this trait and the object traits its lookups return,
-/// such as [`Table`]. The handles a lookup returns appear unchanged in the resolved tree,
-/// where `downcast_ref` turns them back into your types:
+/// What a lookup returns is in the resolved tree, where `downcast_ref` gives your type back:
 ///
 /// ```
-/// use std::collections::HashMap;
+/// use bigquerysql::catalog::Table;
+/// use bigquerysql::{AnalysisKind, Catalog, Column, ErrorKind, Result, SimpleTable, Type, analyze};
 /// use std::sync::Arc;
 ///
-/// use bigquerysql::catalog::{CatalogError, CatalogFailure, Table};
-/// use bigquerysql::{AnalysisKind, Catalog, Column, ErrorKind, SimpleTable, Type, analyze};
-///
-/// /// A table as your metadata store describes it.
-/// #[derive(Debug)]
 /// struct StoredTable {
 ///     definition: SimpleTable,
 ///     owner: String,
@@ -116,110 +100,78 @@ pub use crate::function::{
 ///     }
 /// }
 ///
-/// /// Tables by `dataset.table` name.
-/// struct Metadata {
-///     tables: HashMap<String, Arc<StoredTable>>,
-/// }
+/// struct Metadata(Arc<StoredTable>);
 ///
 /// impl Catalog for Metadata {
-///     fn find_table(&self, path: &[&str]) -> Result<Arc<dyn Table>, CatalogError> {
-///         // `shop.orders` and `` `shop.orders` `` name the same table.
-///         let name = path.join(".");
-///         if name.starts_with("archive.") {
-///             return Err(CatalogError::Failed(CatalogFailure::from("the archive is offline")));
-///         }
-///         match self.tables.get(&name) {
-///             Some(table) => Ok(table.clone()),
-///             None => Err(CatalogError::NotFound),
-///         }
+///     fn find_table(&self, path: &[&str]) -> Result<Option<Arc<dyn Table>>> {
+///         let is_named = path.join(".") == "shop.orders";
+///         Ok(is_named.then(|| self.0.clone() as _))
 ///     }
 /// }
 ///
-/// let columns = vec![Column::new("id", Type::Int64), Column::new("total", Type::Numeric)];
 /// let orders = StoredTable {
-///     definition: SimpleTable::new("orders", columns),
+///     definition: SimpleTable::new("orders", vec![Column::new("total", Type::Numeric)]),
 ///     owner: "sales".into(),
 /// };
-/// let catalog = Metadata {
-///     tables: HashMap::from([("shop.orders".to_string(), Arc::new(orders))]),
-/// };
-///
+/// let catalog = Metadata(Arc::new(orders));
 /// let analysis = analyze("SELECT SUM(total) FROM shop.orders", &catalog)?;
 /// let scan = analysis.table_scans().next().unwrap();
-/// let table = scan.table.downcast_ref::<StoredTable>().unwrap();
-/// assert_eq!(table.owner, "sales");
+/// assert_eq!(scan.table.downcast_ref::<StoredTable>().unwrap().owner, "sales");
 ///
 /// let missing = analyze("SELECT * FROM shop.customers", &catalog).unwrap_err();
 /// assert_eq!(missing.kind(), ErrorKind::Analysis(AnalysisKind::TableNotFound));
-/// assert_eq!(missing.object_path().unwrap(), ["shop", "customers"].map(Box::from));
-///
-/// let failed = analyze("SELECT * FROM archive.orders", &catalog).unwrap_err();
-/// assert_eq!(failed.kind(), ErrorKind::Analysis(AnalysisKind::CatalogFailure));
-/// assert_eq!(failed.message(), "the archive is offline");
 /// # Ok::<(), bigquerysql::Error>(())
 /// ```
 pub trait Catalog {
-    /// Looks up a table-valued function by its identifier path.
+    /// Looks up a table-valued function.
     fn find_table_valued_function(
         &self,
         _path: &[&str],
-    ) -> Result<Arc<dyn TableValuedFunction>, CatalogError> {
-        Err(CatalogError::NotFound)
+    ) -> Result<Option<Arc<dyn TableValuedFunction>>> {
+        Ok(None)
     }
 
-    /// Looks up the BigQuery ML model at an identifier path, which a `MODEL` argument or an
-    /// `EXPORT MODEL` statement names.
-    fn find_model(&self, _path: &[&str]) -> Result<Arc<Model>, CatalogError> {
-        Err(CatalogError::NotFound)
+    /// Looks up the model that a `MODEL` argument or an `EXPORT MODEL` statement names.
+    fn find_model(&self, _path: &[&str]) -> Result<Option<Arc<Model>>> {
+        Ok(None)
     }
 
-    /// The full name of the connection at an identifier path, which a `WITH CONNECTION` clause
-    /// or a `CONNECTION` argument names. The default connection of `WITH CONNECTION DEFAULT` is
-    /// not looked up.
-    fn find_connection(&self, _path: &[&str]) -> Result<String, CatalogError> {
-        Err(CatalogError::NotFound)
+    /// The full name of the connection that a `WITH CONNECTION` clause or a `CONNECTION` argument
+    /// names. The `DEFAULT` connection is not looked up.
+    fn find_connection(&self, _path: &[&str]) -> Result<Option<String>> {
+        Ok(None)
     }
 
-    /// Looks up a user-defined function by its identifier path.
-    fn find_function(&self, _path: &[&str]) -> Result<Arc<dyn UserDefinedFunction>, CatalogError> {
-        Err(CatalogError::NotFound)
+    /// Looks up a user-defined function.
+    fn find_function(&self, _path: &[&str]) -> Result<Option<Arc<dyn UserDefinedFunction>>> {
+        Ok(None)
     }
 
-    /// Looks up a stored procedure by its identifier path, and returns the parameters that a
-    /// `CALL` must supply, with their modes and types.
-    fn find_procedure(
-        &self,
-        _path: &[&str],
-    ) -> Result<Vec<ProcedureSignatureArgument>, CatalogError> {
-        Err(CatalogError::NotFound)
+    /// Looks up the parameters of a stored procedure.
+    fn find_procedure(&self, _path: &[&str]) -> Result<Option<Vec<ProcedureSignatureArgument>>> {
+        Ok(None)
     }
 
-    /// Looks up a table by its identifier path.
-    fn find_table(&self, _path: &[&str]) -> Result<Arc<dyn Table>, CatalogError> {
-        Err(CatalogError::NotFound)
+    /// Looks up a table.
+    fn find_table(&self, _path: &[&str]) -> Result<Option<Arc<dyn Table>>> {
+        Ok(None)
     }
 
-    /// Looks up the definition that a table had at the time of a `FOR SYSTEM_TIME AS OF` clause,
-    /// with the columns that it had then.
-    ///
-    /// Analysis asks for it once [`read_table_snapshot`](Self::read_table_snapshot) has accepted
-    /// the same `snapshot`. Return a failure to refuse a time at which the table did not exist; it
-    /// has no position. The default returns the present definition.
-    fn find_table_at(&self, snapshot: &TableSnapshot<'_>) -> Result<Arc<dyn Table>, CatalogError> {
+    /// Looks up a table with the columns that it had at the time of a `FOR SYSTEM_TIME AS OF`
+    /// clause, once [`read_table_snapshot`](Self::read_table_snapshot) has accepted the same
+    /// `snapshot`. The default returns the present definition.
+    fn find_table_at(&self, snapshot: &TableSnapshot<'_>) -> Result<Option<Arc<dyn Table>>> {
         self.find_table(snapshot.table_path)
     }
 
-    /// Qualifies a table path written in a templated SQL function body with the project that
-    /// owns the function, before a lookup or [`read_table_snapshot`](Self::read_table_snapshot)
-    /// takes it.
-    ///
-    /// The default splits dotted segments and prefixes `project` to a `dataset.table` path.
-    /// Override it for a different path layout, or return `Err` to refuse the path.
+    /// Qualifies a table path written in a templated SQL function body with the project that owns
+    /// the function. The default splits dotted segments and prefixes `project` to a
+    /// `dataset.table` path.
     fn table_path_in_project<'a>(
         &self,
         path: &[&'a str],
         project: &'a str,
-    ) -> Result<Vec<&'a str>, CatalogError> {
+    ) -> Result<Vec<&'a str>> {
         let mut path = path_segments(path).into_owned();
         if path.len() == 2 {
             path.insert(0, project);
@@ -227,90 +179,74 @@ pub trait Catalog {
         Ok(path)
     }
 
-    /// Looks up a property graph by its identifier path.
-    fn find_property_graph(&self, _path: &[&str]) -> Result<Arc<PropertyGraph>, CatalogError> {
-        Err(CatalogError::NotFound)
+    /// Looks up a property graph.
+    fn find_property_graph(&self, _path: &[&str]) -> Result<Option<Arc<PropertyGraph>>> {
+        Ok(None)
     }
 
-    /// Evaluates a `FOR SYSTEM_TIME AS OF` expression, whether or not the table exists.
-    ///
-    /// Analysis has no clock, so the check of the time belongs to the caller; return a failure to
-    /// refuse it. The default checks nothing.
-    fn read_table_snapshot(&self, _snapshot: &TableSnapshot<'_>) -> Result<(), CatalogFailure> {
+    /// Evaluates and checks the time of a `FOR SYSTEM_TIME AS OF` clause, whether or not the table
+    /// exists.
+    fn read_table_snapshot(&self, _snapshot: &TableSnapshot<'_>) -> Result<()> {
         Ok(())
     }
 
-    /// The default time zone in which analysis reads the constants of
-    /// [`ConstantEvaluator::Request`], the default values of columns to check them, and the
-    /// expression of a table's `FOR SYSTEM_TIME AS OF` clause, overriding the one in
-    /// [`AnalyzeOptions`](crate::AnalyzeOptions); `None` keeps the latter.
-    ///
-    /// In BigQuery it is `America/Los_Angeles` in a request that does not set `@@time_zone`.
+    /// The default time zone of the constants of [`ConstantEvaluator::Request`], of default values
+    /// of columns and of `FOR SYSTEM_TIME AS OF`, if it is not that of
+    /// [`AnalyzeOptions`](crate::AnalyzeOptions). In BigQuery it is `America/Los_Angeles` in a
+    /// request that does not set `@@time_zone`.
     fn request_option_time_zone(&self) -> Option<crate::TimeZone> {
         None
     }
 
-    /// Evaluates a constant expression whose value a rule of analysis depends on: the value of
-    /// an option, or a key argument of `KEYS.NEW_WRAPPED_KEYSET`. The default leaves it
-    /// unevaluated, as a script's dry run does with a variable. Analysis then reports a value that it
-    /// cannot do without as unsupported, such as that of `max_time_travel_hours` if it reads no
-    /// variable. Any other option passes, even if BigQuery refuses its value.
+    /// Evaluates a constant whose value a rule of analysis depends on: an option, or a key argument
+    /// of `KEYS.NEW_WRAPPED_KEYSET`. If it is left unevaluated, as by the default, analysis reports
+    /// a value that it cannot do without as unsupported, such as that of `max_time_travel_hours` if
+    /// it reads no variable, and passes any other.
     fn evaluate_constant(
         &self,
         _value: &Expr,
         _evaluator: ConstantEvaluator,
-    ) -> Result<ConstantEvaluation, CatalogFailure> {
+    ) -> Result<ConstantEvaluation> {
         Ok(ConstantEvaluation::NotEvaluated)
     }
 
-    /// Why a string cannot be read as a value of `ty`, a date or time type, by `format`, the
-    /// `FORMAT` of a `CAST`: BigQuery checks it for the options of files, such as `date_format`.
-    /// The default checks nothing.
+    /// Why a string cannot be read as a value of `ty`, a date or time type, by the `FORMAT` of a
+    /// `CAST`, for the options of files such as `date_format`.
     fn unusable_format(&self, _ty: &Type, _format: &str) -> Option<String> {
         None
     }
 
     /// Checks the steps in the body of a procedure in strict mode, which BigQuery does before it
-    /// looks at the procedure's name and options. With `None`, the default, analysis checks them
-    /// against this catalog.
-    fn check_procedure_body(
-        &self,
-        _body: &ProcedureBody<'_>,
-    ) -> Option<Result<(), CatalogFailure>> {
+    /// looks at the procedure's name and options. With `None`, analysis checks them against this
+    /// catalog.
+    fn check_procedure_body(&self, _body: &ProcedureBody<'_>) -> Option<Result<()>> {
         None
     }
 
     /// Checks that the dataset exists in which a statement creates `name_path`, where BigQuery
-    /// looks that up while it analyzes the statement. The default checks nothing.
-    fn check_dataset_of_created(&self, _name_path: &[&str]) -> Result<(), CatalogFailure> {
+    /// looks that up while it analyzes the statement.
+    fn check_dataset_of_created(&self, _name_path: &[&str]) -> Result<()> {
         Ok(())
     }
 
-    /// The analysis of a view's stored query, for materialized view checks that look through
-    /// views to the tables beneath them; `None` skips the view's body.
+    /// The analysis of a view's stored query, for the checks of materialized views; `None` skips
+    /// the view's body.
     fn resolved_view_body(
         &self,
         _table: &dyn Table,
-    ) -> crate::Result<Option<std::rc::Rc<crate::Analysis>>> {
+    ) -> Result<Option<std::rc::Rc<crate::Analysis>>> {
         Ok(None)
     }
 
-    /// Lets the catalog check each stored body a statement reads: a view, a user-defined
-    /// function or a table-valued function, as [`StoredBodyRead`] describes. Return `Err` to
-    /// reject the statement, for example when stored bodies nest too deeply or one no longer
-    /// analyzes. The default accepts every read.
-    fn read_stored_body(&self, _body: StoredBodyRead<'_>) -> crate::Result<()> {
+    /// Checks a stored body that a statement reads, such as whether it still analyzes.
+    fn read_stored_body(&self, _body: StoredBodyRead<'_>) -> Result<()> {
         Ok(())
     }
 
     /// Refuses a statement that reads a table without the filter over its partitions that the
-    /// table requires. BigQuery looks for these filters late, so a catalog can check a statement
-    /// after its analysis. But some errors come later still, such as those for the names and types
-    /// of a result: before analysis reports one of them it calls this. The default finds nothing.
-    fn check_partition_filters(
-        &self,
-        _statement: &crate::resolved::Statement,
-    ) -> crate::Result<()> {
+    /// table requires. Analysis calls it before it reports an error that BigQuery finds later still,
+    /// such as one for the names of a result; for other statements it is up to the caller.
+    fn check_partition_filters(&self, _statement: &crate::resolved::Statement) -> Result<()> {
         Ok(())
     }
 }
@@ -356,7 +292,7 @@ pub(crate) fn evaluated_constant(
     catalog: &dyn Catalog,
     value: &Expr,
     evaluator: ConstantEvaluator,
-) -> crate::Result<ConstantEvaluation> {
+) -> Result<ConstantEvaluation> {
     let evaluation = catalog.evaluate_constant(value, evaluator)?;
     match &evaluation {
         ConstantEvaluation::Evaluated(result) if !result.has_type(value.ty()) => {
@@ -375,7 +311,7 @@ pub(crate) fn evaluated_request_option(
     catalog: &dyn Catalog,
     value: &Expr,
     failed: &str,
-) -> crate::Result<Value> {
+) -> Result<Value> {
     match evaluated_constant(catalog, value, ConstantEvaluator::Request)? {
         ConstantEvaluation::Evaluated(value) => Ok(value),
         ConstantEvaluation::EvaluationError(error) => Err(invalid!("{error}; {failed}")),
@@ -419,39 +355,6 @@ pub struct TableSnapshot<'a> {
     pub expression: &'a Expr,
     /// The expression cast to `TIMESTAMP`, or `None` when no explicit cast allows it.
     pub as_timestamp: Option<&'a Expr>,
-}
-
-/// The error a [`Catalog`] lookup returns.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum CatalogError {
-    /// No object has the requested name.
-    NotFound,
-    /// The catalog failed; analysis stops with this failure.
-    Failed(CatalogFailure),
-}
-
-impl From<CatalogFailure> for CatalogError {
-    fn from(failure: CatalogFailure) -> Self {
-        Self::Failed(failure)
-    }
-}
-
-impl fmt::Display for CatalogError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            CatalogError::NotFound => f.write_str("not found"),
-            CatalogError::Failed(failure) => fmt::Display::fmt(failure, f),
-        }
-    }
-}
-
-impl std::error::Error for CatalogError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::NotFound => None,
-            Self::Failed(failure) => Some(failure),
-        }
-    }
 }
 
 /// A table, view or other relation of a [`Catalog`]. Analysis reads its
@@ -561,8 +464,9 @@ impl Column {
 ///     "orders",
 ///     vec![Column::new("id", Type::Int64), Column::new("total", Type::Numeric)],
 /// ));
-/// let orders = catalog.find_table(&["shop", "Orders"]).unwrap();
+/// let orders = catalog.find_table(&["shop", "Orders"])?.unwrap();
 /// assert_eq!(&*orders.columns[1].name, "total");
+/// # Ok::<(), bigquerysql::Error>(())
 /// ```
 #[derive(Debug, Clone, Default)]
 pub struct SimpleCatalog {
@@ -664,36 +568,43 @@ impl Catalog for SimpleCatalog {
     fn find_table_valued_function(
         &self,
         path: &[&str],
-    ) -> Result<Arc<dyn TableValuedFunction>, CatalogError> {
-        find_by_name_path(&self.table_valued_functions, path, |f| &f.name_path)
+    ) -> Result<Option<Arc<dyn TableValuedFunction>>> {
+        Ok(find_by_name_path(&self.table_valued_functions, path, |f| {
+            &f.name_path
+        }))
     }
 
-    fn find_model(&self, path: &[&str]) -> Result<Arc<Model>, CatalogError> {
-        find_by_name_path(&self.models, path, |model| {
+    fn find_model(&self, path: &[&str]) -> Result<Option<Arc<Model>>> {
+        Ok(find_by_name_path(&self.models, path, |model| {
             std::slice::from_ref(&model.full_name)
-        })
+        }))
     }
 
-    fn find_connection(&self, path: &[&str]) -> Result<String, CatalogError> {
-        find_by_name_path(&self.connections, path, std::slice::from_ref)
+    fn find_connection(&self, path: &[&str]) -> Result<Option<String>> {
+        Ok(find_by_name_path(
+            &self.connections,
+            path,
+            std::slice::from_ref,
+        ))
     }
 
-    fn find_function(&self, path: &[&str]) -> Result<Arc<dyn UserDefinedFunction>, CatalogError> {
-        find_by_name_path(&self.functions, path, |f| &f.name_path)
+    fn find_function(&self, path: &[&str]) -> Result<Option<Arc<dyn UserDefinedFunction>>> {
+        Ok(find_by_name_path(&self.functions, path, |f| &f.name_path))
     }
 
-    fn find_table(&self, path: &[&str]) -> Result<Arc<dyn Table>, CatalogError> {
+    fn find_table(&self, path: &[&str]) -> Result<Option<Arc<dyn Table>>> {
         let mut aliases = self.table_aliases.iter();
         let table = aliases
             .find(|(alias, _)| crate::ascii::same_names(alias, path))
             .map(|(_, table)| Arc::clone(table))
-            .or_else(|| self.table(path.last()?))
-            .ok_or(CatalogError::NotFound)?;
-        Ok(table)
+            .or_else(|| self.table(path.last()?));
+        Ok(table.map(|table| table as _))
     }
 
-    fn find_property_graph(&self, path: &[&str]) -> Result<Arc<PropertyGraph>, CatalogError> {
-        find_by_name_path(&self.property_graphs, path, |graph| &graph.name_path)
+    fn find_property_graph(&self, path: &[&str]) -> Result<Option<Arc<PropertyGraph>>> {
+        Ok(find_by_name_path(&self.property_graphs, path, |graph| {
+            &graph.name_path
+        }))
     }
 }
 
@@ -701,12 +612,11 @@ fn find_by_name_path<T: Clone>(
     registered: &[T],
     path: &[&str],
     name_path: impl Fn(&T) -> &[String],
-) -> Result<T, CatalogError> {
+) -> Option<T> {
+    let mut registered = registered.iter();
     registered
-        .iter()
         .find(|object| path_matches(name_path(object), path))
         .cloned()
-        .ok_or(CatalogError::NotFound)
 }
 
 fn path_matches(registered: &[String], written: &[&str]) -> bool {
@@ -807,7 +717,7 @@ mod tests {
             (["dataset", "DUP"], "first"),
             (["dataset", "Other"], "only"),
         ] {
-            let found = catalog.find_table(&path).unwrap();
+            let found = catalog.find_table(&path).unwrap().unwrap();
             assert_eq!(&*found.columns[0].name, column);
         }
         assert_eq!(catalog.tables().count(), 3);
