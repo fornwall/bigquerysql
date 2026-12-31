@@ -2,7 +2,7 @@ use super::aggregate::null_handling_modifier;
 use super::expr::call::UnresolvedCall;
 use super::expr::name::implicit_field_name;
 use super::*;
-use crate::analyzer::functions::over_clause_not_supported as no_window;
+use crate::analyzer::functions::over_clause_not_supported;
 use crate::ast::visit::Node;
 use crate::function::{Function, FunctionKind, WindowOrdering, WindowSupport};
 
@@ -358,7 +358,7 @@ impl<'a> Analyzer<'a> {
             Function::Builtin(builtin) => *builtin,
             Function::UserDefined(definition) => {
                 let Some(support) = definition.window else {
-                    return Err(no_window(function, &call.name, call.span));
+                    return Err(over_clause_not_supported(function, &call.name, call.span));
                 };
                 let args = self.resolve_analytic_arguments(call.args, call.span, scope)?;
                 let resolved = self.match_user_defined_call(definition, &call, &args)?;
@@ -392,7 +392,11 @@ impl<'a> Analyzer<'a> {
                 let name = builtin.sql_name();
                 reject!(at, "{name} function cannot be used as an analytic function");
             }
-            return Err(no_window(&Function::Builtin(builtin), &call.name, at));
+            return Err(over_clause_not_supported(
+                &Function::Builtin(builtin),
+                &call.name,
+                at,
+            ));
         };
         let args = self.resolve_analytic_arguments(call.args, at, scope)?;
         let mut matched = functions::Call::written(builtin, &call, args, self.fold_env());
@@ -423,7 +427,11 @@ impl<'a> Analyzer<'a> {
             call.args
         };
         self.resolve_analytic_arguments(args, call.span, scope)?;
-        Err(no_window(&Function::Builtin(form), form.name(), call.span))
+        Err(over_clause_not_supported(
+            &Function::Builtin(form),
+            form.name(),
+            call.span,
+        ))
     }
 
     fn resolve_window_partition_by(

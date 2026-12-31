@@ -23,10 +23,14 @@ fn main() -> ExitCode {
 }
 
 fn run() -> Result<(), String> {
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    let update = match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
+    let args: Vec<_> = std::env::args_os().skip(1).collect();
+    let update = match &args[..] {
         [] => false,
-        ["--update"] => true,
+        [arg] if arg == "--update" => true,
+        [arg] if arg == "--help" => {
+            println!("{USAGE}");
+            return Ok(());
+        }
         _ => return Err(USAGE.to_owned()),
     };
 
