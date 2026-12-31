@@ -1,5 +1,6 @@
 use super::statements::STATEMENTS;
 use super::*;
+use crate::Span;
 
 #[test]
 fn a_cloned_column_shares_its_fields_until_one_changes() {
@@ -30,12 +31,12 @@ fn an_operation_collation_keeps_its_two_collations_apart() {
 }
 
 #[test]
-fn float_literals_compare_without_the_id_of_their_source_digits() {
-    let literal = |id| Expr::Literal {
+fn float_literals_compare_without_the_place_of_their_digits() {
+    let literal = |start| Expr::Literal {
         value: Value::Float64(1.5),
         ty: Type::Float64,
         has_explicit_type: false,
-        float_literal_id: FloatLiteralId::new(id),
+        digits: FloatDigits(Some(Span::new(start, start + 3))),
     };
     assert_eq!(literal(1), literal(2));
 }

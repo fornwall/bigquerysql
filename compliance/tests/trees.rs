@@ -122,7 +122,7 @@ fn graph_types_print_every_property_type() {
         value: Value::Null,
         ty: Type::GraphPath(path.into()),
         has_explicit_type: true,
-        float_literal_id: Default::default(),
+        digits: Default::default(),
     };
     assert_eq!(
         upstream_expression_debug_string(&null),

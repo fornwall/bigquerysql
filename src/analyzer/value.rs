@@ -83,7 +83,7 @@ pub(super) struct FoldEnv<'a> {
     default_time_zone: &'a crate::TimeZone,
     time_zone_offsets: Option<&'a dyn crate::TimeZoneOffsets>,
     undeclared: Option<&'a undeclared::UndeclaredParameterLog>,
-    float_literals: Option<(&'a str, &'a float_literals::FloatLiterals)>,
+    sql: &'a str,
     struct_field_spans: Option<&'a HashMap<usize, Vec<Span>>>,
 }
 
@@ -92,13 +92,13 @@ impl<'a> FoldEnv<'a> {
         default_time_zone: &'a crate::TimeZone,
         time_zone_offsets: Option<&'a dyn crate::TimeZoneOffsets>,
         undeclared: Option<&'a undeclared::UndeclaredParameterLog>,
-        float_literals: Option<(&'a str, &'a float_literals::FloatLiterals)>,
+        sql: &'a str,
     ) -> Self {
         FoldEnv {
             default_time_zone,
             time_zone_offsets,
             undeclared,
-            float_literals,
+            sql,
             struct_field_spans: None,
         }
     }
@@ -124,10 +124,18 @@ impl<'a> FoldEnv<'a> {
             .or(Some(at))
     }
 
-    /// The source text of the float literal `id` names, with its sign.
-    pub(super) fn float_literal_text(self, id: r::FloatLiteralId) -> Option<Cow<'a, str>> {
-        let (sql, literals) = self.float_literals?;
-        literals.text(sql, id)
+    /// The digits of `literal` with its sign, if it is a `FLOAT64` that the SQL writes.
+    pub(super) fn float_literal_text(self, literal: &r::Expr) -> Option<String> {
+        let r::Expr::Literal {
+            value: r::Value::Float64(value),
+            digits: r::FloatDigits(Some(digits)),
+            ..
+        } = literal
+        else {
+            return None;
+        };
+        let sign = if value.is_sign_negative() { "-" } else { "" };
+        Some(format!("{sign}{}", digits.text(self.sql)))
     }
 
     pub(super) fn infer_undeclared_parameter(
@@ -187,6 +195,8 @@ pub(super) enum CastFailure {
     /// `CAST` fails, and `SAFE_CAST` gives this `STRUCT`, with NULL for each field that does
     /// not convert.
     InvalidFields(r::Value),
+    /// The digits of a `FLOAT64` literal are out of range, which analysis leaves to the engine.
+    InvalidDigits,
     /// The conversion needs this named time zone's offsets, which the caller did not supply.
     NeedsZoneOffsets(String),
 }
@@ -213,6 +223,11 @@ pub(super) fn fold_cast(
     else {
         panic!("fold_cast requires a literal expression");
     };
+    if matches!(to, Type::Numeric | Type::BigNumeric)
+        && let Some(text) = env.float_literal_text(literal)
+    {
+        return decimal_value(&text, to).ok_or(CastFailure::InvalidDigits);
+    }
     fold_value(value, from, to, env)
 }
 
@@ -380,7 +395,7 @@ fn decimal_kind(ty: &Type) -> decimal::DecimalKind {
 }
 
 /// The `NUMERIC` or `BIGNUMERIC` that `text` denotes.
-pub(super) fn decimal_value(text: &str, to: &Type) -> Option<r::Value> {
+fn decimal_value(text: &str, to: &Type) -> Option<r::Value> {
     decimal::from_string(text, decimal_kind(to)).map(V::Decimal)
 }
 

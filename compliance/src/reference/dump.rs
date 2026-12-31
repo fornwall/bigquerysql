@@ -1363,7 +1363,7 @@ impl Tree for r::Expr {
                 value,
                 ty,
                 has_explicit_type,
-                float_literal_id: _,
+                digits: _,
             } => {
                 let value = Text(value_string(value, ty));
                 node!("Literal"; type = ty, value = value, has_explicit_type?)

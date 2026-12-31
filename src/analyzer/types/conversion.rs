@@ -1,7 +1,7 @@
 use super::coercion::is_literal_only_coercion;
 use super::*;
 use crate::analyzer::value::{
-    CastFailure, FoldEnv, cast_needs_zone_offsets, decimal_value, fold_cast, literal_debug_string,
+    CastFailure, FoldEnv, cast_needs_zone_offsets, fold_cast, literal_debug_string,
 };
 
 pub(crate) fn add_cast_or_convert_literal(
@@ -43,7 +43,6 @@ pub(crate) fn add_cast_or_convert_literal(
     if let r::Expr::Literal {
         value,
         has_explicit_type,
-        float_literal_id,
         ..
     } = &e
     {
@@ -51,7 +50,11 @@ pub(crate) fn add_cast_or_convert_literal(
             (r::Value::Float64(v), Type::Numeric | Type::BigNumeric)
                 if !has_explicit_type && *e.ty() == Type::Float64 =>
             {
-                decimal_of_float_literal(&e, *v, *float_literal_id, target, env)?
+                folded_cast_value(&e, target, env, &|| {
+                    let text = env.float_literal_text(&e);
+                    let text = text.unwrap_or_else(|| crate::encoding::double::render(*v));
+                    Error::invalid_value(format!("Invalid {target} value: {text}"))
+                })?
             }
             _ => converted_value(&e, value, *has_explicit_type, target, env, at)?,
         };
@@ -143,21 +146,6 @@ pub(crate) fn add_cast_or_convert_literal_with_collation(
     Ok(r::Expr::collated_cast(expr, target.clone(), collation))
 }
 
-fn decimal_of_float_literal(
-    e: &r::Expr,
-    value: f64,
-    float_literal_id: r::FloatLiteralId,
-    target: &Type,
-    env: FoldEnv<'_>,
-) -> Result<r::Value> {
-    if let Some(text) = env.float_literal_text(float_literal_id) {
-        return decimal_value(&text, target).ok_or_else(|| no_decimal_value(&text, target));
-    }
-    folded_cast_value(e, target, env, &|| {
-        no_decimal_value(&crate::encoding::double::render(value), target)
-    })
-}
-
 fn folded_cast_value(
     e: &r::Expr,
     target: &Type,
@@ -166,7 +154,9 @@ fn folded_cast_value(
 ) -> Result<r::Value> {
     fold_cast(e, target, env).map_err(|failure| match failure {
         CastFailure::NeedsZoneOffsets(zone) => cast_needs_zone_offsets(&zone, target),
-        CastFailure::Invalid | CastFailure::InvalidFields(_) => on_failure(),
+        CastFailure::Invalid | CastFailure::InvalidFields(_) | CastFailure::InvalidDigits => {
+            on_failure()
+        }
     })
 }
 
@@ -191,8 +181,4 @@ fn enum_literal_coercion_failure(name: &str, enum_type: &EnumType, error: Error)
         error.message_mut().push_str(note);
     }
     error
-}
-
-fn no_decimal_value(text: &str, target: &Type) -> Error {
-    Error::invalid_value(format!("Invalid {target} value: {text}"))
 }

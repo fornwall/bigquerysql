@@ -37,29 +37,6 @@ pub(crate) fn int_literal(
     })
 }
 
-/// The text of a float literal, with the sign right before it; parentheses and plus signs around
-/// the literal do not count.
-pub(super) fn float_literal_text<'s>(
-    mut operand: &ast::Expr,
-    src: &'s str,
-) -> Option<Cow<'s, str>> {
-    loop {
-        match operand.unparenthesized() {
-            ast::Expr::FloatLiteral { span } => return Some(span.text(src).into()),
-            ast::Expr::Unary {
-                op, operand: inner, ..
-            } => match (op, &**inner) {
-                (ast::UnaryOp::Plus, inner) => operand = inner,
-                (ast::UnaryOp::Minus, ast::Expr::FloatLiteral { span }) => {
-                    return Some(format!("-{}", span.text(src)).into());
-                }
-                _ => return None,
-            },
-            _ => return None,
-        }
-    }
-}
-
 impl Analyzer<'_> {
     pub(super) fn resolve_interval_expr(
         &mut self,
@@ -207,7 +184,7 @@ impl Analyzer<'_> {
     /// Resolves an integer or float literal, or one after a minus sign; `None` for any other
     /// expression.
     pub(super) fn resolve_number_literal(
-        &mut self,
+        &self,
         literal: &ast::Expr,
         negated: bool,
         span: Span,
@@ -227,14 +204,14 @@ impl Analyzer<'_> {
                     value: r::Value::Float64(if negated { -value } else { value }),
                     ty: Type::Float64,
                     has_explicit_type: false,
-                    float_literal_id: self.float_literals.record(*digits, negated),
+                    digits: r::FloatDigits(Some(*digits)),
                 })
             }
             _ => None,
         })
     }
 
-    pub(super) fn resolve_simple_literal(&mut self, expr: &ast::Expr) -> Result<r::Expr> {
+    pub(super) fn resolve_simple_literal(&self, expr: &ast::Expr) -> Result<r::Expr> {
         if let Some(number) = self.resolve_number_literal(expr, false, expr.span())? {
             return Ok(number);
         }
@@ -273,45 +250,5 @@ impl Analyzer<'_> {
             name: variable.name(),
             ty: variable.ty(),
         })
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::float_literal_text;
-    use crate::parse_expression;
-
-    #[test]
-    fn a_float_literal_keeps_its_text_through_parentheses_and_plus_signs() {
-        for (sql, expected) in [
-            ("2.0", Some("2.0")),
-            (".5e2", Some(".5e2")),
-            ("-2.0", Some("-2.0")),
-            ("- 2.0", Some("-2.0")),
-            ("1", None),
-            ("'2.0'", None),
-            ("-1", None),
-            ("-(2.0)", None),
-            ("- -2.0", None),
-            ("(2.0)", Some("2.0")),
-            ("(-2.0)", Some("-2.0")),
-            ("((-2.0))", Some("-2.0")),
-            ("+2.0", Some("2.0")),
-            ("+ +2.0", Some("2.0")),
-            ("+(2.0)", Some("2.0")),
-            ("(+2.0)", Some("2.0")),
-            ("+ -2.0", Some("-2.0")),
-            ("+(-2.0)", Some("-2.0")),
-            ("- +2.0", None),
-            ("+ -(2.0)", None),
-            ("+1", None),
-        ] {
-            let parsed = parse_expression(sql).expect("parses");
-            assert_eq!(
-                float_literal_text(&parsed, sql).as_deref(),
-                expected,
-                "for `{sql}`"
-            );
-        }
     }
 }

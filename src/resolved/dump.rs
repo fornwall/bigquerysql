@@ -291,9 +291,9 @@ enums! {
 }
 
 // The dump leaves these out: they repeat the arguments and columns of their call or, as for
-// `FloatLiteralId`, are equal in all trees.
+// `FloatDigits`, are equal in all trees.
 impl Field for CallSignature {}
-impl Field for FloatLiteralId {}
+impl Field for FloatDigits {}
 impl Field for catalog::Column {
     fn write_item<'a>(&'a self, name: &'static str, d: &mut Dumper<'a>) {
         d.text(name, format_args!("{}", self.ty));

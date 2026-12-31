@@ -151,7 +151,7 @@ fn timestamp(mut expr: &r::Expr, options: &AnalyzeOptions) -> Option<KnownTimest
             (F::CurrentTimestamp, _) => break None,
             (F::Timestamp, [literal @ r::Expr::Literal { .. }]) => {
                 let zone = &options.default_time_zone;
-                let env = FoldEnv::new(zone, options.time_zone_offsets.as_deref(), None, None);
+                let env = FoldEnv::new(zone, options.time_zone_offsets.as_deref(), None, "");
                 let Ok(r::Value::Timestamp(value)) = fold_cast(literal, &Type::Timestamp, env)
                 else {
                     return None;

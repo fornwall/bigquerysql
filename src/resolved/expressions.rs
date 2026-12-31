@@ -15,7 +15,7 @@ tree_types! {
             value: Value,
             ty: Type,
             has_explicit_type: bool,
-            float_literal_id: FloatLiteralId,
+            digits: FloatDigits,
         },
         /// A column read; `is_correlated` marks a column of an enclosing query.
         ColumnRef {
@@ -208,30 +208,20 @@ impl PartialEq for SubqueryExpr {
     }
 }
 
-/// Finds the digits of a `FLOAT64` literal in the analyzed SQL, so that a later
+/// Where the analyzed SQL has the digits of a `FLOAT64` literal, so that a later
 /// coercion to `NUMERIC` loses none of them.
 ///
-/// The default finds no digits. All ids compare equal.
+/// The default is nowhere. All compare equal.
 #[derive(Debug, Clone, Copy, Default)]
-pub struct FloatLiteralId(u32);
+pub struct FloatDigits(pub(crate) Option<Span>);
 
-impl FloatLiteralId {
-    pub(crate) fn new(index: usize) -> Self {
-        Self(u32::try_from(index).expect("a statement cannot contain more than u32::MAX literals"))
-    }
-
-    pub(crate) fn index(self) -> Option<usize> {
-        usize::try_from(self.0).ok().filter(|index| *index != 0)
-    }
-}
-
-impl PartialEq for FloatLiteralId {
+impl PartialEq for FloatDigits {
     fn eq(&self, _other: &Self) -> bool {
         true
     }
 }
 
-impl Eq for FloatLiteralId {}
+impl Eq for FloatDigits {}
 
 /// One parameter of the signature a call matched.
 #[derive(Debug, Clone, PartialEq)]
@@ -491,7 +481,7 @@ impl Expr {
             value,
             ty,
             has_explicit_type,
-            float_literal_id: FloatLiteralId::default(),
+            digits: FloatDigits::default(),
         }
     }
 

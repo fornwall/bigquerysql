@@ -27,7 +27,6 @@ mod data_movement;
 pub(crate) mod ddl;
 mod dml;
 mod expr;
-mod float_literals;
 pub(crate) mod functions;
 mod generated_column;
 mod graph;
@@ -210,7 +209,6 @@ struct Analyzer<'a> {
     /// The hints ahead of the statement.
     statement_hints: Vec<r::ResolvedOption>,
     undeclared: undeclared::UndeclaredParameterLog,
-    float_literals: float_literals::FloatLiterals,
     struct_field_spans: HashMap<usize, Vec<Span>>,
     /// Where the literal is written that computes a select-list column, by column id.
     literal_column_spans: HashMap<usize, Span>,
@@ -271,7 +269,6 @@ impl<'a> Analyzer<'a> {
             templated_functions: templated_function::TemplatedFunctions::default(),
             statement_hints: Vec::new(),
             undeclared: undeclared::UndeclaredParameterLog::default(),
-            float_literals: float_literals::FloatLiterals::default(),
             struct_field_spans: HashMap::default(),
             literal_column_spans: HashMap::default(),
         }
@@ -436,7 +433,7 @@ impl Analyzer<'_> {
             request_time_zone.unwrap_or(statement_time_zone),
             self.analyze_options.time_zone_offsets.as_deref(),
             Some(&self.undeclared),
-            Some((self.src, &self.float_literals)),
+            self.src,
         )
         .with_struct_field_spans(&self.struct_field_spans)
     }

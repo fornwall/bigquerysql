@@ -190,7 +190,7 @@ impl Analyzer<'_> {
             );
         }
         if format.is_none()
-            && let Some(cast) = self.cast_literal(&inner, source, &target, is_safe)?
+            && let Some(cast) = self.cast_literal(&inner, &target, is_safe)?
         {
             return Ok(cast);
         }
@@ -211,27 +211,21 @@ impl Analyzer<'_> {
     fn cast_literal(
         &self,
         literal: &r::Expr,
-        source: &ast::Expr,
         target: &Type,
         is_safe: bool,
     ) -> Result<Option<Cast>> {
-        let r::Expr::Literal { value, .. } = literal else {
+        if literal.as_literal().is_none() {
             return Ok(None);
-        };
-        let converted = if let (r::Value::Float64(_), Type::Numeric | Type::BigNumeric) =
-            (value, target)
-            && let Some(text) = literal::float_literal_text(source, self.src)
-        {
-            value::decimal_value(&text, target)
-        } else {
-            match value::fold_cast(literal, target, self.fold_env()) {
-                Ok(value) => Some(value),
-                Err(CastFailure::InvalidFields(value)) if is_safe => Some(value),
-                Err(CastFailure::Invalid) if is_safe => Some(r::Value::Null),
-                Err(CastFailure::InvalidFields(_) | CastFailure::Invalid) => None,
-                Err(CastFailure::NeedsZoneOffsets(zone)) => {
-                    return Err(value::cast_needs_zone_offsets(&zone, target));
-                }
+        }
+        let converted = match value::fold_cast(literal, target, self.fold_env()) {
+            Ok(value) => Some(value),
+            Err(CastFailure::InvalidFields(value)) if is_safe => Some(value),
+            Err(CastFailure::Invalid) if is_safe => Some(r::Value::Null),
+            Err(
+                CastFailure::InvalidFields(_) | CastFailure::Invalid | CastFailure::InvalidDigits,
+            ) => None,
+            Err(CastFailure::NeedsZoneOffsets(zone)) => {
+                return Err(value::cast_needs_zone_offsets(&zone, target));
             }
         };
         Ok(Some(match converted {
