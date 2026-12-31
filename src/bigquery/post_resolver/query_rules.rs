@@ -217,8 +217,8 @@ impl<'a> Walk<'a, '_> {
             Node::Scan(scan) => {
                 match scan {
                     r::Scan::LimitOffset(scan) => {
-                        self.count_is_not_null("LIMIT", Some(&scan.limit))?;
-                        self.count_is_not_null("OFFSET", scan.offset.as_ref())?;
+                        self.check_count("LIMIT", Some(&scan.limit))?;
+                        self.check_count("OFFSET", scan.offset.as_ref())?;
                     }
                     r::Scan::Sample(sample) => tablesample::sample_of_a_base_table(sample)?,
                     r::Scan::Pivot(pivot) => composite_grouping::pivot_by_composite(pivot)?,
@@ -240,12 +240,12 @@ impl<'a> Walk<'a, '_> {
     }
 
     /// Checks the operand of a LIMIT or OFFSET, `clause`.
-    fn count_is_not_null(&self, clause: &str, count: Option<&r::Expr>) -> Result<()> {
-        let value = count.and_then(|count| crate::analyzer::known_value(count, self.options));
-        if value == Some(&r::Value::Null) {
-            reject!("{clause} value should not be NULL");
+    fn check_count(&self, clause: &str, count: Option<&r::Expr>) -> Result<()> {
+        match count.and_then(|count| crate::analyzer::known_value(count, self.options)) {
+            Some(r::Value::Null) => reject!("{clause} value should not be NULL"),
+            Some(r::Value::Int64(..0)) => reject!("{clause} value should not be negative"),
+            _ => Ok(()),
         }
-        Ok(())
     }
 
     fn after_arguments(&mut self, visit: Visit<'a>, expr: &'a r::Expr) -> Result<()> {
@@ -270,7 +270,7 @@ impl<'a> Walk<'a, '_> {
             }
             r::Expr::AggregateFunctionCall(call) => {
                 aggregate::aggregate_call(call)?;
-                self.count_is_not_null("LIMIT", call.limit.as_deref())?;
+                self.check_count("LIMIT", call.limit.as_deref())?;
                 self.rewrites.observe_call(call);
                 if self.multilevel_form.is_none() {
                     self.multilevel_form = multilevel::unsupported_form(call).err();
