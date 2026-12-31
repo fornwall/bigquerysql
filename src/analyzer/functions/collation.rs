@@ -149,11 +149,7 @@ pub(super) fn resolve_call_collations(
 ) -> Result<r::OperationCollation> {
     let collation_use = function.definition().collation;
     if collation_use == Names {
-        let r::Expr::Literal {
-            value: r::Value::String(name),
-            ..
-        } = &args[1]
-        else {
+        let Some(r::Value::String(name)) = args[1].as_literal() else {
             unreachable!("the function's check requires a string literal");
         };
         return Ok(r::OperationCollation::new(

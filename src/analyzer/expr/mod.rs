@@ -173,11 +173,8 @@ impl Analyzer<'_> {
                 self.resolve_array_constructor(ty.as_deref(), elements, *span, scope)
             }
             E::IntervalExpr(interval) => self.resolve_interval_expr(interval, scope),
-            E::StructConstructorWithParens { fields, span } => {
-                self.resolve_struct_constructor_with_parens(fields, *span, scope)
-            }
-            E::StructConstructorWithKeyword { ty, args, span } => {
-                self.resolve_struct_constructor_with_keyword(ty.as_deref(), args, *span, scope)
+            E::StructConstructorWithParens { .. } | E::StructConstructorWithKeyword { .. } => {
+                self.resolve_struct_constructor(expr, scope)
             }
             E::Star { span } => Err(invalid!(*span, "Argument * can only be used in COUNT(*)")),
             E::AnalyticFunctionCall {

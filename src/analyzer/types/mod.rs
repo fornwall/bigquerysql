@@ -20,7 +20,7 @@ pub(super) use literal::{
     collapse_explicit_literal_struct, is_error_call, is_untyped, is_untyped_argument,
     is_untyped_empty_array, is_untyped_null_argument, is_untyped_parameter, retype_error_call,
 };
-pub(crate) use literal::{is_literal, is_string_literal, is_untyped_null};
+pub(crate) use literal::{is_literal, is_string_literal, is_untyped_null, literal_value};
 pub(crate) use properties::supports_grouping;
 pub(super) use properties::{
     range_element, range_of, reject_unorderable_order_by, supports_equality, supports_ordering,

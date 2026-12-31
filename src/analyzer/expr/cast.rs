@@ -53,15 +53,10 @@ impl Analyzer<'_> {
         let type_parameters =
             (!type_parameters.is_unparameterized()).then(|| Box::new(type_parameters));
         let inner = self.resolve_expr(&cast.operand, scope)?;
-        let format = match &cast.format {
-            None => None,
-            Some(clause) => Some(Box::new(self.resolve_format_clause(
-                clause,
-                inner.ty(),
-                &target,
-                scope,
-            )?)),
-        };
+        let format = (cast.format.as_ref())
+            .map(|clause| self.resolve_format_clause(clause, inner.ty(), &target, scope))
+            .transpose()?
+            .map(Box::new);
         match self.cast_resolved_operand(
             inner,
             &cast.operand,

@@ -22,18 +22,16 @@ impl Analyzer<'_> {
             unreachable!("only the GROUP BY of a SELECT may be GROUP BY ALL");
         };
         for item in items {
-            let unsupported = match &item.kind {
-                ast::GroupingItemKind::Empty => Some((item.span, "()")),
-                ast::GroupingItemKind::RollupOrCube(node) => Some((node.span, node.kind.keyword())),
-                ast::GroupingItemKind::GroupingSets(node) => Some((node.span, "GROUPING SETS")),
-                ast::GroupingItemKind::Expr(_) => None,
+            let (at, kind) = match &item.kind {
+                ast::GroupingItemKind::Empty => (item.span, "()"),
+                ast::GroupingItemKind::RollupOrCube(node) => (node.span, node.kind.keyword()),
+                ast::GroupingItemKind::GroupingSets(node) => (node.span, "GROUPING SETS"),
+                ast::GroupingItemKind::Expr(_) => continue,
             };
-            if let Some((at, kind)) = unsupported {
-                reject!(
-                    at,
-                    "GROUP BY {kind} is not supported inside an aggregate function."
-                );
-            }
+            reject!(
+                at,
+                "GROUP BY {kind} is not supported inside an aggregate function."
+            );
         }
         if !self.expr_context.allows_aggregation {
             reject!(
@@ -146,12 +144,7 @@ impl Analyzer<'_> {
                     "GROUP BY modifier has type {description}, which is not groupable."
                 ));
             }
-            if let r::Expr::Literal {
-                value,
-                has_explicit_type: false,
-                ..
-            } = &key
-            {
+            if let Some(value) = types::literal_value(&key) {
                 reject!(
                     item.span,
                     "{}",

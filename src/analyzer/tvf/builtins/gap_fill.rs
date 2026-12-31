@@ -170,34 +170,24 @@ fn use_once(index: usize, name: &str, used: &mut Vec<usize>) -> Result<usize> {
 }
 
 pub(super) fn interval_literal(expr: &r::Expr) -> Option<interval::Interval> {
-    match expr {
-        r::Expr::Literal {
-            value: r::Value::Interval(interval),
-            ..
-        } => Some(*interval),
-        _ => match expr.as_builtin_call()? {
-            (BuiltinFunction::InternalInterval, args) => interval_of_parts(args),
-            _ => None,
-        },
+    if let Some(r::Value::Interval(interval)) = expr.as_literal() {
+        return Some(*interval);
+    }
+    match expr.as_builtin_call()? {
+        (BuiltinFunction::InternalInterval, args) => interval_of_parts(args),
+        _ => None,
     }
 }
 
 /// The interval of a literal count and date part.
 pub(super) fn interval_of_parts(args: &[r::Expr]) -> Option<interval::Interval> {
-    let [
-        r::Expr::Literal {
-            value: r::Value::Int64(count),
-            ..
-        },
-        r::Expr::Literal {
-            value: r::Value::DatePart(part),
-            ..
-        },
-    ] = args
-    else {
-        return None;
-    };
-    interval::from_integer(*count, *part).ok()
+    let [count, part] = args else { return None };
+    match (count.as_literal()?, part.as_literal()?) {
+        (r::Value::Int64(count), r::Value::DatePart(part)) => {
+            interval::from_integer(*count, *part).ok()
+        }
+        _ => None,
+    }
 }
 
 fn invalid_width(ty: &Type, width: interval::Interval) -> Option<&'static str> {

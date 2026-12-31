@@ -3,6 +3,7 @@
 use super::argument_type::BuiltinArgumentType as A;
 use super::named::argument_name;
 use super::*;
+use crate::analyzer::types::literal_value;
 use crate::hash::HashSet;
 use crate::stable_sort;
 
@@ -11,30 +12,25 @@ pub(crate) fn is_object_ref(ty: &Type) -> bool {
     ty.equals(A::ObjectRef.concrete())
 }
 
-/// The value of `expr` if it is a literal without a cast, the only kind that these functions read.
-fn literal(expr: &r::Expr) -> Option<&r::Value> {
-    is_literal(expr).then(|| expr.as_literal())?
-}
-
+/// The text of a string literal without a cast, the only kind of literal that these functions read.
 fn string(expr: &r::Expr) -> Option<&str> {
-    literal(expr)?.as_string()
+    literal_value(expr)?.as_string()
 }
 
 /// The argument of the parameter called `name` unless it is `NULL`.
 fn not_null<'a>(call: &'a Arguments<'_>, name: &str) -> Option<&'a r::Expr> {
-    (call.named(name)).filter(|value| !matches!(literal(value), Some(r::Value::Null)))
+    (call.named(name)).filter(|value| !matches!(literal_value(value), Some(r::Value::Null)))
+}
+
+fn is_string(expr: &r::Expr) -> bool {
+    string(expr).is_some()
 }
 
 pub(super) fn agg(call: &Arguments<'_>) -> Result<()> {
-    if call
-        .named("connection_id")
-        .is_some_and(|id| string(id).is_none())
-    {
-        reject!(
-            call.span,
-            "The connection_id argument of AI.AGG() must be a string literal."
-        );
-    }
+    call.require(
+        call.named("connection_id").is_none_or(is_string),
+        "The connection_id argument of AI.AGG() must be a string literal.",
+    )?;
     max_error_ratio(call)
 }
 
@@ -54,22 +50,19 @@ pub(super) fn generate(call: &Arguments<'_>) -> Result<()> {
 }
 
 pub(super) fn score(call: &Arguments<'_>) -> Result<()> {
-    if let Some(mode) = not_null(call, "optimization_mode")
-        && !string(mode).is_some_and(|mode| {
-            mode.eq_ignore_case("MINIMIZE_COST") || mode.eq_ignore_case("MAXIMIZE_QUALITY")
-        })
-    {
-        reject!(
-            call.span,
-            "optimization_mode must be one of (MINIMIZE_COST, MAXIMIZE_QUALITY)."
-        );
-    }
+    let is_mode = |mode: &str| {
+        mode.eq_ignore_case("MINIMIZE_COST") || mode.eq_ignore_case("MAXIMIZE_QUALITY")
+    };
+    call.require(
+        not_null(call, "optimization_mode").is_none_or(|mode| string(mode).is_some_and(is_mode)),
+        "optimization_mode must be one of (MINIMIZE_COST, MAXIMIZE_QUALITY).",
+    )?;
     generate(call)?;
     max_error_ratio(call)?;
-    if not_null(call, "model_params").is_some() {
-        reject!(call.span, "'model_params' parameter is not supported.");
-    }
-    Ok(())
+    call.require(
+        not_null(call, "model_params").is_none(),
+        "'model_params' parameter is not supported.",
+    )
 }
 
 /// `AI.IF`.
@@ -79,23 +72,17 @@ pub(super) fn condition(call: &Arguments<'_>) -> Result<()> {
 }
 
 pub(super) fn classify(call: &Arguments<'_>) -> Result<()> {
-    let valid = match call.args[1].ty() {
-        Type::Array(element) => match &**element {
-            Type::String => true,
-            Type::Struct(fields) => {
-                fields.len() == 2 && fields.iter().all(|field| field.ty == Type::String)
-            }
-            _ => false,
-        },
-        _ => false,
+    let is_category = |ty: &Type| match ty {
+        Type::Struct(fields) => {
+            fields.len() == 2 && fields.iter().all(|field| field.ty == Type::String)
+        }
+        _ => *ty == Type::String,
     };
-    if !valid {
-        reject!(
-            call.span,
-            "The categories argument to ai.classify must be an array of string or array of struct \
-             with two string fields for label and description."
-        );
-    }
+    call.require(
+        (call.args[1].ty().array_element()).is_some_and(is_category),
+        "The categories argument to ai.classify must be an array of string or array of struct \
+         with two string fields for label and description.",
+    )?;
     let label = match call.named("output_mode") {
         Some(_) => A::ArrayString.concrete(),
         None => &Type::String,
@@ -107,12 +94,10 @@ pub(super) fn classify(call: &Arguments<'_>) -> Result<()> {
 pub(super) fn embed(call: &Arguments<'_>) -> Result<()> {
     let ty = call.args[0].ty();
     text_or_struct(call, ty, "first")?;
-    if not_null(call, "endpoint").is_some() == call.named("model").is_some() {
-        reject!(
-            call.span,
-            "ai.embed requires exactly one of 'endpoint' or 'model' argument."
-        );
-    }
+    call.require(
+        not_null(call, "endpoint").is_some() != call.named("model").is_some(),
+        "ai.embed requires exactly one of 'endpoint' or 'model' argument.",
+    )?;
     let endpoint = call.named("endpoint").and_then(string);
     let reads_prompts = endpoint.is_some_and(|name| name.contains("gemini-embedding-2"));
     if reads_prompts {
@@ -122,20 +107,15 @@ pub(super) fn embed(call: &Arguments<'_>) -> Result<()> {
     }
     service(call)?;
     let task = not_null(call, "task_type");
-    if task.is_some_and(|task| string(task).is_none()) {
-        reject!(
-            call.span,
-            "The task_type argument of ai.embed must be a string literal."
-        );
-    }
-    if reads_prompts && (task.is_some() || not_null(call, "title").is_some()) {
-        reject!(
-            call.span,
-            "The task_type and title arguments of ai.embed are not supported for \
-             gemini-embedding-2 model."
-        );
-    }
-    Ok(())
+    call.require(
+        task.is_none_or(is_string),
+        "The task_type argument of ai.embed must be a string literal.",
+    )?;
+    call.require(
+        !reads_prompts || task.is_none() && not_null(call, "title").is_none(),
+        "The task_type and title arguments of ai.embed are not supported for gemini-embedding-2 \
+         model.",
+    )
 }
 
 pub(super) fn similarity(call: &Arguments<'_>) -> Result<()> {
@@ -162,24 +142,18 @@ pub(super) fn parse_document(call: &Arguments<'_>) -> Result<()> {
 }
 
 pub(super) fn translate(call: &Arguments<'_>) -> Result<()> {
-    if !call.named("return_details").is_none_or(is_literal) {
-        reject!(
-            call.span,
-            "The return_details argument of AI.TRANSLATE must be a bool literal."
-        );
-    }
-    Ok(())
+    call.require(
+        call.named("return_details").is_none_or(is_literal),
+        "The return_details argument of AI.TRANSLATE must be a bool literal.",
+    )
 }
 
 fn text_or_struct(call: &Arguments<'_>, ty: &Type, ordinal: &str) -> Result<()> {
-    if matches!(ty, Type::String | Type::Json | Type::Struct(_)) {
-        return Ok(());
-    }
-    Err(invalid!(
-        call.span,
-        "The {ordinal} argument to {} must be a string or ObjectRef struct.",
-        call.function.name()
-    ))
+    let name = call.function.name();
+    call.require(
+        matches!(ty, Type::String | Type::Json | Type::Struct(_)),
+        format_args!("The {ordinal} argument to {name} must be a string or ObjectRef struct."),
+    )
 }
 
 fn struct_is_object_ref(call: &Arguments<'_>, ty: &Type, name: &str) -> Result<()> {
@@ -228,75 +202,57 @@ pub(crate) fn service_literals(
 
 /// Checks which service answers the call.
 fn service(call: &Arguments<'_>) -> Result<()> {
-    for parameter in ["connection_id", "endpoint"] {
-        let Some(expr) = call.named(parameter) else {
-            continue;
-        };
-        if string(expr).is_none() {
-            reject!(
-                call.span,
-                "The {parameter} argument of {} must be a string literal.",
-                call.function.name()
-            );
-        }
-    }
-    let model = call.named("model");
-    if model.is_some_and(|model| string(model).is_none()) {
-        reject!(
-            call.span,
-            "The model argument of {} must be a non-null string literal.",
-            call.function.name()
-        );
+    let name = call.function.name();
+    for (parameter, literal) in [
+        ("connection_id", "string"),
+        ("endpoint", "string"),
+        ("model", "non-null string"),
+    ] {
+        call.require(
+            call.named(parameter).is_none_or(is_string),
+            format_args!("The {parameter} argument of {name} must be a {literal} literal."),
+        )?;
     }
     Ok(())
 }
 
 fn max_error_ratio(call: &Arguments<'_>) -> Result<()> {
-    if !call.named("max_error_ratio").is_none_or(is_literal) {
-        reject!(
-            call.span,
-            "The max_error_ratio argument to {} must be a double literal.",
-            call.function.name()
-        );
-    }
-    Ok(())
+    let name = call.function.name();
+    call.require(
+        call.named("max_error_ratio").is_none_or(is_literal),
+        format_args!("The max_error_ratio argument to {name} must be a double literal."),
+    )
 }
 
 fn examples_and_embeddings(call: &Arguments<'_>, label: &Type) -> Result<()> {
-    if let Some(examples) = not_null(call, "examples") {
-        let is_content = |ty: &Type| *ty == Type::String || ty.equivalent(A::ObjectRef.concrete());
-        let valid = matches!(examples.ty(), Type::Array(element)
-            if matches!(&**element, Type::Struct(fields)
-                if fields.len() == 2 && is_content(&fields[0].ty) && fields[1].ty == *label));
-        if !valid {
-            reject!(
-                call.span,
-                "The examples argument to {} must be an array of struct with two fields for \
-                 content values and labels. The content values can be string or objectref.",
-                call.function.name()
-            );
-        }
-    }
+    let name = call.function.name();
+    let is_content = |ty: &Type| *ty == Type::String || ty.equivalent(A::ObjectRef.concrete());
+    let is_example = |ty: &Type| {
+        matches!(ty, Type::Struct(fields)
+            if fields.len() == 2 && is_content(&fields[0].ty) && fields[1].ty == *label)
+    };
+    let examples = not_null(call, "examples").map(|examples| examples.ty().array_element());
+    call.require(
+        examples.is_none_or(|element| element.is_some_and(is_example)),
+        format_args!(
+            "The examples argument to {name} must be an array of struct with two fields for \
+             content values and labels. The content values can be string or objectref."
+        ),
+    )?;
     let embeddings = call.named("embeddings").and_then(r::Expr::as_literal);
-    if embeddings.is_some_and(|value| *value != r::Value::Null) {
-        reject!(
-            call.span,
-            "The embeddings argument of {} cannot be literal.",
-            call.function.name()
-        );
-    }
-    Ok(())
+    call.require(
+        embeddings.is_none_or(|value| *value == r::Value::Null),
+        format_args!("The embeddings argument of {name} cannot be literal."),
+    )
 }
 
 fn prompt(call: &Arguments<'_>) -> Result<()> {
     let ty = call.args[0].ty();
-    if !matches!(ty, Type::String | Type::Struct(_)) {
-        reject!(
-            call.span,
-            "The first argument to {} must be a string or a struct.",
-            call.function.name()
-        );
-    }
+    let name = call.function.name();
+    call.require(
+        matches!(ty, Type::String | Type::Struct(_)),
+        format_args!("The first argument to {name} must be a string or a struct."),
+    )?;
     prompt_fields(call, ty)
 }
 
@@ -358,7 +314,7 @@ pub(super) fn generated(call: &Arguments<'_>) -> Result<Type> {
 }
 
 pub(super) fn categories(call: &Arguments<'_>) -> Result<Type> {
-    match call.named("output_mode").and_then(literal) {
+    match call.named("output_mode").and_then(literal_value) {
         Some(r::Value::Null) => Err(invalid!(
             call.span,
             "output_mode must be specified for multi-label AI.CLASSIFY."
@@ -374,7 +330,7 @@ pub(super) fn categories(call: &Arguments<'_>) -> Result<Type> {
 }
 
 pub(super) fn translation(call: &Arguments<'_>) -> Type {
-    match call.named("return_details").and_then(literal) {
+    match call.named("return_details").and_then(literal_value) {
         Some(r::Value::Bool(true)) => A::AiTranslateDetails.concrete().clone(),
         _ => Type::String,
     }

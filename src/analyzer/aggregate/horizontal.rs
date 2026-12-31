@@ -65,10 +65,8 @@ impl Analyzer<'_> {
         if self.expr_context.horizontal_aggregation != HorizontalAggregationContext::InAggregate {
             return Ok(expr);
         }
-        let r::Expr::ColumnRef { column, .. } = &expr else {
-            return Ok(expr);
-        };
-        let Type::Array(element_type) = &column.ty else {
+        let (r::Expr::ColumnRef { column, .. }, Type::Array(element_type)) = (&expr, expr.ty())
+        else {
             return Ok(expr);
         };
         if let Some(input) = &self.block.horizontal_input {
@@ -90,12 +88,9 @@ impl Analyzer<'_> {
                 "horizontal aggregation over collated arrays",
             ));
         }
-        let element_column = self.new_column_with_collation(
-            "$horizontal_aggregate",
-            Arc::clone(&column.name),
-            (**element_type).clone(),
-            expr.value_collation().child(0).clone(),
-        );
+        let producer = "$horizontal_aggregate";
+        let element_type = (**element_type).clone();
+        let element_column = self.new_column(producer, Arc::clone(&column.name), element_type);
         self.block.horizontal_input = Some(HorizontalAggregateInput {
             array: expr,
             element_column: element_column.clone(),
@@ -105,12 +100,11 @@ impl Analyzer<'_> {
 
     pub(crate) fn reject_horizontal_aggregate_subquery(&self, span: Span) -> Result<()> {
         if self.expr_context.horizontal_aggregation == HorizontalAggregationContext::InAggregate {
-            Err(invalid!(
+            reject!(
                 span,
                 "Horizontal aggregation expression must not include a subquery"
-            ))
-        } else {
-            Ok(())
+            );
         }
+        Ok(())
     }
 }

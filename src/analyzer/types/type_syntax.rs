@@ -222,22 +222,16 @@ fn struct_field_hint(error: Error, field: &ast::StructField, src: &str) -> Error
     let Some(kind) = error.analysis_kind() else {
         return error;
     };
-    let Some(name) = &field.name else {
-        return error;
-    };
-    if type_name::lookup(&name.name, TypeNames::BuiltinOnly).is_none() {
-        return error;
+    match &field.name {
+        Some(name) if type_name::lookup(&name.name, TypeNames::BuiltinOnly).is_some() => {
+            let message = format!(
+                "{}; Did you mean to define the STRUCT field as `{} {}` instead? ",
+                error.message(),
+                field.ty.span.text(src),
+                name.name
+            );
+            Error::analysis_of(kind, error.span(), message)
+        }
+        _ => error,
     }
-    let Some(field_type) = src.get(field.ty.span.start..field.ty.span.end) else {
-        return error;
-    };
-    Error::analysis_of(
-        kind,
-        error.span(),
-        format!(
-            "{}; Did you mean to define the STRUCT field as `{field_type} {}` instead? ",
-            error.message(),
-            name.name
-        ),
-    )
 }

@@ -117,11 +117,8 @@ impl Analyzer<'_> {
                         )
                     })?;
             }
-            match value {
-                r::Expr::Literal {
-                    value: r::Value::Int64(value),
-                    ..
-                } => Ok(value),
+            match value.as_literal() {
+                Some(r::Value::Int64(value)) => Ok(*value),
                 _ => Err(mismatch!(
                     expr.span(),
                     "Identity column attributes must be an integer value"

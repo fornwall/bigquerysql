@@ -282,14 +282,13 @@ impl Analyzer<'_> {
         {
             return Err(error);
         }
-        let Some(pre_scope) = self.open_aggregation().map(|agg| agg.pre_scope.clone()) else {
-            return Err(error);
-        };
-        let Ok(pre) = self.resolve_expr_in("ORDER BY", expr, &pre_scope) else {
-            return Err(error);
-        };
-        let key = self.aggregation().definition_key(&pre).cloned();
-        key.map(r::Expr::local_column_ref).ok_or(error)
+        if let Some(pre_scope) = self.open_aggregation().map(|agg| agg.pre_scope.clone())
+            && let Ok(pre) = self.resolve_expr_in("ORDER BY", expr, &pre_scope)
+            && let Some(key) = self.aggregation().definition_key(&pre)
+        {
+            return Ok(r::Expr::local_column_ref(key.clone()));
+        }
+        Err(error)
     }
 
     pub(crate) fn resolve_order_by_after_distinct(

@@ -216,12 +216,11 @@ impl Aggregation {
         let base = base.id;
         if names.is_empty() {
             self.grouped.get_or_insert_with(base, || column);
-        } else if !self
-            .grouped_paths
-            .iter()
-            .any(|(seen, path, _)| *seen == base && *path == names)
-        {
-            self.grouped_paths.push((base, names, column));
+        } else {
+            let mut paths = self.grouped_paths.iter();
+            if !paths.any(|(seen, path, _)| *seen == base && *path == names) {
+                self.grouped_paths.push((base, names, column));
+            }
         }
     }
 
@@ -242,16 +241,11 @@ impl Aggregation {
         let keys = first.map(|at| self.pre_aggregate_list.split_off(at));
         let input = wrap_in_project(input, self.pre_aggregate_list);
         let input = wrap_in_project(input, keys.unwrap_or_default());
-        let column_list = self
-            .group_by_list
-            .iter()
-            .chain(&self.aggregate_list)
-            .map(|cc| cc.column.clone())
-            .chain(
-                self.grouping_call_list
-                    .iter()
-                    .map(|call| call.output_column.clone()),
-            )
+        let computed = self.group_by_list.iter().chain(&self.aggregate_list);
+        let grouping_calls = self.grouping_call_list.iter();
+        let column_list = (computed.map(|computed| &computed.column))
+            .chain(grouping_calls.map(|call| &call.output_column))
+            .cloned()
             .collect();
         let base = r::AggregateBase {
             group_by_list: self.group_by_list,
@@ -380,14 +374,7 @@ impl Analyzer<'_> {
     pub(super) fn finish_aggregation(&mut self, input: r::Scan) -> Result<r::Scan> {
         match self.block.aggregation.take() {
             Some(agg) if agg.aggregates() => agg.into_scan(input),
-            Some(agg) => {
-                debug_assert!(
-                    agg.pre_aggregate_list.is_empty(),
-                    "a non-aggregating query cannot drop pre-aggregation computed columns"
-                );
-                Ok(input)
-            }
-            None => Ok(input),
+            _ => Ok(input),
         }
     }
 
@@ -417,25 +404,16 @@ impl Analyzer<'_> {
         ast_expr: &ast::Expr,
         scope: &Scope,
     ) -> Result<(r::Expr, Vec<r::ComputedColumn>)> {
-        let (resolved, pivot_state) = self.in_own_aggregation("PIVOT".into(), scope, |analyzer| {
+        let (resolved, mut state) = self.in_own_aggregation("PIVOT".into(), scope, |analyzer| {
             analyzer.resolve_expr(ast_expr, scope)
         });
-        let resolved = resolved?;
-
-        let Aggregation {
-            mut aggregate_list,
-            pre_aggregate_list,
-            grouping_call_list,
-            group_by_list,
-            ..
-        } = pivot_state;
         let invalid = |message| Err(invalid!(ast_expr.span(), "{message}"));
-        let call = match (resolved, aggregate_list.pop()) {
+        let call = match (resolved?, state.aggregate_list.pop()) {
             (r::Expr::ColumnRef { column, .. }, Some(computed))
                 if column.id == computed.column.id
-                    && aggregate_list.is_empty()
-                    && group_by_list.is_empty()
-                    && grouping_call_list.is_empty()
+                    && state.aggregate_list.is_empty()
+                    && state.group_by_list.is_empty()
+                    && state.grouping_call_list.is_empty()
                     && !is_grouping_call(&computed.expr) =>
             {
                 computed.expr
@@ -453,7 +431,7 @@ impl Analyzer<'_> {
                 return invalid("PIVOT expression cannot use aggregate filtering WHERE clause");
             }
         }
-        Ok((call, pre_aggregate_list))
+        Ok((call, state.pre_aggregate_list))
     }
 
     pub(super) fn resolve_aggregate_function_body(
@@ -465,28 +443,13 @@ impl Analyzer<'_> {
         let (resolved, state) = self.in_own_aggregation(clause.into(), scope, |analyzer| {
             analyzer.resolve_expr(ast_expr, scope)
         });
-        let expr = resolved?;
-
-        let Aggregation {
-            aggregate_list,
-            pre_aggregate_list,
-            grouping_call_list,
-            group_by_list,
-            ..
-        } = state;
-        debug_assert!(
-            group_by_list.is_empty(),
-            "a function body has no GROUP BY clause to fill grouping keys from"
-        );
-        let has_grouping_call = !grouping_call_list.is_empty()
-            || aggregate_list
-                .iter()
-                .any(|computed| is_grouping_call(&computed.expr));
+        let mut aggregates = state.aggregate_list.iter();
         Ok(AggregateFunctionBody {
-            aggregate_expression_list: aggregate_list,
-            has_a_pre_aggregate_column: !pre_aggregate_list.is_empty(),
-            has_grouping_call,
-            expr,
+            has_a_pre_aggregate_column: !state.pre_aggregate_list.is_empty(),
+            has_grouping_call: !state.grouping_call_list.is_empty()
+                || aggregates.any(|computed| is_grouping_call(&computed.expr)),
+            aggregate_expression_list: state.aggregate_list,
+            expr: resolved?,
         })
     }
 }
@@ -498,18 +461,13 @@ fn validate_aggregate_and_analytic_support(
     context: &ExprContext,
     at: Span,
 ) -> Result<()> {
-    let contents = if context.allows_aggregation {
-        None
-    } else if contains_group_by_modifiers {
-        Some("a GROUP BY modifier")
-    } else if calls.aggregate {
-        Some("an aggregation function")
+    let contents = if !context.allows_aggregation && contains_group_by_modifiers {
+        "a GROUP BY modifier"
+    } else if !context.allows_aggregation && calls.aggregate {
+        "an aggregation function"
+    } else if !context.allows_analytic && calls.analytic {
+        "an analytic function"
     } else {
-        None
-    };
-    let analytic = calls.analytic && !context.allows_analytic;
-    let analytic = analytic.then_some("an analytic function");
-    let Some(contents) = contents.or(analytic) else {
         return Ok(());
     };
     Err(invalid!(
@@ -521,15 +479,10 @@ fn validate_aggregate_and_analytic_support(
 
 /// Whether `expr` is a column or argument, or a field of one, that no enclosing query produces.
 fn is_local_path(expr: &r::Expr) -> bool {
-    field_path_root(expr).is_some_and(|root| {
-        !matches!(
-            root,
-            r::Expr::ColumnRef {
-                is_correlated: true,
-                ..
-            }
-        )
-    })
+    match field_path_root(expr) {
+        Some(r::Expr::ColumnRef { is_correlated, .. }) => !is_correlated,
+        root => root.is_some(),
+    }
 }
 
 /// Whether an operand of `expr` passes `test`: a direct subexpression, not counting an

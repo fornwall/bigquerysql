@@ -79,19 +79,11 @@ impl Analyzer<'_> {
 
     fn resolve_sample_percent(&mut self, size: &ast::Expr) -> Result<r::Expr> {
         let resolved = self.resolve_expr_in("TABLESAMPLE clause", size, &Scope::default())?;
-        let in_range = match &resolved {
-            r::Expr::Literal {
-                value: r::Value::Int64(value),
-                ..
-            } => (0..=100).contains(value),
-            r::Expr::Literal {
-                value: r::Value::Float64(value),
-                ..
-            } => (0.0..=100.0).contains(value),
-            r::Expr::Parameter {
-                ty: Type::Int64 | Type::Float64,
-                ..
-            } => true,
+        let is_number = matches!(resolved.ty(), Type::Int64 | Type::Float64);
+        let in_range = match resolved.as_literal() {
+            Some(r::Value::Int64(value)) => (0..=100).contains(value),
+            Some(r::Value::Float64(value)) => (0.0..=100.0).contains(value),
+            None if is_number && matches!(resolved, r::Expr::Parameter { .. }) => true,
             _ => reject!(
                 size.span(),
                 "PERCENT expects either a double or an integer literal or parameter"

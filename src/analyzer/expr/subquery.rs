@@ -323,20 +323,14 @@ pub(crate) fn for_each_column_reference(
 }
 
 fn array_element_type(ty: Type, span: Span) -> Result<Type> {
-    if ty.contains_measure() {
-        reject!(
-            span,
-            "Cannot use array subquery with column of type {}",
-            ty.short_type_name()
-        );
-    }
-    if matches!(ty, Type::Array(_)) {
-        reject!(
-            span,
-            "Cannot use array subquery with column of type {} because nested arrays are not \
-             supported",
-            ty.short_type_name()
-        );
-    }
-    Ok(ty)
+    let why = match ty {
+        _ if ty.contains_measure() => "",
+        Type::Array(_) => " because nested arrays are not supported",
+        _ => return Ok(ty),
+    };
+    reject!(
+        span,
+        "Cannot use array subquery with column of type {}{why}",
+        ty.short_type_name()
+    )
 }

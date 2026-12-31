@@ -1,25 +1,31 @@
 use super::*;
 
-pub(crate) fn is_untyped_null(e: &r::Expr) -> bool {
-    matches!(
-        e,
+/// The value of a literal that the SQL gives no type of its own.
+pub(crate) fn literal_value(e: &r::Expr) -> Option<&r::Value> {
+    match e {
         r::Expr::Literal {
-            value: r::Value::Null,
+            value,
             has_explicit_type: false,
             ..
-        }
-    )
+        } => Some(value),
+        _ => None,
+    }
+}
+
+pub(crate) fn is_literal(e: &r::Expr) -> bool {
+    literal_value(e).is_some()
+}
+
+pub(crate) fn is_string_literal(e: &r::Expr) -> bool {
+    is_literal(e) && *e.ty() == Type::String
+}
+
+pub(crate) fn is_untyped_null(e: &r::Expr) -> bool {
+    matches!(literal_value(e), Some(r::Value::Null))
 }
 
 pub(crate) fn is_untyped_empty_array(e: &r::Expr) -> bool {
-    matches!(
-        e,
-        r::Expr::Literal {
-            value: r::Value::Array(elements),
-            has_explicit_type: false,
-            ..
-        } if elements.is_empty()
-    )
+    matches!(literal_value(e), Some(r::Value::Array(elements)) if elements.is_empty())
 }
 
 pub(crate) fn is_error_call(e: &r::Expr) -> bool {
@@ -71,31 +77,10 @@ pub(crate) fn retype_error_call(
 pub(crate) fn collapse_explicit_literal_struct(fields: Vec<r::Expr>, ty: Type) -> r::Expr {
     let values: Option<Vec<r::Value>> = fields
         .iter()
-        .map(|e| match e {
-            r::Expr::Literal {
-                value,
-                has_explicit_type: true,
-                ..
-            } => Some(value.clone()),
-            _ => None,
-        })
+        .map(|e| e.as_literal().filter(|_| !is_literal(e)).cloned())
         .collect();
     match values {
         Some(values) => r::Expr::typed_literal(r::Value::Struct(values), ty),
         None => r::Expr::MakeStruct { fields, ty },
     }
-}
-
-pub(crate) fn is_literal(e: &r::Expr) -> bool {
-    matches!(
-        e,
-        r::Expr::Literal {
-            has_explicit_type: false,
-            ..
-        }
-    )
-}
-
-pub(crate) fn is_string_literal(e: &r::Expr) -> bool {
-    is_literal(e) && *e.ty() == Type::String
 }

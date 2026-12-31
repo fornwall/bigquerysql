@@ -122,15 +122,10 @@ impl Analyzer<'_> {
                 );
             }
             Lookup::NotFound => {
-                match self.resolve_function_argument_ref(first, path.names[0].span) {
-                    Some(argument) => (argument, 1),
-                    None => match self.resolve_variable(path) {
-                        Some(variable) => (variable, 1),
-                        None => {
-                            return Err(unrecognized_name(scope, first, path.span));
-                        }
-                    },
-                }
+                let argument = self.resolve_function_argument_ref(first, path.names[0].span);
+                let found = argument.or_else(|| self.resolve_variable(path));
+                let found = found.ok_or_else(|| unrecognized_name(scope, first, path.span))?;
+                (found, 1)
             }
         };
         if self.match_measures.is_some() {
@@ -263,11 +258,9 @@ pub(crate) fn get_struct_field(base: r::Expr, field: &ast::Identifier) -> Result
             base.ty().short_type_name()
         ));
     };
-    let mut hits = struct_fields.iter().enumerate().filter(|(_, f)| {
-        f.name
-            .as_deref()
-            .is_some_and(|n| n.eq_ignore_case(&field.name))
-    });
+    let named = |name: &String| name.eq_ignore_case(&field.name);
+    let mut hits = (struct_fields.iter().enumerate())
+        .filter(|(_, field)| field.name.as_ref().is_some_and(named));
     match (hits.next(), hits.next()) {
         (Some(_), Some(_)) => Err(invalid!(
             field.span,
@@ -280,9 +273,8 @@ pub(crate) fn get_struct_field(base: r::Expr, field: &ast::Identifier) -> Result
             field_idx: idx,
         }),
         (None, _) => {
-            let names = struct_fields
-                .iter()
-                .map(|f| f.name.as_deref().unwrap_or_default());
+            let names = struct_fields.iter();
+            let names = names.map(|field| field.name.as_deref().unwrap_or_default());
             let error = not_found!(
                 field.span,
                 "Field name {} does not exist in {}",
@@ -300,21 +292,16 @@ fn unrecognized_name(scope: &Scope, name: &str, span: Span) -> Error {
 }
 
 fn suggest_name<'a>(scope: &'a Scope, mistyped_name: &str) -> Option<&'a str> {
-    let names = scope
-        .range_vars
-        .iter()
-        .map(|rv| &*rv.name)
-        .chain(scope.columns.iter().map(|c| &*c.name))
-        .chain(scope.select_aliases.iter().map(|c| &*c.name))
-        .chain(
-            scope
-                .variables
-                .iter()
-                .flat_map(|names| names.iter())
-                .map(|c| &*c.name),
-        )
-        .chain(scope.pseudo_columns.iter().map(|c| &*c.name));
-    closest_name(mistyped_name, names)
+    let lists = [&scope.columns, &scope.select_aliases].into_iter();
+    let lists = lists
+        .chain(scope.variables.iter())
+        .chain([&scope.pseudo_columns]);
+    let columns = lists.flat_map(|names| names.iter());
+    let range_vars = scope.range_vars.iter().map(|range| &*range.name);
+    closest_name(
+        mistyped_name,
+        range_vars.chain(columns.map(|column| &*column.name)),
+    )
 }
 
 pub(crate) fn implicit_field_name(expr: &ast::Expr) -> Option<&ast::Identifier> {

@@ -2,6 +2,7 @@ use super::signature::{CALL, NoMatch, Render, Signature, extract_argument_text};
 use super::*;
 use crate::analyzer::types::{
     Arg, Untyped, ValueSource, is_untyped, is_untyped_empty_array, is_untyped_null_argument,
+    literal_value,
 };
 use crate::stable_sort;
 
@@ -41,20 +42,11 @@ pub(crate) fn argument_debug_string(e: &r::Expr) -> String {
     if is_untyped_empty_array(e) {
         return "empty array".to_string();
     }
-    let r::Expr::Literal {
-        value,
-        ty,
-        has_explicit_type: false,
-        ..
-    } = e
-    else {
-        return e.ty().debug_string();
-    };
-    let debug = ty.debug_string();
-    match value {
-        r::Value::Null => format!("null {debug}"),
-        _ if !ty.is_simple_type() => debug,
-        _ => format!("literal {debug}"),
+    let debug = e.ty().debug_string();
+    match literal_value(e) {
+        Some(r::Value::Null) => format!("null {debug}"),
+        Some(_) if e.ty().is_simple_type() => format!("literal {debug}"),
+        _ => debug,
     }
 }
 

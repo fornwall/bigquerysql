@@ -33,15 +33,9 @@ impl Analyzer<'_> {
                 "{clause} expects an integer literal or parameter"
             );
         }
-        match &resolved {
-            r::Expr::Literal {
-                value: r::Value::Null,
-                ..
-            } => reject!(expr.span(), "{clause} must not be null"),
-            r::Expr::Literal {
-                value: r::Value::Int64(n),
-                ..
-            } if *n < 0 => reject!(
+        match resolved.as_literal() {
+            Some(r::Value::Null) => reject!(expr.span(), "{clause} must not be null"),
+            Some(r::Value::Int64(n)) if *n < 0 => reject!(
                 expr.span(),
                 "{clause} expects a non-negative integer literal or parameter"
             ),

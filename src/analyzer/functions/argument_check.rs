@@ -24,6 +24,15 @@ impl Arguments<'_> {
     fn type_mismatch(&self, message: impl std::fmt::Display) -> Result<()> {
         Err(mismatch!(self.span, "{message}"))
     }
+
+    /// Rejects the call with `message` unless `holds`.
+    pub(super) fn require(&self, holds: bool, message: impl std::fmt::Display) -> Result<()> {
+        if holds {
+            Ok(())
+        } else {
+            Err(invalid!(self.span, "{message}"))
+        }
+    }
 }
 
 /// The value of `expr` if it is a literal, perhaps in casts.
@@ -106,11 +115,7 @@ pub(super) fn date_part(call: &Arguments<'_>, part_use: DatePartUse) -> Result<(
             "Expected either {name}(start, end) or {name}(start, end, INTERVAL int [date_part])"
         ));
     }
-    let Some(r::Expr::Literal {
-        value: r::Value::DatePart(part),
-        ..
-    }) = part
-    else {
+    let Some(r::Value::DatePart(part)) = part.and_then(r::Expr::as_literal) else {
         return Ok(());
     };
     if arity.is_some_and(|arity| args.len() != arity)
@@ -128,30 +133,20 @@ pub(super) fn date_part(call: &Arguments<'_>, part_use: DatePartUse) -> Result<(
 }
 
 pub(super) fn collate(call: &Arguments<'_>) -> Result<()> {
-    match call.args.get(1) {
-        None
-        | Some(r::Expr::Literal {
-            value: r::Value::String(_),
-            has_explicit_type: false,
-            ..
-        }) => Ok(()),
-        Some(_) => Err(invalid!(
-            call.span,
-            "The second argument of COLLATE() must be a string literal"
-        )),
-    }
+    let name = call.args.get(1).map(types::literal_value);
+    call.require(
+        matches!(name, None | Some(Some(r::Value::String(_)))),
+        "The second argument of COLLATE() must be a string literal",
+    )
 }
 
 /// Counts the arguments before any signature is matched.
 pub(super) fn minimum_arguments(call: &Arguments<'_>, minimum: usize) -> Result<()> {
-    if call.args.len() < minimum {
-        reject!(
-            call.span,
-            "Function {}() requires at least {minimum} arguments",
-            call.function.sql_name()
-        );
-    }
-    Ok(())
+    let name = call.function.sql_name();
+    call.require(
+        call.args.len() >= minimum,
+        format_args!("Function {name}() requires at least {minimum} arguments"),
+    )
 }
 
 pub(super) fn equality(call: &Arguments<'_>) -> Result<()> {
@@ -241,15 +236,10 @@ pub(super) fn regexp_groups(call: &Arguments<'_>) -> Result<()> {
     let [_, pattern] = call.args else {
         return Ok(());
     };
-    let required = match pattern {
-        _ if !matches!(input_argument_type(pattern), Type::String | Type::Bytes) => {
-            "STRING or BYTES"
-        }
-        r::Expr::Literal {
-            has_explicit_type: false,
-            ..
-        } => return Ok(()),
-        _ => "literal",
+    let required = match input_argument_type(pattern) {
+        Type::String | Type::Bytes if is_literal(pattern) => return Ok(()),
+        Type::String | Type::Bytes => "literal",
+        _ => "STRING or BYTES",
     };
     call.type_mismatch(format!(
         "The regexp argument of REGEXP_EXTRACT_GROUPS must be a {required}"

@@ -73,24 +73,17 @@ impl Analyzer<'_> {
             );
         }
 
-        let r::Expr::Literal {
-            value: string_value,
-            ty: Type::String,
-            ..
-        } = &resolved_value
-        else {
-            reject!(
+        let is_string = *resolved_value.ty() == Type::String;
+        let text = match resolved_value.as_literal() {
+            Some(r::Value::String(text)) => text,
+            Some(r::Value::Null) if is_string => {
+                return Ok(r::Expr::literal(r::Value::Null, Type::Interval));
+            }
+            _ => reject!(
                 value.span(),
                 "Invalid interval literal. Expected INTERVAL keyword to be followed by an INT64 \
                  expression or STRING literal"
-            );
-        };
-
-        if matches!(string_value, r::Value::Null) {
-            return Ok(r::Expr::literal(r::Value::Null, Type::Interval));
-        }
-        let r::Value::String(text) = string_value else {
-            unreachable!("a STRING literal contains text or NULL")
+            ),
         };
         let parsed = match date_part_to {
             None => interval::parse_from_string(text, date_part),

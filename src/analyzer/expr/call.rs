@@ -4,7 +4,7 @@ use crate::analyzer::aggregate::differential_privacy_form;
 use crate::analyzer::functions::named::argument_name;
 use crate::analyzer::functions::{ArgumentName, CallInput};
 use crate::analyzer::types::implicitly_coerces_to;
-use crate::ast::visit::Node;
+use crate::ast::visit::{Node, SyntaxNode};
 use crate::bigquery::table_function;
 use crate::function::{Function, FunctionKind};
 use crate::lexer::keyword::to_path_literal;
@@ -108,17 +108,12 @@ fn reject_unchainable_modifiers(modifiers: Option<&ast::CallModifiers>, span: Sp
     let Some(modifiers) = modifiers else {
         return Ok(());
     };
-    let rejected = if modifiers.group_by.is_some() {
-        "multi-level aggregation"
-    } else if modifiers.clamped_between.is_some() {
-        "CLAMPED BETWEEN"
-    } else {
-        return Ok(());
+    let rejected = match modifiers {
+        _ if modifiers.group_by.is_some() => "multi-level aggregation",
+        _ if modifiers.clamped_between.is_some() => "CLAMPED BETWEEN",
+        _ => return Ok(()),
     };
-    Err(invalid!(
-        span,
-        "Chained function call cannot use {rejected}"
-    ))
+    reject!(span, "Chained function call cannot use {rejected}")
 }
 
 /// The error for a repeated name, or an argument by position after a named one, in a call of a
@@ -149,9 +144,7 @@ fn reject_scalar_call_modifiers(function: &Function, call: &UnresolvedCall<'_>) 
                 "IGNORE NULLS and RESPECT NULLS are not supported on scalar functions"
             );
         }
-        if let Some(error) = argument_modifier_on_scalar_call(modifiers) {
-            return Err(error);
-        }
+        argument_modifier_on_scalar_call(modifiers).map_or(Ok(()), Err)?;
     }
     Ok(())
 }
@@ -775,34 +768,19 @@ fn argument_modifier_on_scalar_call(modifiers: &ast::CallModifiers) -> Option<Er
         order_by,
         limit_offset,
     } = modifiers;
-    let unsupported = [
-        (
-            having_modifier.as_ref().map(|it| it.span),
-            "HAVING MAX and HAVING MIN are",
-        ),
-        (
-            clamped_between.as_ref().map(|it| it.span),
-            "CLAMPED BETWEEN is",
-        ),
-        (
-            order_by.as_ref().map(|it| it.span),
-            "ORDER BY in arguments is",
-        ),
-        (
-            limit_offset.as_ref().map(|it| it.span),
-            "LIMIT in arguments is",
-        ),
-        (
-            group_by.as_ref().map(|it| it.span),
-            "GROUP BY in arguments is",
-        ),
-        (
-            where_clause.as_ref().map(|it| it.span),
-            "WHERE in arguments is",
-        ),
-        (having.as_ref().map(|it| it.span), "HAVING in arguments is"),
+    fn given<'a>(node: Option<&impl SyntaxNode>, what: &'a str) -> Option<(Span, &'a str)> {
+        node.map(|node| (node.node_span(), what))
+    }
+    let given = [
+        given(having_modifier.as_ref(), "HAVING MAX and HAVING MIN are"),
+        given(clamped_between.as_ref(), "CLAMPED BETWEEN is"),
+        given(order_by.as_ref(), "ORDER BY in arguments is"),
+        given(limit_offset.as_ref(), "LIMIT in arguments is"),
+        given(group_by.as_deref(), "GROUP BY in arguments is"),
+        given(where_clause.as_ref(), "WHERE in arguments is"),
+        given(having.as_deref(), "HAVING in arguments is"),
     ];
-    let (span, what) = (unsupported.into_iter()).find_map(|(span, what)| Some((span?, what)))?;
+    let (span, what) = given.into_iter().flatten().next()?;
     Some(invalid!(span, "{what} not supported on scalar functions"))
 }
 

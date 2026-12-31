@@ -562,13 +562,7 @@ impl<'a> Analyzer<'a> {
         scope: &Scope,
     ) -> Result<WindowKey> {
         let resolved = self.resolve_expr_in(self.window_operand_context(clause), expr, scope)?;
-        if !allow_ordinals
-            && let r::Expr::Literal {
-                value: r::Value::Int64(_),
-                has_explicit_type: false,
-                ..
-            } = resolved
-        {
+        if !allow_ordinals && let Some(r::Value::Int64(_)) = types::literal_value(&resolved) {
             reject!(expr.span(), "Ordinals are not allowed in {clause}");
         }
         let alias = match &resolved {

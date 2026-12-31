@@ -29,23 +29,24 @@ pub(crate) enum Fields<'a> {
     Values(&'a [r::Value]),
 }
 
+impl<'a> Fields<'a> {
+    fn of_value(value: &'a r::Value) -> Self {
+        match value {
+            r::Value::Struct(values) => Fields::Values(values),
+            _ => Fields::FromType,
+        }
+    }
+}
+
 impl<'a> Operand<'a> {
     pub(crate) fn of(e: &'a r::Expr) -> Self {
         let (source, fields) = match e {
             r::Expr::Parameter { .. } => (ValueSource::Parameter, Fields::FromType),
             r::Expr::MakeStruct { fields, .. } => (ValueSource::Expression, Fields::Exprs(fields)),
-            r::Expr::Literal {
-                value,
-                has_explicit_type: false,
-                ..
-            } => (
-                ValueSource::Literal,
-                match value {
-                    r::Value::Struct(values) => Fields::Values(values),
-                    _ => Fields::FromType,
-                },
-            ),
-            _ => (ValueSource::Expression, Fields::FromType),
+            _ => match literal_value(e) {
+                Some(value) => (ValueSource::Literal, Fields::of_value(value)),
+                None => (ValueSource::Expression, Fields::FromType),
+            },
         };
         Operand {
             ty: e.ty(),
@@ -91,10 +92,7 @@ impl<'a> Operand<'a> {
             Fields::Values(values) => Arg::Typed(Operand {
                 ty: &struct_fields[index].ty,
                 source: ValueSource::Literal,
-                fields: match &values[index] {
-                    r::Value::Struct(inner) => Fields::Values(inner),
-                    _ => Fields::FromType,
-                },
+                fields: Fields::of_value(&values[index]),
             }),
         }
     }
@@ -438,10 +436,7 @@ pub(crate) fn set_operation_column_supertype(
             "Column {} in {} has incompatible types: {}{}",
             column(),
             op_type.sql(),
-            args.iter()
-                .map(|e| functions::set_member_name(e))
-                .collect::<Vec<_>>()
-                .join(", "),
+            Vec::from_iter(args.iter().map(|e| functions::set_member_name(e))).join(", "),
             no_supertype_of_measures(args.iter().map(|arg| arg.ty()))
         );
     };

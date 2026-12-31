@@ -9,11 +9,7 @@ pub(super) fn check(call: &Arguments<'_>) -> Result<()> {
     let [first, values @ ..] = call.args else {
         return Ok(());
     };
-    let r::Expr::Literal {
-        value: r::Value::String(pattern),
-        ..
-    } = first
-    else {
+    let Some(r::Value::String(pattern)) = first.as_literal() else {
         return Ok(());
     };
     if pattern.len() as u64 > MAX_OUTPUT_WIDTH {

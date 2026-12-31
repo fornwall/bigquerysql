@@ -13,7 +13,7 @@ impl Analyzer<'_> {
         group_by: &ast::GroupBy,
         scope: &Scope,
         select_columns: &[SelectItem<'_>],
-        each_grouping_item_is_an_output_column: bool,
+        pipe_aggregate: bool,
     ) -> Result<Vec<NamedColumn>> {
         let hints = self.resolve_hint(group_by.hint.as_ref())?;
         let aggregation = self.aggregation_mut();
@@ -26,23 +26,12 @@ impl Analyzer<'_> {
             }
             ast::GroupByKind::Items(items) => items,
         };
-        let select_list =
-            (!each_grouping_item_is_an_output_column).then(|| SelectList::new(select_columns));
-        self.resolve_grouping_items(items, group_by.and_order_by, scope, select_list.as_ref())
-    }
-
-    fn resolve_grouping_items(
-        &mut self,
-        items: &[ast::GroupingItem],
-        and_order_by: bool,
-        scope: &Scope,
-        select_list: Option<&SelectList<'_>>,
-    ) -> Result<Vec<NamedColumn>> {
-        let pipe_aggregate = select_list.is_none();
+        let select_list = (!pipe_aggregate).then(|| SelectList::new(select_columns));
+        let select_list = select_list.as_ref();
         let mut output = Vec::new();
 
         let check_grouping_sets = |name: &str, item: Span, at: Span| {
-            if and_order_by {
+            if group_by.and_order_by {
                 reject!(item, "GROUP AND ORDER BY cannot be used with {name}");
             }
             if items.len() > 1 {
@@ -71,7 +60,9 @@ impl Analyzer<'_> {
                         item.alias.as_ref().map(|alias| &alias.name),
                     )?;
                     if pipe_aggregate {
-                        reject_null_order_without_direction(item.order.as_deref(), and_order_by)?;
+                        if !group_by.and_order_by {
+                            reject_null_order_without_direction(item.order.as_deref())?;
+                        }
                         let name = item.alias.as_ref().map_or_else(
                             || column.name.clone(),
                             |alias| Arc::clone(&alias.name.name),
@@ -293,13 +284,8 @@ impl Analyzer<'_> {
         let mut value = None;
         if selected.is_none() {
             let resolved = self.resolve_expr_in("GROUP BY", expr, scope)?;
-            if let r::Expr::Literal {
-                value: r::Value::Int64(ordinal),
-                has_explicit_type: false,
-                ..
-            } = resolved
-            {
-                selected = Some(self.select_item_at_ordinal(select_list, ordinal, at)?);
+            if let Some(r::Value::Int64(ordinal)) = types::literal_value(&resolved) {
+                selected = Some(self.select_item_at_ordinal(select_list, *ordinal, at)?);
             } else {
                 let is_anonymous = implicit_field_name(expr).is_none();
                 if select_list.is_none() && from_grouping_set && is_anonymous {
@@ -309,11 +295,7 @@ impl Analyzer<'_> {
                          {EXTEND_TO_NAME_GROUPING_SET_EXPRESSIONS}"
                     );
                 }
-                if let r::Expr::Literal {
-                    has_explicit_type: false,
-                    ..
-                } = resolved
-                {
+                if types::is_literal(&resolved) {
                     reject!(at, "Cannot GROUP BY literal values");
                 }
                 value = Some(resolved);
@@ -451,21 +433,18 @@ impl Aggregation {
     }
 }
 
-fn reject_null_order_without_direction(
-    order: Option<&ast::GroupingItemOrder>,
-    and_order_by: bool,
-) -> Result<()> {
-    let Some(order) = order else {
-        return Ok(());
-    };
-    match (&order.null_order, order.direction) {
-        (Some(null_order), ast::OrderingDirection::Unspecified) if !and_order_by => Err(invalid!(
+fn reject_null_order_without_direction(order: Option<&ast::GroupingItemOrder>) -> Result<()> {
+    if let Some(order) = order
+        && let Some(null_order) = &order.null_order
+        && order.direction == ast::OrderingDirection::Unspecified
+    {
+        reject!(
             null_order.span,
             "GROUP BY items cannot have NULLS FIRST/LAST without ASC/DESC except when using GROUP \
              AND ORDER BY"
-        )),
-        _ => Ok(()),
+        );
     }
+    Ok(())
 }
 
 /// The position of the only item named `alias`.

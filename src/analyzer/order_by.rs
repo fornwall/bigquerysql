@@ -28,24 +28,15 @@ pub(super) fn classify_sort_key(
     span: Span,
     ordinals: OrderByOrdinals,
 ) -> Result<SortKey> {
-    let ordinal = match &expr {
-        r::Expr::Literal {
-            has_explicit_type: true,
-            ..
-        } => return Ok(SortKey::Expr(expr)),
-        r::Expr::Literal {
-            value: r::Value::Int64(n),
-            ..
-        } => match ordinals {
+    let ordinal = match types::literal_value(&expr) {
+        None => return Ok(SortKey::Expr(expr)),
+        Some(r::Value::Int64(n)) => match ordinals {
             OrderByOrdinals::Allowed => *n,
             OrderByOrdinals::RejectedInGql => {
                 reject!(span, "ORDER BY ordinal is not allowed in GQL");
             }
         },
-        r::Expr::Literal { .. } => {
-            reject!(span, "Cannot ORDER BY literal values");
-        }
-        _ => return Ok(SortKey::Expr(expr)),
+        Some(_) => reject!(span, "Cannot ORDER BY literal values"),
     };
     if ordinal < 1 {
         reject!(

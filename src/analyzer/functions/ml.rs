@@ -4,7 +4,7 @@ use super::argument_check::string;
 use super::argument_type::BuiltinArgumentType as A;
 use super::matcher::input_argument_type;
 use super::*;
-use crate::analyzer::types::is_untyped_empty_array;
+use crate::analyzer::types::{is_untyped_empty_array, literal_value};
 
 fn name(call: &Arguments<'_>) -> String {
     call.function.name().to_upper()
@@ -55,14 +55,10 @@ pub(super) fn exact_input(call: &Arguments<'_>) -> Result<()> {
 
 /// The first argument, which the error calls `subject`, is no literal.
 pub(super) fn not_constant(call: &Arguments<'_>, subject: &str) -> Result<()> {
-    if is_literal(&call.args[0]) {
-        reject!(
-            call.span,
-            "The {subject} of {} cannot be a constant",
-            name(call)
-        );
-    }
-    Ok(())
+    call.require(
+        !is_literal(&call.args[0]),
+        format_args!("The {subject} of {} cannot be a constant", name(call)),
+    )
 }
 
 pub(super) fn encoder(call: &Arguments<'_>) -> Result<()> {
@@ -84,12 +80,7 @@ pub(super) fn one_hot_encoder(call: &Arguments<'_>) -> Result<()> {
 
 pub(super) fn robust_scaler(call: &Arguments<'_>) -> Result<()> {
     not_constant(call, "1st argument")?;
-    let Some(r::Expr::Literal {
-        value: r::Value::Array(range),
-        has_explicit_type: false,
-        ..
-    }) = call.args.get(1)
-    else {
+    let Some(r::Value::Array(range)) = call.args.get(1).and_then(literal_value) else {
         return Ok(());
     };
     let problem = match range[..] {
@@ -143,29 +134,22 @@ pub(super) fn bucketize(call: &Arguments<'_>) -> Result<()> {
 }
 
 pub(super) fn lp_norm(call: &Arguments<'_>) -> Result<()> {
-    if vector_kind(input_argument_type(&call.args[0])).is_some() {
-        return Ok(());
-    }
-    Err(invalid!(
-        call.span,
+    call.require(
+        vector_kind(input_argument_type(&call.args[0])).is_some(),
         "The 1st input of ML.LP_NORM should be ARRAY<NUMERICAL>, ARRAY<STRUCT<INT64, NUMERICAL>> \
-         or ARRAY<STRUCT<STRING, NUMERICAL>> type."
-    ))
+         or ARRAY<STRUCT<STRING, NUMERICAL>> type.",
+    )
 }
 
 pub(super) fn distance(call: &Arguments<'_>) -> Result<()> {
     let first = vector_kind(call.args[0].ty());
-    if first.is_some()
-        && first == vector_kind(call.args[1].ty())
-        && !call.args.iter().take(2).any(is_untyped_null)
-    {
-        return Ok(());
-    }
-    Err(invalid!(
-        call.span,
+    call.require(
+        first.is_some()
+            && first == vector_kind(call.args[1].ty())
+            && !call.args.iter().take(2).any(is_untyped_null),
         "Argument 1 and argument 2 to ML.DISTANCE should be both ARRAY<NUMERICAL> types or both \
-         ARRAY<STRUCT<INT64, NUMERICAL>> types or both ARRAY<STRUCT<STRING, NUMERICAL>> types."
-    ))
+         ARRAY<STRUCT<INT64, NUMERICAL>> types or both ARRAY<STRUCT<STRING, NUMERICAL>> types.",
+    )
 }
 
 pub(super) fn normalized(call: &Arguments<'_>) -> Result<Type> {
@@ -239,13 +223,9 @@ pub(super) fn expansion(call: &Arguments<'_>) -> Result<Type> {
         }
         names.push(field_name);
     }
-    let degree = match args.get(1) {
+    let degree = match args.get(1).map(literal_value) {
         None => 2,
-        Some(r::Expr::Literal {
-            value: r::Value::Int64(degree),
-            has_explicit_type: false,
-            ..
-        }) => *degree as usize,
+        Some(Some(r::Value::Int64(degree))) => *degree as usize,
         Some(_) => reject!(span, "Argument 2 to {name} should be an integer literal"),
     };
     fn visit<'a>(

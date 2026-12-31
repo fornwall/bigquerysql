@@ -93,15 +93,9 @@ pub(crate) fn of_texts(mut call: r::Expr) -> r::Expr {
 
 /// The pattern, with each byte of a BYTES one as the character that RE2 takes it for.
 fn pattern(arg: &r::Expr) -> Cow<'_, str> {
-    match arg {
-        r::Expr::Literal {
-            value: r::Value::String(pattern),
-            ..
-        } => Cow::Borrowed(pattern),
-        r::Expr::Literal {
-            value: r::Value::Bytes(pattern),
-            ..
-        } => pattern.iter().copied().map(char::from).collect(),
+    match arg.as_literal() {
+        Some(r::Value::String(pattern)) => Cow::Borrowed(pattern),
+        Some(r::Value::Bytes(pattern)) => pattern.iter().copied().map(char::from).collect(),
         _ => unreachable!("the function's check requires a literal"),
     }
 }
