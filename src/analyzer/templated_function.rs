@@ -313,13 +313,7 @@ fn body_argument(name: String, kind: TableValuedFunctionArgumentKind) -> Functio
 
 /// The error for a call whose result has columns of one name.
 fn repeated_column(function: &str, schema: &[Column]) -> Option<Error> {
-    let (mut seen, mut repeated) = (NameSet::default(), NameSet::default());
-    let mut names = Vec::new();
-    for Column { name, .. } in schema {
-        if !seen.insert(name) && repeated.insert(name) {
-            names.push(&**name);
-        }
-    }
+    let names = ascii::repeated_names(schema.iter().map(|column| &*column.name));
     (!names.is_empty()).then(|| {
         let names = names.join(", ");
         invalid!("Duplicate column name(s) found in tvf '{function}': {names}")

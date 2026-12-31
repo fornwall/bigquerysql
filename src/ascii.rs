@@ -82,6 +82,23 @@ impl<'a> NameSet<'a> {
     }
 }
 
+/// The first of `names` that repeats an earlier one, in any case.
+pub(crate) fn repeated_name<'a, N: AsRef<str> + ?Sized + 'a>(
+    names: impl IntoIterator<Item = &'a N>,
+) -> Option<&'a N> {
+    let mut seen = NameSet::default();
+    names.into_iter().find(|&name| !seen.insert(name.as_ref()))
+}
+
+/// Each of `names` that repeats an earlier one, once.
+pub(crate) fn repeated_names<'a>(names: impl IntoIterator<Item = &'a str>) -> Vec<&'a str> {
+    let (mut seen, mut repeated) = (NameSet::default(), NameSet::default());
+    let names = names.into_iter();
+    names
+        .filter(|&name| !seen.insert(name) && repeated.insert(name))
+        .collect()
+}
+
 /// Whether an unquoted identifier may start with `byte`.
 pub(crate) const fn is_identifier_start(byte: u8) -> bool {
     byte == b'_' || byte.is_ascii_alphabetic()

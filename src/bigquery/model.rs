@@ -1,4 +1,4 @@
-use crate::ascii::{AsciiCase as _, NameSet};
+use crate::ascii::{AsciiCase as _, NameSet, repeated_name};
 use crate::ast;
 use crate::ast::visit::Node;
 use crate::error::{Error, Result};
@@ -219,9 +219,8 @@ fn is_transform(path: &ast::PathExpression) -> bool {
 }
 
 fn repeated_alias(stmt: &ast::CreateModelStatement) -> Option<Error> {
-    let mut aliases = NameSet::default();
-    let mut names = stmt.queries.iter().flatten().map(|aliased| &aliased.name);
-    let repeated = names.find(|alias| !aliases.insert(&alias.name))?;
+    let names = stmt.queries.iter().flatten().map(|aliased| &aliased.name);
+    let repeated = repeated_name(names)?;
     let alias = &repeated.name;
     Some(invalid!(
         repeated.span,

@@ -1,8 +1,9 @@
 //! What the steps of a script do with its variables, and how far a check of a script goes.
 
-use super::dynamic::{dynamic_statement, repeated};
+use super::dynamic::dynamic_statement;
 use super::variables::{Variable, Variables};
 use crate::analyzer::types::resolve_variable_type;
+use crate::ascii::repeated_name;
 use crate::ast::{self, StatementKind as S};
 use crate::bigquery::nesting_depth::variable_type_error;
 use crate::bigquery::statement_check::{StatementCheck, statement_check};
@@ -146,7 +147,7 @@ pub(super) fn type_of(name: &ast::Identifier, variables: &Variables) -> crate::R
 
 /// The type of the row that `SET (name, ...)` assigns.
 fn row_of(names: &[ast::Identifier], variables: &Variables) -> crate::Result<Type> {
-    if let Some(name) = repeated(names) {
+    if let Some(name) = repeated_name(names) {
         reject!(
             name.span,
             "Assigning multiple values to variable: {}",

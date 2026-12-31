@@ -153,8 +153,7 @@ fn value_method(value: &r::Value) -> Result<(&str, r::GapFillMethod)> {
 }
 
 fn check_duplicates(names: &[&str], kind: &str) -> Result<()> {
-    let mut seen = NameSet::default();
-    match names.iter().find(|name| !seen.insert(name)) {
+    match repeated_name(names.iter().copied()) {
         Some(name) => reject!("Duplicate column {name} in {kind} columns"),
         None => Ok(()),
     }

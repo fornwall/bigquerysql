@@ -2,6 +2,7 @@
 //! they refuse.
 
 use super::*;
+use crate::ascii::repeated_name;
 use crate::bigquery::table_function::columns;
 use crate::catalog::PropertyGraph;
 use crate::resolved::TableValuedFunctionIdentity as Identity;
@@ -197,9 +198,8 @@ impl<'a> Call<'a> {
 
     fn duplicate_column(self) -> Option<&'a str> {
         self.tables().find_map(|table| {
-            let mut seen = NameSet::default();
-            let mut names = table.iter().map(|column| &*column.name);
-            names.find(|name| !name.is_empty() && !seen.insert(name))
+            let names = table.iter().map(|column| &*column.name);
+            repeated_name(names.filter(|name| !name.is_empty()))
         })
     }
 

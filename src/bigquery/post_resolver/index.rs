@@ -112,12 +112,11 @@ fn indexed_types(names: &[&str]) -> Result<Vec<Type>> {
     // BigQuery calls the list of a column the same.
     let list = OptionTarget::SearchIndex.list_name();
     let mut types = Vec::with_capacity(names.len());
-    let mut seen = crate::ascii::NameSet::default();
     let mut unsupported = None;
+    if repeated_name(names.iter().copied()).is_some() {
+        reject!("'data_types' contains duplicates; failed to set 'data_types' in {list}.");
+    }
     for name in names {
-        if !seen.insert(name) {
-            reject!("'data_types' contains duplicates; failed to set 'data_types' in {list}.");
-        }
         match indexed_type(name) {
             Ok(ty) => types.push(ty),
             Err(problem) => unsupported = unsupported.or(Some(problem)),

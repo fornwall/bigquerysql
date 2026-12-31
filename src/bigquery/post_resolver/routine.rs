@@ -1,7 +1,7 @@
 //! The rules of `CREATE FUNCTION` and `CREATE TABLE FUNCTION`.
 
 use super::*;
-use crate::ascii::{NameSet, has_identifier_spelling};
+use crate::ascii::has_identifier_spelling;
 use crate::bigquery::nesting_depth::routine_error;
 use crate::bigquery::option_setting::OptionValues;
 use crate::bigquery::routine_language::{
@@ -327,12 +327,10 @@ pub(super) fn table_function_query(function: &r::CreateTableFunctionStmt) -> Res
     if let Some(columns) = &function.signature.result
         && function.query.is_some()
     {
-        let mut seen = NameSet::default();
-        let repeated = columns.iter().find(|column| !seen.insert(&column.name));
-        reject_if(repeated.map(|column| {
-            let name = &column.name;
-            format!("Table valued function has a duplicate column: {name}")
-        }))?;
+        let repeated = repeated_name(columns.iter().map(|column| &column.name));
+        reject_if(
+            repeated.map(|name| format!("Table valued function has a duplicate column: {name}")),
+        )?;
     }
     Ok(())
 }

@@ -1,5 +1,5 @@
 use super::steps::{StepContext, StepEvaluator, check_type, type_of};
-use crate::ascii::NameSet;
+use crate::ascii::repeated_name;
 use crate::ast;
 use crate::error::{ErrorKind, Result, Span};
 use crate::resolved::Value;
@@ -35,7 +35,7 @@ pub fn dynamic_statement<E: StepEvaluator>(
         }
     }
     check_using(using, execute.span)?;
-    if let Some(target) = repeated(into) {
+    if let Some(target) = repeated_name(into) {
         let message =
             "EXECUTE IMMEDIATE with INTO clause cannot assign to the same variable multiple times";
         return Err(invalid!(target.span, "{message}").into());
@@ -100,7 +100,7 @@ fn check_using(arguments: &[ast::AliasedExpr], statement: Span) -> Result<()> {
             "EXECUTE IMMEDIATE USING parameters must be all positional or all named."
         );
     }
-    match repeated(names()) {
+    match repeated_name(names()) {
         Some(name) => Err(invalid!(
             name.span,
             "EXECUTE IMMEDIATE USING parameters must have unique names, found duplicate name: {}",
@@ -108,12 +108,4 @@ fn check_using(arguments: &[ast::AliasedExpr], statement: Span) -> Result<()> {
         )),
         None => Ok(()),
     }
-}
-
-/// The first of `names` that repeats an earlier one, in any case.
-pub(super) fn repeated<'a>(
-    names: impl IntoIterator<Item = &'a ast::Identifier>,
-) -> Option<&'a ast::Identifier> {
-    let mut seen = NameSet::default();
-    names.into_iter().find(|name| !seen.insert(&name.name))
 }

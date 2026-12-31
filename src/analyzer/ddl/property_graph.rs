@@ -1,5 +1,5 @@
 use super::*;
-use crate::ascii::same_names;
+use crate::ascii::{repeated_name, same_names};
 use crate::function::Function;
 use crate::resolved::visit::Visitable;
 use crate::types::{GraphElementKind, MeasureType};
@@ -309,8 +309,7 @@ impl Analyzer<'_> {
                 item.span,
             ));
         }
-        let mut seen = NameSet::default();
-        if let Some(name) = label_names.iter().find(|name| !seen.insert(name)) {
+        if let Some(name) = repeated_name(&label_names) {
             reject!(
                 ast_table.span,
                 "Duplicate label name '{name}' in the same element table '{alias}'"
@@ -695,8 +694,7 @@ fn find_column<'s>(scan: &'s r::TableScan, name: &str) -> Option<&'s r::Resolved
 }
 
 fn reject_repeated_column(columns: &ast::ColumnList) -> Result<()> {
-    let mut seen = NameSet::default();
-    match columns.iter().find(|name| !seen.insert(&name.name)) {
+    match repeated_name(columns) {
         None => Ok(()),
         Some(repeated) => Err(invalid!(
             repeated.span,

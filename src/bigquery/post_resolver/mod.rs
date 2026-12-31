@@ -48,7 +48,7 @@ pub(crate) use walk::Contents;
 
 use std::borrow::Cow;
 
-use crate::ascii::AsciiCase as _;
+use crate::ascii::{AsciiCase as _, repeated_name};
 use crate::ast::{self, SchemaObjectKind};
 use crate::error::{AnalysisKind, Error, Result};
 use crate::function::{BuiltinFunction, BuiltinFunction as B, Function, bare_function_name};

@@ -1,5 +1,5 @@
 use super::*;
-use crate::ascii::NameSet;
+use crate::ascii::repeated_names;
 use crate::bigquery::field_name::{
     GENERATED_FIELD_PREFIX, illegal_declared_field_name, invalid_query_field_name, name_with_slash,
     published_column_name, published_field_names, reserved_field_name_error, too_long_name_error,
@@ -214,13 +214,7 @@ pub(super) fn repeated_internal_names(stmt: &r::Statement) -> Result<()> {
     if internal.clone().nth(1).is_none() {
         return Ok(());
     }
-    let (mut seen, mut listed) = (NameSet::default(), NameSet::default());
-    let mut repeated = Vec::new();
-    for name in internal {
-        if !seen.insert(name) && listed.insert(name) {
-            repeated.push(name);
-        }
-    }
+    let repeated = repeated_names(internal);
     if !repeated.is_empty() {
         reject!(
             "Duplicate column names in the result are not supported. Found duplicate(s): {}",
