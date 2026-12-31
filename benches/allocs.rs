@@ -50,7 +50,7 @@ const PARSE_ALLOC_PINS: &[(&str, u64)] = &[
     ("select_small", 24),
     ("select_typical", 84),
     ("corpus_analytic", 93),
-    ("analytic_large", 1_261),
+    ("analytic_large", 1_218),
     ("ddl_heavy", 1_923),
     ("nested_paren_30", 38),
     ("nested_query_126", 761),
