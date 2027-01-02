@@ -23,6 +23,8 @@ and what is new. How each answer moved closer to BigQuery's is in the history of
   holds the name that GoogleSQL gives the construct and the nodes that tables are looked up in.
   The nodes of the refused pipe operators, arguments and clauses are gone, as is
   `NotSupportedStatement`.
+- In the parse tree `InsertStatement::source` and `ExportDataStatement::query` are not optional, and
+  `version` replaces `version_aware` and `at_version`.
 - `head` of a `CREATE` statement in the parse tree, a `CreateHead`, holds the `scope`,
   `is_or_replace` and `is_if_not_exists` that were fields of the statement.
 - `ast::Expr::Variadic` holds a chain of `AND`, `OR` or `||` with its operator, in place of `And`, `Or`
@@ -39,6 +41,8 @@ and what is new. How each answer moved closer to BigQuery's is in the history of
 - The lookups of a `Catalog` give an `Option`, and every method of it fails with an `Error`:
   `CatalogError` and `CatalogFailure` are gone. `Error::from_catalog` keeps the error of a caller,
   and `Error::catalog_cause` gives it back.
+- `service::script_statement_type` replaces `request_statement_type`, and takes the script that its
+  caller has parsed.
 - `types::CollationName` is gone: a `collation_name` is the string of the `COLLATE`, if there is one,
   and `Collation::named` tells which collation it stands for.
 - `Catalog::resolve_external_query` is gone. `EXTERNAL_QUERY` is unsupported once its arguments are
@@ -50,6 +54,7 @@ and what is new. How each answer moved closer to BigQuery's is in the history of
   to.
 - `encoding::literal::start_escaped` quotes a text as errors do that show only the start of it.
 - `TypeParameters::widen_to()` tells whether a type with other parameters holds every value.
+- `FieldMetadata::default_value_expression` is the SQL of the default value of a column.
 
 ### Removed
 
